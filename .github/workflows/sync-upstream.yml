@@ -1,0 +1,69 @@
+name: Sync Upstream (google-coral/coralnpu-compiler)
+
+on:
+  schedule:
+    # Daily at 02:00 UTC (10:00 CST)
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-upstream-coralnpu-compiler
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout upstream-main
+        uses: actions/checkout@v4
+        with:
+          ref: upstream-main
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Fast-forward upstream-main from google-coral/coralnpu-compiler
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/google-coral/coralnpu-compiler.git
+          git fetch upstream main
+          git merge --ff-only upstream/main
+          git push origin upstream-main
+
+      - name: Open sync PR into main if ahead
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          AHEAD="$(git rev-list --count origin/main..upstream-main)"
+          echo "Commits in upstream-main not yet in main: ${AHEAD}"
+          if [[ "${AHEAD}" -eq 0 ]]; then
+            echo "main is already up to date with upstream-main."
+            exit 0
+          fi
+
+          EXISTING="$(gh pr list --base main --head upstream-main --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${EXISTING}" ]]; then
+            echo "Sync PR #${EXISTING} is already open and automatically updated."
+            exit 0
+          fi
+
+          LOG="$(git log --oneline -n 30 origin/main..upstream-main)"
+          gh pr create \
+            --base main \
+            --head upstream-main \
+            --title "chore: sync upstream google-coral/coralnpu-compiler main" \
+            --body "$(cat <<EOF
+          Automated upstream sync from \`google-coral/coralnpu-compiler\` \`main\` via \`upstream-main\`.
+
+          - New commits: ${AHEAD}
+
+          \`\`\`
+          ${LOG}
+          \`\`\`
+          EOF
+          )"
