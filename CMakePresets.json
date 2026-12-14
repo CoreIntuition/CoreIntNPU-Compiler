@@ -1,0 +1,83 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 26,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "COREINTNPU_DEPS_CACHE_DIR": "$env{HOME}/.cache/coreint-cmake-deps"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "CoreIntNPU Compiler Dev (with tests + MPACT/Spike/FPGA)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "IREE_BUILD_TESTS": "ON",
+        "IREE_BUILD_PYTHON_BINDINGS": "ON",
+        "CORALNPU_ENABLE_SPIKE": "ON",
+        "CORALNPU_ENABLE_FPGA": "ON",
+        "CORALNPU_ENABLE_VERILATOR": "OFF"
+      }
+    },
+    {
+      "name": "ci",
+      "displayName": "CoreIntNPU Compiler CI",
+      "inherits": "dev",
+      "cacheVariables": {
+        "COREINTNPU_DEPS_CACHE_DIR": "$env{HOME}/.cache/coreint-cmake-deps"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "CoreIntNPU Compiler Release",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "IREE_BUILD_TESTS": "OFF",
+        "IREE_BUILD_PYTHON_BINDINGS": "ON",
+        "CORALNPU_ENABLE_SPIKE": "OFF",
+        "CORALNPU_ENABLE_FPGA": "OFF",
+        "CORALNPU_ENABLE_VERILATOR": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    },
+    {
+      "name": "ci",
+      "configurePreset": "ci"
+    },
+    {
+      "name": "release",
+      "configurePreset": "release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ci",
+      "configurePreset": "ci",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}
