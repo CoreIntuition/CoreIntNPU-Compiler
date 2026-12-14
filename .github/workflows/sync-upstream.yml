@@ -53,6 +53,7 @@ jobs:
           fi
 
           LOG="$(git log --oneline -n 30 origin/main..upstream-main)"
+          BUILD_CHANGES="$(git diff --name-status origin/main..upstream-main -- 'BUILD' 'BUILD.bazel' 'MODULE.bazel' '**/BUILD' '**/BUILD.bazel' '**/*.bzl' || true)"
           gh pr create \
             --base main \
             --head upstream-main \
@@ -64,6 +65,11 @@ jobs:
 
           \`\`\`
           ${LOG}
+          \`\`\`
+
+          ### Bazel build-file changes (check CMake parity)
+          \`\`\`
+          ${BUILD_CHANGES:-None}
           \`\`\`
           EOF
           )"
