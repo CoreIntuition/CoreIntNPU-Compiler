@@ -14,37 +14,8 @@
 
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
 
-  # MPACT is always required; Spike, Verilator and FPGA are opt-in. Prebuilt
-  # MPACT/Spike/Verilator libraries come from CORALNPU_<NAME>_SIMULATOR_LIB or
-  # bazel-bin and are built with Bazel if missing; FPGA is built from source.
-
-  # Sets |var| to the library matching |glob|, building Bazel |target| first
-  # if needed. A preset cache value for |var| wins if that file exists.
-  function(coralnpu_find_bazel_simulator var name target glob)
-    set(${var} "" CACHE FILEPATH "Path to the ${name} simulator library")
-    if(${var} AND EXISTS "${${var}}")
-      return()
-    endif()
-    foreach(_attempt RANGE 1)
-      file(GLOB _found "${glob}")
-      if(_found)
-        list(GET _found 0 _found)
-        set(${var} "${_found}" PARENT_SCOPE)
-        return()
-      endif()
-      if(_attempt EQUAL 1)
-        message(FATAL_ERROR "[CoralNPU Runtime] ${name} simulator library was built, but ${glob} does not exist.")
-      endif()
-      message(STATUS "[CoralNPU Runtime] ${name} simulator library not found. Building with Bazel (${target})...")
-      execute_process(
-        COMMAND sh -c "cd ${CMAKE_SOURCE_DIR} && export PWD=${CMAKE_SOURCE_DIR} && USE_BAZEL_VERSION=9.1.0 bazel build --config=dev ${target}"
-        RESULT_VARIABLE _result
-      )
-      if(NOT _result EQUAL 0)
-        message(FATAL_ERROR "[CoralNPU Runtime] Failed to build ${name} simulator library via Bazel.")
-      endif()
-    endforeach()
-  endfunction()
+  # MPACT is always built purely via CMake (or supplied via CORALNPU_MPACT_SIMULATOR_LIB);
+  # Spike, Verilator and FPGA are opt-in and built/located purely via CMake (zero Bazel).
 
   # MPACT (built purely via CMake unless user supplies CORALNPU_MPACT_SIMULATOR_LIB)
   set(CORALNPU_MPACT_SIMULATOR_LIB "" CACHE FILEPATH "Optional prebuilt MPACT simulator library")
@@ -116,11 +87,32 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   endif()
 
   if(CORALNPU_ENABLE_VERILATOR)
-    # Verilator
-    coralnpu_find_bazel_simulator(CORALNPU_VERILATOR_SIMULATOR_LIB Verilator
-      "@coralnpu_hw//hw_sim:libcoralnpu_simulator_vme.so"
-      "${CMAKE_SOURCE_DIR}/bazel-bin/external/*coralnpu_hw*/hw_sim/libcoralnpu_simulator_vme.so")
-    configure_file("${CORALNPU_VERILATOR_SIMULATOR_LIB}" "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_vme.so" COPYONLY)
+    # Verilator RTL simulator built by CoreIntNPU CMake (hw_sim/libcoralnpu_simulator_vme.so).
+    set(CORALNPU_VERILATOR_SIMULATOR_LIB "" CACHE FILEPATH
+        "Path to CMake-built libcoralnpu_simulator_vme.so from CoreIntNPU")
+    if(NOT CORALNPU_VERILATOR_SIMULATOR_LIB OR NOT EXISTS "${CORALNPU_VERILATOR_SIMULATOR_LIB}")
+      foreach(_cand
+          "${CMAKE_SOURCE_DIR}/third_party/coralnpu/build/dev/hw_sim/libcoralnpu_simulator_vme.so"
+          "${CMAKE_SOURCE_DIR}/third_party/coralnpu/build/ci/hw_sim/libcoralnpu_simulator_vme.so"
+          "${CMAKE_SOURCE_DIR}/third_party/coralnpu/build/release/hw_sim/libcoralnpu_simulator_vme.so")
+        if(EXISTS "${_cand}")
+          set(CORALNPU_VERILATOR_SIMULATOR_LIB "${_cand}" CACHE FILEPATH
+              "Path to CMake-built libcoralnpu_simulator_vme.so from CoreIntNPU" FORCE)
+          break()
+        endif()
+      endforeach()
+    endif()
+    if(NOT CORALNPU_VERILATOR_SIMULATOR_LIB OR NOT EXISTS "${CORALNPU_VERILATOR_SIMULATOR_LIB}")
+      message(FATAL_ERROR
+        "[CoralNPU Runtime] CORALNPU_ENABLE_VERILATOR=ON requires libcoralnpu_simulator_vme.so. "
+        "Build it with CMake in CoreIntNPU (`cmake --build --preset dev --target coralnpu_simulator_vme`) "
+        "and pass -DCORALNPU_VERILATOR_SIMULATOR_LIB=/path/to/libcoralnpu_simulator_vme.so.")
+    endif()
+    configure_file(
+      "${CORALNPU_VERILATOR_SIMULATOR_LIB}"
+      "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_vme.so"
+      COPYONLY
+    )
   endif()
 
   if(CORALNPU_ENABLE_FPGA)

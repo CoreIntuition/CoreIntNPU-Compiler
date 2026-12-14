@@ -78,3 +78,48 @@ jobs:
               //metrics/tests/tools:ci \
               //tests:check_generated
           fi
+
+  cmake-ci:
+    runs-on: [self-hosted, linux, x64, coreint-builder]
+    timeout-minutes: 180
+    steps:
+      - name: Checkout (without nested submodules)
+        uses: actions/checkout@v4
+        with:
+          clean: false
+          submodules: false
+
+      - name: Sync submodules and apply third-party patches
+        run: |
+          set -euo pipefail
+          git submodule foreach --quiet 'git reset --hard HEAD && git clean -fd' || true
+          git submodule sync --recursive
+          git submodule update --init --depth=1 -j "$(nproc)" --force -- .
+          git -C third_party/iree submodule update --init --depth=1 -j "$(nproc)" --force -- . ":(exclude)third_party/llvm-project"
+          ./scripts/patch-third_party.sh --restore-first all
+
+      - name: Configure, build, and test via pure CMake
+        run: |
+          set -euo pipefail
+          export PATH="/home/claus/venv/bin:${PATH}"
+          cmake --preset ci
+          python3 tools/cmake/verify_test_parity.py --preset ci
+
+          if [[ "${{ github.event_name }}" == "schedule" || "${{ inputs.suite }}" == "full" ]]; then
+            cmake --build --preset ci --target iree-test-deps -j "$(nproc)"
+            ctest --preset ci -L ci -j "$(nproc)" --output-on-failure
+          else
+            cmake --build --preset ci --target \
+              iree-compile iree-run-module iree-check-module iree-opt \
+              coralnpu_crt_project coralnpu_simulator_mpact_staged \
+              coralnpu_simulator_spike \
+              tests_dma_sim_runner tests_dma_dispatch_test \
+              tests_runtime_local_memory_size_test tests_runtime_simulator_inline_test \
+              tests_runtime_dispatch_counters_test tests_runtime_simulator_trace_reuse_test \
+              tests_fpga_npu_compile_tests tests_fpga_simulator_test \
+              metrics_tests_tools_mock_fpga_lab_tar metrics_report_mlp_f32_module \
+              metrics_tests_runtime_py_modules \
+              IREECompilerPythonModules iree_runtime_bindings_python_runtime \
+              -j "$(nproc)"
+            ctest --preset ci -R "^(tests/(transforms|runtime|dma|fpga|spike|python-bindings)/|metrics/tests/|tests/models/.*/check_generated$)" -j "$(nproc)" --output-on-failure
+          fi
