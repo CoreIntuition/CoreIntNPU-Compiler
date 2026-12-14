@@ -16,8 +16,12 @@ get_filename_component(IREE_PACKAGE_ROOT_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSO
 
 include(defs.cmake)
 
+add_subdirectory(dma)
+add_subdirectory(examples)
+add_subdirectory(fpga)
 add_subdirectory(models)
 add_subdirectory(python-bindings)
+add_subdirectory(runtime)
 add_subdirectory(spike)
 add_subdirectory(transforms)
 add_subdirectory(verilator)
