@@ -14,9 +14,19 @@
 
 cmake_minimum_required(VERSION 3.26)
 
-# Set default compilers
-set(CMAKE_C_COMPILER "/usr/bin/clang-19" CACHE PATH "C compiler" FORCE)
-set(CMAKE_CXX_COMPILER "/usr/bin/clang++-19" CACHE PATH "C++ compiler" FORCE)
+# Set default compilers (prefer clang-19 when present, fall back to clang)
+if(NOT CMAKE_C_COMPILER)
+  find_program(_COREINT_C_COMPILER NAMES clang-19 clang)
+  if(_COREINT_C_COMPILER)
+    set(CMAKE_C_COMPILER "${_COREINT_C_COMPILER}" CACHE PATH "C compiler")
+  endif()
+endif()
+if(NOT CMAKE_CXX_COMPILER)
+  find_program(_COREINT_CXX_COMPILER NAMES clang++-19 clang++)
+  if(_COREINT_CXX_COMPILER)
+    set(CMAKE_CXX_COMPILER "${_COREINT_CXX_COMPILER}" CACHE PATH "C++ compiler")
+  endif()
+endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING "Build type" FORCE)
@@ -112,6 +122,7 @@ set(IREE_COMPILER_PLUGINS
 # Add our custom CMake modules directory to the module path
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/build_tools/cmake")
 
+include(CheckThirdPartyPatches)
 include(ManageRV32Toolchain)
 
 set(RISCV_TOOLCHAIN_ROOT "${CMAKE_BINARY_DIR}/toolchain_rv32" CACHE PATH
