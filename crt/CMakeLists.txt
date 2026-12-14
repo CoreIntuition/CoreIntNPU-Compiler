@@ -42,6 +42,7 @@ endfunction()
 
 generate_coralnpu_linker_script("coralnpu_tcm.ld" "8" "0x00010000" "32" "0x00030000")
 generate_coralnpu_linker_script("coralnpu_tcm_highmem.ld" "1024" "0x00100000" "1024" "0x00200000")
+generate_coralnpu_linker_script("coralnpu_tcm_highmem_8k_32k.ld" "8" "0x00100000" "32" "0x00200000")
 
 add_library(coralnpu_crt STATIC
   "${CMAKE_CURRENT_LIST_DIR}/../third_party/coralnpu/toolchain/crt/crt.S"

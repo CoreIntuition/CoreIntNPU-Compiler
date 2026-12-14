@@ -14,6 +14,8 @@
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_python//python:defs.bzl", "py_test")
+load("//build_tools/bazel:bytecode_module.bzl", "coralnpu_bytecode_module")
 load("//crt:rv32.bzl", "coralnpu_rv32_elf")
 
 package(
@@ -34,6 +36,13 @@ coralnpu_rv32_elf(
     name = "local_memory_size_firmware_elf",
     src = "local_memory_size_firmware.c",
     dispatch = True,
+)
+
+coralnpu_rv32_elf(
+    name = "local_memory_size_firmware_highmem_8k_32k_elf",
+    src = "local_memory_size_firmware.c",
+    dispatch = True,
+    linker_script = "//crt:coralnpu_tcm_highmem_8k_32k_ld",
 )
 
 # Checks that a dispatch sees the local memory size from the runtime.
@@ -59,13 +68,19 @@ cc_test(
     ],
 )
 
-# Checks simulator_inline staging, cycle/mailbox hooks, and core-state failure
-# annotations.
+# Checks simulator_inline staging, cycle/mailbox hooks, highmem 8/32 KiB ELF
+# bounds, and core-state failure annotations.
 cc_test(
     name = "simulator_inline_test",
     srcs = ["simulator_inline_test.cc"],
-    args = ["$(rootpath :local_memory_size_firmware.elf)"],
-    data = [":local_memory_size_firmware.elf"],
+    args = [
+        "$(rootpath :local_memory_size_firmware.elf)",
+        "$(rootpath :local_memory_size_firmware_highmem_8k_32k.elf)",
+    ],
+    data = [
+        ":local_memory_size_firmware.elf",
+        ":local_memory_size_firmware_highmem_8k_32k.elf",
+    ],
     linkstatic = True,
     tags = ["ci"],
     deps = [
@@ -79,6 +94,38 @@ cc_test(
         "@iree_core//runtime/src/iree/base",
         "@iree_core//runtime/src/iree/hal/local:executable_library",
         "@iree_core//runtime/src/iree/hal/local/elf:elf_module",
+    ],
+)
+
+coralnpu_bytecode_module(
+    name = "staging_region_test_module",
+    src = "staging_region_test.mlir",
+    flags = [
+        "--iree-hal-target-device=coralnpu",
+        "--coralnpu-linker-script-path=$(execpath //crt:coralnpu_tcm_highmem_8k_32k_ld)",
+        "--iree-scheduling-optimize-bindings=false",
+    ],
+    deps = ["//crt:coralnpu_tcm_highmem_8k_32k_ld"],
+)
+
+py_test(
+    name = "staging_region_test",
+    timeout = "short",
+    srcs = ["staging_region_test.py"],
+    args = [
+        "--run-module=$(rootpath @iree_core//tools:iree-run-module)",
+        "--module=$(rootpath :staging_region_test_module.vmfb)",
+    ],
+    data = [
+        ":staging_region_test_module.vmfb",
+        "@iree_core//tools:iree-run-module",
+    ],
+    main = "staging_region_test.py",
+    tags = [
+        "ci",
+        "driver=coralnpu",
+        "simulator=mpact",
+        "target=coralnpu",
     ],
 )
 

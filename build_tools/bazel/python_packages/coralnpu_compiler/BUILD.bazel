@@ -38,6 +38,8 @@ genrule(
         "coralnpu_compiler_package/coralnpu/compiler/_mlir_libs/iree-compile",
         "coralnpu_compiler_package/coralnpu/compiler/_mlir_libs/iree-opt",
         "coralnpu_compiler_package/coralnpu/crt/coralnpu_tcm.ld",
+        "coralnpu_compiler_package/coralnpu/crt/coralnpu_tcm_highmem.ld",
+        "coralnpu_compiler_package/coralnpu/crt/coralnpu_tcm_highmem_8k_32k.ld",
         "coralnpu_compiler_package/coralnpu/crt/libcoralnpu_crt.a",
         "coralnpu_compiler_package/coralnpu/crt/libcoralnpu_iree.a",
         "coralnpu_compiler_package/coralnpu/toolchain_rv32/bin/riscv32-unknown-elf-ld",

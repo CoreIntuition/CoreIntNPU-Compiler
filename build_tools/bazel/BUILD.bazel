@@ -49,7 +49,7 @@ pkg_tar(
     package_dir = "lib",
 )
 
-# Target CRT files: libcoralnpu_crt.a, libcoralnpu_iree.a, coralnpu_tcm.ld
+# Target CRT files: libcoralnpu_crt.a, libcoralnpu_iree.a, coralnpu_tcm*.ld
 pkg_tar(
     name = "crt_tar",
     srcs = ["//crt:crt_files"],

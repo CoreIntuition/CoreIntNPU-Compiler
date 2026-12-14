@@ -19,7 +19,7 @@
 // null guards using an in-process FakeSimulator.
 //
 // Usage:
-//   simulator_inline_test <elf>
+//   simulator_inline_test <default_elf> <highmem_8k_32k_elf>
 
 #include "runtime/sim/simulator_inline.h"
 
@@ -37,17 +37,26 @@
 #include "iree/hal/local/executable_library.h"
 
 // Standard library:
+#include <algorithm>
+#include <array>
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <functional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
-#include <utility>
 #include <vector>
 
 namespace {
+
+constexpr uint32_t kSramStart = 0x20000000u;
+constexpr uint32_t kSramEnd = 0x20400000u;
+constexpr uint32_t kSramSize = kSramEnd - kSramStart;
+constexpr uint32_t kDdrBase = 0x80000000u;
+constexpr uint32_t kDdrEnd = 0xC0000000u;
+constexpr size_t kMiB = 1024u * 1024u;
 
 struct MemTransfer {
   uint32_t addr = 0;
@@ -92,12 +101,31 @@ bool PatchElfSymbol(std::vector<uint8_t>* image, const char* symbol_name,
   return false;
 }
 
-// In-process fake simulator that backs ELF/mailbox memory in a sparse byte map,
-// models Verilator-like cycle advancement on memory accesses, records writes
-// and reads, scripts WaitForTermination/mailbox mutations, and logs event
+// Rewrites p_memsz of the first PT_LOAD segment at |segment_paddr| in |image|.
+bool PatchPtLoadMemsz(std::vector<uint8_t>* image, uint32_t segment_paddr,
+                      uint32_t new_memsz) {
+  auto* data = image->data();
+  const auto* ehdr = reinterpret_cast<const iree_elf32_ehdr_t*>(data);
+  auto* phdrs = reinterpret_cast<iree_elf32_phdr_t*>(data + ehdr->e_phoff);
+  for (uint16_t i = 0; i < ehdr->e_phnum; ++i) {
+    if (phdrs[i].p_type == IREE_ELF_PT_LOAD && phdrs[i].p_memsz != 0 &&
+        phdrs[i].p_paddr == segment_paddr) {
+      phdrs[i].p_memsz = new_memsz;
+      return true;
+    }
+  }
+  return false;
+}
+
+// In-process fake simulator backed by 4 KiB pages (fast for 4 MiB SRAM tests),
+// modeling Verilator-like cycle advancement on memory accesses, recording
+// writes, scripting WaitForTermination/mailbox mutations, and logging event
 // ordering.
 class FakeSimulator final : public CoralNPUSimulator {
  public:
+  static constexpr uint32_t kPageSize = 4096u;
+  static constexpr uint32_t kPageMask = kPageSize - 1u;
+
   bool wait_result = true;
   bool supports_read_core_state = true;
   bool dirty_state_on_failure = false;
@@ -122,10 +150,7 @@ class FakeSimulator final : public CoralNPUSimulator {
         events->push_back("read_mailbox");
       }
     }
-    for (size_t i = 0; i < size; ++i) {
-      auto it = mem_.find(addr + static_cast<uint32_t>(i));
-      data[i] = (it != mem_.end()) ? static_cast<char>(it->second) : 0;
-    }
+    ReadBacking(addr, size, reinterpret_cast<uint8_t*>(data));
   }
 
   const CoralNPUMailbox& ReadMailbox(void) override {
@@ -135,13 +160,9 @@ class FakeSimulator final : public CoralNPUSimulator {
 
   void WriteMem(uint32_t addr, size_t size, const char* data) override {
     cycles += cycles_per_mem;
-    std::vector<uint8_t> copy(size);
-    for (size_t i = 0; i < size; ++i) {
-      const uint8_t byte = static_cast<uint8_t>(data[i]);
-      mem_[addr + static_cast<uint32_t>(i)] = byte;
-      copy[i] = byte;
-    }
-    writes.push_back({addr, std::move(copy)});
+    const auto* bytes = reinterpret_cast<const uint8_t*>(data);
+    WriteBacking(addr, size, bytes);
+    writes.push_back({addr, std::vector<uint8_t>(bytes, bytes + size)});
   }
 
   void WriteMailbox(const CoralNPUMailbox& /*mailbox*/) override {}
@@ -180,35 +201,66 @@ class FakeSimulator final : public CoralNPUSimulator {
     return true;
   }
 
+  // Reads |size| bytes directly from backing storage without accounting.
+  void ReadBacking(uint32_t addr, size_t size, uint8_t* out) const {
+    size_t offset = 0;
+    while (offset < size) {
+      const uint32_t cur = addr + static_cast<uint32_t>(offset);
+      const uint32_t page = cur & ~kPageMask;
+      const uint32_t page_off = cur & kPageMask;
+      const size_t chunk =
+          std::min(size - offset, static_cast<size_t>(kPageSize - page_off));
+      auto it = pages_.find(page);
+      if (it != pages_.end()) {
+        std::memcpy(out + offset, it->second.data() + page_off, chunk);
+      } else {
+        std::memset(out + offset, 0, chunk);
+      }
+      offset += chunk;
+    }
+  }
+
+  // Writes |size| bytes directly to backing storage without accounting.
+  void WriteBacking(uint32_t addr, size_t size, const uint8_t* in) {
+    size_t offset = 0;
+    while (offset < size) {
+      const uint32_t cur = addr + static_cast<uint32_t>(offset);
+      const uint32_t page = cur & ~kPageMask;
+      const uint32_t page_off = cur & kPageMask;
+      const size_t chunk =
+          std::min(size - offset, static_cast<size_t>(kPageSize - page_off));
+      auto& page_bytes = pages_[page];
+      std::memcpy(page_bytes.data() + page_off, in + offset, chunk);
+      offset += chunk;
+    }
+  }
+
   // Reads the guest coralnpu_dispatch_request_t from |dispatch_request_addr|
   // directly from backing storage without triggering ReadMem accounting.
   coralnpu_dispatch_request_t ReadRequest() const {
     coralnpu_dispatch_request_t request{};
-    auto* out = reinterpret_cast<uint8_t*>(&request);
-    for (size_t i = 0; i < sizeof(request); ++i) {
-      auto it = mem_.find(dispatch_request_addr + static_cast<uint32_t>(i));
-      out[i] = (it != mem_.end()) ? it->second : 0;
-    }
+    ReadBacking(dispatch_request_addr, sizeof(request),
+                reinterpret_cast<uint8_t*>(&request));
     return request;
   }
 
   // Writes |request| directly to backing storage without triggering WriteMem
   // accounting.
   void WriteRequest(const coralnpu_dispatch_request_t& request) {
-    const auto* in = reinterpret_cast<const uint8_t*>(&request);
-    for (size_t i = 0; i < sizeof(request); ++i) {
-      mem_[dispatch_request_addr + static_cast<uint32_t>(i)] = in[i];
-    }
+    WriteBacking(dispatch_request_addr, sizeof(request),
+                 reinterpret_cast<const uint8_t*>(&request));
   }
 
  private:
-  std::unordered_map<uint32_t, uint8_t> mem_;
+  std::unordered_map<uint32_t, std::array<uint8_t, kPageSize>> pages_;
 };
 
 struct HookState {
   std::vector<std::string>* events = nullptr;
   bool log_before_run = false;
   uint32_t captured_heap_cursor = 0;
+  uint32_t captured_ddr_start = 0;
+  uint32_t captured_ddr_size = 0;
   bool captured_halted = false;
   uint64_t captured_cycles = 0;
   bool captured_has_request = false;
@@ -217,10 +269,12 @@ struct HookState {
   std::function<void(const iree_hal_coralnpu_run_t*)> extra_after_run;
 };
 
-// Captures heap_cursor and runs optional test-specific before_run actions.
+// Captures window/heap metadata and runs optional test-specific actions.
 void OnBeforeRun(void* self, const iree_hal_coralnpu_run_t* run) {
   auto* state = static_cast<HookState*>(self);
   state->captured_heap_cursor = run->heap_cursor;
+  state->captured_ddr_start = run->ddr_start;
+  state->captured_ddr_size = run->ddr_size;
   if (state->log_before_run && state->events) {
     state->events->push_back("before_run");
   }
@@ -907,14 +961,330 @@ bool TestRejectsOutOfRangeConstantAndBindingCounts(
   return true;
 }
 
+// RAII guard dropping simulator_inline caches for |sim| on scope exit.
+struct ScopedForget {
+  coralnpu_simulator_t* sim = nullptr;
+  ~ScopedForget() { iree_hal_simulator_inline_forget(sim); }
+};
+
+// Issues a 1-workgroup dispatch of |image| on |sim| in |staging_region|
+// without clearing caches (caller owns ScopedForget).
+iree_status_t IssueDispatchInRegion(
+    FakeSimulator* sim, const std::vector<uint8_t>& image,
+    iree_hal_coralnpu_staging_region_t staging_region,
+    const iree_hal_executable_dispatch_state_v0_t* custom_state = nullptr,
+    const bool* binding_writeable = nullptr,
+    HookState* out_hook_state = nullptr) {
+  if (sim->dispatch_request_addr == 0) {
+    sim->dispatch_request_addr =
+        FindElfSymbol(image, "coralnpu_dispatch_request");
+  }
+  HookState local_hook_state;
+  HookState* hook_state = out_hook_state ? out_hook_state : &local_hook_state;
+  const iree_hal_coralnpu_run_hooks_t hooks = {
+      /*self=*/hook_state,
+      /*before_run=*/OnBeforeRun,
+      /*after_run=*/OnAfterRun,
+  };
+  const iree_hal_executable_dispatch_state_v0_t default_state =
+      coralnpu::runtime_test::MakeSingleWorkgroupDispatchState();
+  const iree_hal_executable_dispatch_state_v0_t* state =
+      custom_state ? custom_state : &default_state;
+  return iree_hal_simulator_issue_dispatch_inline_in_region(
+      sim, iree_make_const_byte_span(image.data(), image.size()), state,
+      binding_writeable, /*ordinal=*/0, /*local_memory_size=*/0, staging_region,
+      &hooks);
+}
+
+// Counts recorded WriteMem transfers whose start address falls in [lo, hi).
+size_t CountWritesInRange(const FakeSimulator& sim, uint32_t lo, uint32_t hi) {
+  size_t count = 0;
+  for (const auto& w : sim.writes) {
+    if (w.addr >= lo && w.addr < hi) ++count;
+  }
+  return count;
+}
+
+// Scripts |sim| to mark the dispatch request COMPLETE on Run.
+void SetCompleteOnRun(FakeSimulator* sim) {
+  sim->on_run = [](FakeSimulator& s) {
+    auto req = s.ReadRequest();
+    req.status = CORALNPU_DISPATCH_STATUS_COMPLETE;
+    s.WriteRequest(req);
+  };
+}
+
+// Checks SRAM placement in [0x20000000, 0x20400000), 64-byte alignment,
+// skipped DDR DMA-trace zeroing, active-window run.ddr_{start,size}, covering
+// pointer dedup, readback, and exact 4 MiB boundary fit.
+bool TestSramPlacementExactFitAndSkippedDmaTrace(
+    const std::vector<uint8_t>& image) {
+  FakeSimulator sim;
+  ScopedForget forget{&sim};
+  uint32_t captured_addrs[4] = {0};
+  bool staged_bytes_ok = false;
+  sim.on_run = [&](FakeSimulator& s) {
+    auto req = s.ReadRequest();
+    s.ReadBacking(req.binding_ptrs_addr, sizeof(captured_addrs),
+                  reinterpret_cast<uint8_t*>(captured_addrs));
+    uint8_t staged_rw[20] = {0};
+    uint8_t staged_ro[128] = {0};
+    s.ReadBacking(captured_addrs[0], sizeof(staged_rw), staged_rw);
+    s.ReadBacking(captured_addrs[1], sizeof(staged_ro), staged_ro);
+    staged_bytes_ok = std::all_of(staged_rw, staged_rw + sizeof(staged_rw),
+                                  [](uint8_t b) { return b == 0x11; }) &&
+                      std::all_of(staged_ro, staged_ro + sizeof(staged_ro),
+                                  [](uint8_t b) { return b == 0x22; });
+    // Mutate the writeable binding in SRAM to verify readback.
+    uint8_t reply[20];
+    std::memset(reply, 0x5A, sizeof(reply));
+    s.WriteBacking(captured_addrs[0], sizeof(reply), reply);
+    req.status = CORALNPU_DISPATCH_STATUS_COMPLETE;
+    s.WriteRequest(req);
+  };
+
+  // Non-64-byte-aligned first binding verifies 64-byte SRAM alignment rounding;
+  // binding 2 aliases binding 1 with a shorter length; binding 3 has length 0
+  // and must not emit an SRAM write.
+  std::vector<uint8_t> rw(20, 0x11);
+  std::vector<uint8_t> ro(128, 0x22);
+  uint8_t empty_buf = 0;
+  void* ptrs[4] = {rw.data(), ro.data(), ro.data(), &empty_buf};
+  size_t lens[4] = {rw.size(), ro.size(), 64, 0};
+  const bool wr[4] = {true, false, false, false};
+  auto state = coralnpu::runtime_test::MakeSingleWorkgroupDispatchState(
+      /*binding_count=*/4, ptrs, lens);
+  HookState hook;
+  iree_status_t status = IssueDispatchInRegion(
+      &sim, image, IREE_HAL_CORALNPU_STAGING_REGION_SRAM, &state, wr, &hook);
+  const bool ok = iree_status_is_ok(status);
+  iree_status_ignore(status);
+
+  const bool addrs_valid =
+      captured_addrs[0] >= kSramStart && captured_addrs[0] + 20 <= kSramEnd &&
+      (captured_addrs[0] & 63u) == 0 &&
+      captured_addrs[1] >= captured_addrs[0] + 64 &&
+      captured_addrs[1] + 128 <= kSramEnd && (captured_addrs[1] & 63u) == 0 &&
+      captured_addrs[2] == captured_addrs[1] &&
+      captured_addrs[3] >= captured_addrs[1] + 128 &&
+      captured_addrs[3] <= kSramEnd && (captured_addrs[3] & 63u) == 0;
+  const bool readback_ok =
+      std::all_of(rw.begin(), rw.end(), [](uint8_t b) { return b == 0x5A; });
+  if (!ok || !addrs_valid || !staged_bytes_ok || !readback_ok ||
+      hook.captured_ddr_start != kSramStart ||
+      hook.captured_ddr_size != kSramSize ||
+      CountWritesInRange(sim, kSramStart, kSramEnd) != 2 ||
+      CountWritesInRange(sim, kDdrBase, kDdrEnd) != 0) {
+    std::fprintf(stderr,
+                 "FAIL TestSramPlacement: ok=%d addrs=%d staged=%d rb=%d "
+                 "win=[0x%x,+0x%x] "
+                 "sram_w=%zu ddr_w=%zu\n",
+                 ok, addrs_valid, staged_bytes_ok, readback_ok,
+                 hook.captured_ddr_start, hook.captured_ddr_size,
+                 CountWritesInRange(sim, kSramStart, kSramEnd),
+                 CountWritesInRange(sim, kDdrBase, kDdrEnd));
+    return false;
+  }
+
+  // Exact 4 MiB boundary (2 MiB RW + 2 MiB RO) must succeed.
+  FakeSimulator exact_sim;
+  ScopedForget exact_forget{&exact_sim};
+  SetCompleteOnRun(&exact_sim);
+  std::vector<uint8_t> half_a(2 * kMiB, 0x33);
+  std::vector<uint8_t> half_b(2 * kMiB, 0x44);
+  void* exact_ptrs[2] = {half_a.data(), half_b.data()};
+  size_t exact_lens[2] = {half_a.size(), half_b.size()};
+  const bool exact_wr[2] = {true, false};
+  auto exact_state = coralnpu::runtime_test::MakeSingleWorkgroupDispatchState(
+      /*binding_count=*/2, exact_ptrs, exact_lens);
+  status = IssueDispatchInRegion(&exact_sim, image,
+                                 IREE_HAL_CORALNPU_STAGING_REGION_SRAM,
+                                 &exact_state, exact_wr);
+  const bool exact_ok = iree_status_is_ok(status);
+  iree_status_ignore(status);
+  if (!exact_ok || CountWritesInRange(exact_sim, kSramStart, kSramEnd) != 2 ||
+      CountWritesInRange(exact_sim, kDdrBase, kDdrEnd) != 0) {
+    std::fprintf(stderr, "FAIL TestSramPlacement[exact_4MiB]: ok=%d\n",
+                 exact_ok);
+    return false;
+  }
+  return true;
+}
+
+// Checks > 4 MiB SRAM exhaustion fails closed with zero device writes and hint,
+// invalid region enum returns INVALID_ARGUMENT, and stateless SRAM leaves DDR's
+// RO cache intact on a reused simulator.
+bool TestSramExhaustionInvalidRegionAndDdrCacheIsolation(
+    const std::vector<uint8_t>& image) {
+  {
+    FakeSimulator sim;
+    ScopedForget forget{&sim};
+    std::vector<uint8_t> a(2 * kMiB, 0x11);
+    std::vector<uint8_t> b(2 * kMiB, 0x22);
+    std::vector<uint8_t> c(64, 0x33);
+    void* ptrs[3] = {a.data(), b.data(), c.data()};
+    size_t lens[3] = {a.size(), b.size(), c.size()};
+    const bool wr[3] = {true, false, false};
+    auto state = coralnpu::runtime_test::MakeSingleWorkgroupDispatchState(
+        /*binding_count=*/3, ptrs, lens);
+    iree_status_t status = IssueDispatchInRegion(
+        &sim, image, IREE_HAL_CORALNPU_STAGING_REGION_SRAM, &state, wr);
+    const iree_status_code_t code = iree_status_code(status);
+    const std::string text = FormatStatus(status);
+    iree_status_ignore(status);
+    bool msg_ok = true;
+#if (IREE_STATUS_FEATURES & IREE_STATUS_FEATURE_ANNOTATIONS) != 0
+    msg_ok = text.find("SRAM region") != std::string::npos &&
+             text.find("--iree-scheduling-optimize-bindings=false") !=
+                 std::string::npos;
+#else
+    (void)text;
+#endif
+    if (code != IREE_STATUS_RESOURCE_EXHAUSTED || !sim.writes.empty() ||
+        !msg_ok) {
+      std::fprintf(stderr,
+                   "FAIL TestSramExhaustion: code=%d writes=%zu text=%s\n",
+                   static_cast<int>(code), sim.writes.size(), text.c_str());
+      return false;
+    }
+  }
+
+  {
+    FakeSimulator sim;
+    ScopedForget forget{&sim};
+    iree_status_t status = IssueDispatchInRegion(
+        &sim, image, static_cast<iree_hal_coralnpu_staging_region_t>(42));
+    const iree_status_code_t code = iree_status_code(status);
+    iree_status_ignore(status);
+    if (code != IREE_STATUS_INVALID_ARGUMENT || !sim.writes.empty()) {
+      std::fprintf(stderr, "FAIL TestInvalidRegion: code=%d writes=%zu\n",
+                   static_cast<int>(code), sim.writes.size());
+      return false;
+    }
+  }
+
+  // Warm DDR RO cache, run an intervening SRAM dispatch on the same |sim|, and
+  // confirm the DDR RO entry still hits with zero DDR uploads.
+  {
+    FakeSimulator sim;
+    ScopedForget forget{&sim};
+    SetCompleteOnRun(&sim);
+    std::vector<uint8_t> weights(256, 0x77);
+    void* ptrs[1] = {weights.data()};
+    size_t lens[1] = {weights.size()};
+    const bool wr[1] = {false};
+    auto state = coralnpu::runtime_test::MakeSingleWorkgroupDispatchState(
+        /*binding_count=*/1, ptrs, lens);
+
+    auto count_binding_writes = [&](uint32_t start, uint32_t end) {
+      size_t count = 0;
+      for (const auto& w : sim.writes) {
+        if (w.addr >= start && w.addr < end && w.bytes.size() == 256) ++count;
+      }
+      return count;
+    };
+
+    iree_status_t status = IssueDispatchInRegion(
+        &sim, image, IREE_HAL_CORALNPU_STAGING_REGION_DDR, &state, wr);
+    const bool d1_ok = iree_status_is_ok(status);
+    iree_status_ignore(status);
+    const size_t d1_ddr_writes = count_binding_writes(kDdrBase, kDdrEnd);
+
+    sim.writes.clear();
+    status = IssueDispatchInRegion(
+        &sim, image, IREE_HAL_CORALNPU_STAGING_REGION_SRAM, &state, wr);
+    const bool d2_ok = iree_status_is_ok(status);
+    iree_status_ignore(status);
+    const size_t d2_sram_writes = count_binding_writes(kSramStart, kSramEnd);
+    const size_t d2_ddr_writes = count_binding_writes(kDdrBase, kDdrEnd);
+
+    sim.writes.clear();
+    status = IssueDispatchInRegion(
+        &sim, image, IREE_HAL_CORALNPU_STAGING_REGION_DDR, &state, wr);
+    const bool d3_ok = iree_status_is_ok(status);
+    iree_status_ignore(status);
+    // Only the 16-byte DMA trace reset (when enabled) may write to DDR.
+    const size_t d3_ddr_writes = count_binding_writes(kDdrBase, kDdrEnd);
+    if (!d1_ok || !d2_ok || !d3_ok || d1_ddr_writes != 1 ||
+        d2_sram_writes != 1 || d2_ddr_writes != 0 || d3_ddr_writes != 0) {
+      std::fprintf(stderr,
+                   "FAIL TestDdrCacheIsolation: ok=%d/%d/%d d1_ddr=%zu "
+                   "d2_sram=%zu d2_ddr=%zu d3_ddr=%zu\n",
+                   d1_ok, d2_ok, d3_ok, d1_ddr_writes, d2_sram_writes,
+                   d2_ddr_writes, d3_ddr_writes);
+      return false;
+    }
+  }
+  return true;
+}
+
+// Checks high-memory 8/32 KiB ELF symbol layout and ITCM/DTCM overflow guards.
+bool TestHighmem8k32kElfLoadingAndBounds(
+    const std::vector<uint8_t>& highmem_8k_32k_image) {
+  const uint32_t itcm_start =
+      FindElfSymbol(highmem_8k_32k_image, "__itcm_start");
+  const uint32_t itcm_size = FindElfSymbol(highmem_8k_32k_image, "__itcm_size");
+  const uint32_t dtcm_start =
+      FindElfSymbol(highmem_8k_32k_image, "__dtcm_start");
+  const uint32_t dtcm_size = FindElfSymbol(highmem_8k_32k_image, "__dtcm_size");
+  const uint32_t dma_base = FindElfSymbol(highmem_8k_32k_image, "__dma_base");
+  if (itcm_start != 0u || itcm_size != 8192u || dtcm_start != 0x00100000u ||
+      dtcm_size != 32768u || dma_base != 0x00202000u) {
+    std::fprintf(stderr,
+                 "FAIL TestHighmem8k32k[syms]: itcm=[0x%x,+%u] "
+                 "dtcm=[0x%x,+%u] dma=0x%x\n",
+                 itcm_start, itcm_size, dtcm_start, dtcm_size, dma_base);
+    return false;
+  }
+
+  FakeSimulator sim;
+  ScopedForget forget{&sim};
+  SetCompleteOnRun(&sim);
+  iree_status_t status = IssueDispatchInRegion(
+      &sim, highmem_8k_32k_image, IREE_HAL_CORALNPU_STAGING_REGION_SRAM);
+  const bool load_ok = iree_status_is_ok(status);
+  iree_status_ignore(status);
+  if (!load_ok) {
+    std::fprintf(stderr, "FAIL TestHighmem8k32k[load]\n");
+    return false;
+  }
+
+  // Patched ITCM (> 8 KiB) and DTCM (> 32 KiB) PT_LOAD segments must fail.
+  for (const auto& [paddr, over_size, label] :
+       std::array<std::tuple<uint32_t, uint32_t, const char*>, 2>{
+           {{0x0u, 8192u + 64u, "itcm"},
+            {0x00100000u, 32768u + 64u, "dtcm"}}}) {
+    std::vector<uint8_t> patched = highmem_8k_32k_image;
+    if (!PatchPtLoadMemsz(&patched, paddr, over_size)) {
+      std::fprintf(stderr, "FAIL TestHighmem8k32k[%s]: patch failed\n", label);
+      return false;
+    }
+    FakeSimulator bad_sim;
+    ScopedForget bad_forget{&bad_sim};
+    status = IssueDispatchInRegion(&bad_sim, patched,
+                                   IREE_HAL_CORALNPU_STAGING_REGION_SRAM);
+    const iree_status_code_t code = iree_status_code(status);
+    iree_status_ignore(status);
+    if (code != IREE_STATUS_OUT_OF_RANGE) {
+      std::fprintf(stderr, "FAIL TestHighmem8k32k[%s]: code=%d\n", label,
+                   static_cast<int>(code));
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 2) {
-    std::fprintf(stderr, "usage: %s <elf>\n", argv[0]);
+  if (argc != 3) {
+    std::fprintf(stderr, "usage: %s <default_elf> <highmem_8k_32k_elf>\n",
+                 argv[0]);
     return 2;
   }
   const std::vector<uint8_t> image = coralnpu::runtime_test::ReadFile(argv[1]);
+  const std::vector<uint8_t> highmem_8k_32k_image =
+      coralnpu::runtime_test::ReadFile(argv[2]);
 
   bool ok = true;
   ok &= TestNullCoreStateBridge();
@@ -927,6 +1297,9 @@ int main(int argc, char** argv) {
   ok &= TestCoalescedHeapMetadataAndDmaTraceZero(image);
   ok &= TestCycleSamplingOrderAndSingleMailboxRead(image);
   ok &= TestRejectsOutOfRangeConstantAndBindingCounts(image);
+  ok &= TestSramPlacementExactFitAndSkippedDmaTrace(image);
+  ok &= TestSramExhaustionInvalidRegionAndDdrCacheIsolation(image);
+  ok &= TestHighmem8k32kElfLoadingAndBounds(highmem_8k_32k_image);
 
   if (!ok) {
     std::fprintf(stderr, "simulator_inline_test FAILED\n");

@@ -38,20 +38,24 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
      `NULL` hooks to the backend whenever no observer is active.
 2. **Simulator-Level Run Hooks (`iree_hal_coralnpu_run_hooks_t` in
    `runtime/driver/coralnpu_run_hooks.h`)**:
-   - `iree_hal_simulator_issue_dispatch_inline`
-     (`runtime/sim/simulator_inline.c`) invokes `before_run` and `after_run`
-     immediately around `coralnpu_simulator_run`. Hooks are not called if ELF
-     loading or `.heap` staging fails before the core runs.
+   - `iree_hal_simulator_issue_dispatch_inline_in_region` (and its DDR default
+     wrapper `iree_hal_simulator_issue_dispatch_inline` in
+     `runtime/sim/simulator_inline.c`) invokes `before_run` and `after_run`
+     immediately around `coralnpu_simulator_run`. Hooks are not called if
+     staging validation, ELF loading, or `.heap` staging fails before the core
+     runs.
    - Each hook receives `iree_hal_coralnpu_run_t`, which provides core
      callbacks (`read_mem`, `write_mem`, and optional `set_trace_callback` and
      `set_memory_access_callback`), the `.heap` bump-allocator end address
-     (`heap_cursor`), the backend HAL-binding DDR window (`ddr_start`,
-     `ddr_size`, starting at `IREE_HAL_CORALNPU_DDR_START` above any reserved
-     guest DMA trace region), and post-run results populated before
-     `after_run`: whether the core stopped (`halted`, covering both clean
-     `mpause` and hardware fault halt), the backend-captured host cycle delta
-     (`cycles`, `0` when unsupported), and a read-only pointer to the single
-     post-run mailbox snapshot (`dispatch_request`, `NULL` when `!halted`).
+     (`heap_cursor`), the active external backing memory window (`ddr_start`,
+     `ddr_size` — DDR starting at `IREE_HAL_CORALNPU_DDR_START` above any
+     reserved guest DMA trace region by default, or the `4 MiB` on-chip System
+     SRAM `[0x20000000, 0x20400000)` when staging in SRAM to emulate fast
+     external DDR), and post-run results populated before `after_run`: whether
+     the core stopped (`halted`, covering both clean `mpause` and hardware
+     fault halt), the backend-captured host cycle delta (`cycles`, `0` when
+     unsupported), and a read-only pointer to the single post-run mailbox
+     snapshot (`dispatch_request`, `NULL` when `!halted`).
    - `simulator_inline.c` clears both trace and memory-access callbacks right
      after `coralnpu_simulator_run` (before reading the mailbox or invoking
      `after_run`), so collector pointers never outlive a dispatch on reused
@@ -82,9 +86,31 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
      start address (`metadata_addr`) is 16-byte aligned and space remains below
      `heap_end_addr` (and any `local_memory_addr`), it zero-pads the wire
      length up to a 16-byte beat without advancing `heap_cursor` (preserving
-     exact `memory.heap.used`). It also zeroes 16 bytes at
+     exact `memory.heap.used`). Under DDR staging, it also zeroes 16 bytes at
      `CORALNPU_DMA_TRACE_ADDR` (statically asserting 16-byte alignment and
-     size) to avoid trailing read-modify-write SPI reads.
+     size) to avoid trailing read-modify-write SPI reads; SRAM staging skips
+     that DDR write so SRAM runs make zero DDR4 accesses.
+   - **External Staging-Region Selection & Stateless SRAM Staging**:
+     `driver_module.c` selects the dispatch binding window via
+     `--coralnpu_staging_region={ddr|sram}` (CLI-only, default `ddr`) and owns
+     a declarative simulator catalog (`mpact`, `fpga` / `"hw"`, `spike`,
+     `verilator`) that canonicalizes `"hw"` to `"fpga"` and rejects unsupported
+     `(verilator|spike, sram)` pairs before `dlopen` (`UNIMPLEMENTED`, or
+     `UNAVAILABLE` first under `CORALNPU_STATIC_FPGA`).
+     `simulator_backend.{h,c}` remains simulator-agnostic, binding `factory` by
+     value into one of three reachable dispatch trampolines (`fresh_ddr`,
+     `reused_ddr`, `reused_sram`).
+
+     In `simulator_inline.c`, DDR staging keeps the existing `1 GiB` window and
+     per-simulator read-only weight cache (`ro_cache`). SRAM staging runs
+     statelessly over `[0x20000000, 0x20400000)` (`4 MiB`): before ELF loading,
+     a read-only bump pass validates that all dispatch bindings fit in `4 MiB`
+     (returning `IREE_STATUS_RESOURCE_EXHAUSTED` with a
+     `--iree-scheduling-optimize-bindings=false` hint and zero `write_mem`
+     calls on overflow); after ELF and `.heap` staging succeed, the runner
+     skips the `0x80003000` DDR DMA-trace zero write, uploads each binding
+     once, reports `[0x20000000, 0x20400000)` as `run.ddr_{start,size}`, and
+     leaves DDR's `ro_cache` untouched.
    - **Abnormal Failure Diagnostics**: On timeout (`!halted`), dispatch request
      corruption, or unexpected dispatch status (excluding clean software
      `CORALNPU_DISPATCH_STATUS_ERROR`), `simulator_inline.c` reads core
@@ -265,10 +291,12 @@ cover the full dispatch run (`_start` to `mpause`, including failed runs):
   `mem` accumulates exact `{read_bytes, write_bytes}` across four disjoint
   regions (`itcm`, `dtcm`, `ddr`, `other`) using a fast non-straddling DTCM/DDR
   check backed by 64-bit interval partitioning. The collector compares accesses
-  against ELF TCM bounds (`stats.memory.{itcm,dtcm}`) and the HAL-binding DDR
-  window (`[IREE_HAL_CORALNPU_DDR_START, IREE_HAL_CORALNPU_DDR_END)`). Any
-  straddling access splits across its overlapping regions, and only the
-  uncovered bytes—including DMA CSR MMIO (`0x32000` / `0x202000`) and the
+  against ELF TCM bounds (`stats.memory.{itcm,dtcm}`) and the active external
+  backing window (`run.ddr_start`, `run.ddr_size` — DDR
+  `[IREE_HAL_CORALNPU_DDR_START, IREE_HAL_CORALNPU_DDR_END)` by default, or
+  `4 MiB` SRAM `[0x20000000, 0x20400000)` when staging in SRAM to emulate fast
+  DDR). Any straddling access splits across its overlapping regions, and only
+  the uncovered bytes—including DMA CSR MMIO (`0x32000` / `0x202000`) and the
   temporary guest DMA trace (`0x80003000`)—bill to `other` so
   `itcm + dtcm + ddr + other == size`. Without ELF metadata, ITCM and DTCM have
   size 0 and accesses classify against DDR and `other`. To avoid crossing from
@@ -353,12 +381,19 @@ two single-threaded, `<stdio.h>`-free formatting modules:
 
 ### 1.6 FPGA Hardware Backend, Fault CSR Diagnostics & Host Tests
 
-- **High-Memory CSR Map & Library Split (`runtime/sim/fpga/`)**:
-  Nexus FPGA bitstreams use the 1024 KiB ITCM / 1024 KiB DTCM high-memory map
-  with core CSRs at `kCsrBase = 0x200000`. `CoreTlulCSR` sits on its own
-  `readRouter` port on the ungated fabric clock, independent of `BankedDtcm`
-  and `lsuBridge`. Offsets `0x010..0x0f0` are unmapped and return TL-UL
-  `SLVERR`, so host CSR reads skip that gap:
+- **High-Memory CSR Map, `8/32 KiB` Script & Library Split (`runtime/sim/fpga/`,
+  `crt/`)**:
+  Nexus FPGA bitstreams use the high-memory crossbar map (`ITCM` at `0x0`,
+  `DTCM` at `0x00100000`, core CSRs at `kCsrBase = 0x200000`, `4 MiB` 128-bit
+  System SRAM at `0x20000000`, and `2 GiB` DDR4 at `0x80000000`). Both
+  `coralnpu_tcm_highmem.ld` (`1024 KiB` ITCM / `1024 KiB` DTCM) and
+  `coralnpu_tcm_highmem_8k_32k.ld` (`8 KiB` ITCM / `32 KiB` DTCM) target this
+  high-memory map; the `8/32 KiB` script enforces production TCM limits at link
+  and ELF load time while remaining runnable on high-memory Nexus bitstreams
+  and auto-selecting high-memory layout in MPACT and Verilator. `CoreTlulCSR`
+  sits on its own `readRouter` port on the ungated fabric clock, independent of
+  `BankedDtcm` and `lsuBridge`. Offsets `0x010..0x0f0` are unmapped and return
+  TL-UL `SLVERR`, so host CSR reads skip that gap:
 
   | Beat Offset | 32-Bit Word Lanes (`[0, 1, 2, 3]`)                 | Notes                                                                |
   | :---------- | :------------------------------------------------- | :------------------------------------------------------------------- |
@@ -419,10 +454,14 @@ two single-threaded, `<stdio.h>`-free formatting modules:
   `//tests/fpga:fpga_simulator_test` (plain `main()`, `linkstatic = True`,
   `tags = ["ci"]`, linking only `:fpga_simulator`) verifies constructor
   quiescing, halt, fault, coalesced CSR reads, timeout, and retry exhaustion
-  without hardware or `@libftdi1`. Cross-backend failure CSR annotation and
-  real-firmware `total_cycles` writes are verified by
-  `//tests/runtime:simulator_inline_test` and
-  `//tests/runtime:dispatch_counters_test`. `tests/fpga/BUILD.bazel` builds
+  without hardware or `@libftdi1`. Cross-backend failure CSR annotation,
+  stateless `4 MiB` SRAM staging (exact fit, overflow, DDR cache isolation, and
+  skipped DDR trace reset), backend capability validation, `8/32 KiB`
+  high-memory ELF bounds enforcement, and real-firmware `total_cycles` writes
+  are verified by `//tests/runtime:simulator_inline_test`,
+  `//tests/runtime:dispatch_counters_test`, and
+  `//tests/runtime:staging_region_test`
+  (`tests/runtime/staging_region_test.py`). `tests/fpga/BUILD.bazel` builds
   high-memory check modules in `//tests/fpga:ci` (`npu_compile_tests`) and tags
   hardware targets with `driver=coralnpu`, `simulator=fpga`, and
   `target=coralnpu`.

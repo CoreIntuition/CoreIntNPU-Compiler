@@ -28,11 +28,27 @@
 extern "C" {
 #endif  // __cplusplus
 
-// Runs export |ordinal| of |dispatch_image| on |sim|. |binding_writeable| has
-// one entry per binding. If |local_memory_size| is not 0, the workgroup local
-// memory of that size is allocated in the firmware heap (in DTCM) and zeroed,
-// and the dispatch request gives its address and size to the firmware. Calls
-// |hooks|, unless it is NULL, around the run of the program.
+// External backing memory window used to stage dispatch tensor bindings.
+typedef enum iree_hal_coralnpu_staging_region_e {
+  IREE_HAL_CORALNPU_STAGING_REGION_DDR = 0,
+  IREE_HAL_CORALNPU_STAGING_REGION_SRAM = 1,
+} iree_hal_coralnpu_staging_region_t;
+
+// Runs export |ordinal| of |dispatch_image| on |sim|, staging dispatch bindings
+// in |staging_region|. |binding_writeable| has one entry per binding. If
+// |local_memory_size| is not 0, the workgroup local memory of that size is
+// allocated in the firmware heap (in DTCM) and zeroed, and the dispatch request
+// gives its address and size to the firmware. Calls |hooks|, unless it is NULL,
+// around the run of the program.
+iree_status_t iree_hal_simulator_issue_dispatch_inline_in_region(
+    coralnpu_simulator_t *sim, iree_const_byte_span_t dispatch_image,
+    const iree_hal_executable_dispatch_state_v0_t *dispatch_state,
+    const bool *binding_writeable, iree_host_size_t ordinal,
+    iree_host_size_t local_memory_size,
+    iree_hal_coralnpu_staging_region_t staging_region,
+    const iree_hal_coralnpu_run_hooks_t *hooks);
+
+// Runs export |ordinal| of |dispatch_image| on |sim| with DDR binding staging.
 iree_status_t iree_hal_simulator_issue_dispatch_inline(
     coralnpu_simulator_t *sim, iree_const_byte_span_t dispatch_image,
     const iree_hal_executable_dispatch_state_v0_t *dispatch_state,

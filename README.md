@@ -523,6 +523,28 @@ For the CMake build, configure with `-DCORALNPU_ENABLE_SPIKE=ON`,
 libraries are copied to `<build-dir>/runtime/sim`, which still has to be on
 `LD_LIBRARY_PATH`.
 
+**Binding staging region & high-memory 8/32 KiB TCM builds:**
+
+- `--coralnpu_staging_region={ddr|sram}` (default: `ddr`): selects the external
+  backing window used to stage HAL tensor bindings per dispatch (`ddr` uses the
+  `1 GiB` DDR window at `0x80000000`; `sram` stages each dispatch statelessly in
+  the `4 MiB` on-chip System SRAM window `[0x20000000, 0x20400000)` with zero
+  host writes to DDR4). Supported on `fpga` (`hw`) and `mpact`; rejected before
+  library loading on `verilator` and `spike`.
+- To enforce `8 KiB` ITCM / `32 KiB` DTCM budgets on high-memory Nexus FPGA
+  bitstreams (`DTCM` at `0x00100000`, CSRs at `0x00200000`) and run bindings in
+  `4 MiB` SRAM, link with `//crt:coralnpu_tcm_highmem_8k_32k_ld`
+  (`coralnpu_tcm_highmem_8k_32k.ld`, keeping `--coralnpu-dtcm-size-kb=32`) and
+  pass `--iree-scheduling-optimize-bindings=false` so each dispatch binds only
+  its active tensor ranges rather than whole packed slabs.
+- **MPACT SRAM caveats:** MPACT executes functionally at 1 IPC without modelling
+  SRAM vs. DDR4 latency, so SRAM mode on MPACT validates `4 MiB` fit and
+  correctness rather than cycle differentials (use `--simulator=fpga` for
+  hardware latency differentials). Under SRAM staging,
+  `--coralnpu_stats_collect=mem` bills SRAM binding bytes under
+  `mem_traffic.ddr` (active backing window), and guest DMA-trace tests require
+  DDR staging because SRAM staging skips the `0x80003000` DDR trace reset.
+
 **Runtime statistics:** these runtime flags (for example of `iree-run-module`)
 report statistics about each CoralNPU dispatch:
 

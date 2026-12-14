@@ -30,10 +30,11 @@ static void iree_hal_coralnpu_simulator_mutex_initialize(void) {
   iree_slim_mutex_initialize(&iree_hal_coralnpu_simulator_mutex);
 }
 
-// MPACT and FPGA reuse one simulator across dispatches; other backends (Spike,
-// Verilator) get a fresh one per dispatch.
+// When |reuse_sim| is true, reuses one simulator instance across dispatches for
+// the same |factory|; otherwise creates a fresh instance per dispatch.
 static iree_status_t iree_hal_coralnpu_simulator_backend_dispatch_locked(
     coralnpu_simulator_create_fn_t factory, bool reuse_sim,
+    iree_hal_coralnpu_staging_region_t staging_region,
     iree_const_byte_span_t dispatch_image,
     const iree_hal_executable_dispatch_state_v0_t *dispatch_state,
     const bool *binding_writeable, iree_host_size_t ordinal,
@@ -58,9 +59,9 @@ static iree_status_t iree_hal_coralnpu_simulator_backend_dispatch_locked(
     cached_factory = factory;
     cached_sim = sim;
   }
-  iree_status_t status = iree_hal_simulator_issue_dispatch_inline(
+  iree_status_t status = iree_hal_simulator_issue_dispatch_inline_in_region(
       sim, dispatch_image, dispatch_state, binding_writeable, ordinal,
-      local_memory_size, hooks);
+      local_memory_size, staging_region, hooks);
   if (reuse_sim && iree_status_is_ok(status)) return status;
   if (reuse_sim) {
     cached_factory = NULL;
@@ -73,7 +74,9 @@ static iree_status_t iree_hal_coralnpu_simulator_backend_dispatch_locked(
 
 // Acquires the simulator mutex and runs the dispatch on the simulator backend.
 static iree_status_t iree_hal_coralnpu_simulator_backend_dispatch_with_policy(
-    void *self, bool reuse_sim, iree_const_byte_span_t dispatch_image,
+    void *self, bool reuse_sim,
+    iree_hal_coralnpu_staging_region_t staging_region,
+    iree_const_byte_span_t dispatch_image,
     const iree_hal_executable_dispatch_state_v0_t *dispatch_state,
     const bool *binding_writeable, iree_host_size_t ordinal,
     iree_host_size_t local_memory_size,
@@ -82,46 +85,55 @@ static iree_status_t iree_hal_coralnpu_simulator_backend_dispatch_with_policy(
                  iree_hal_coralnpu_simulator_mutex_initialize);
   iree_slim_mutex_lock(&iree_hal_coralnpu_simulator_mutex);
   iree_status_t status = iree_hal_coralnpu_simulator_backend_dispatch_locked(
-      (coralnpu_simulator_create_fn_t)self, reuse_sim, dispatch_image,
-      dispatch_state, binding_writeable, ordinal, local_memory_size, hooks);
+      (coralnpu_simulator_create_fn_t)self, reuse_sim, staging_region,
+      dispatch_image, dispatch_state, binding_writeable, ordinal,
+      local_memory_size, hooks);
   iree_slim_mutex_unlock(&iree_hal_coralnpu_simulator_mutex);
   return status;
 }
 
-// Runs the dispatch on a simulator instance reused across dispatches.
-static iree_status_t iree_hal_coralnpu_simulator_backend_dispatch_reused(
-    void *self, iree_const_byte_span_t dispatch_image,
-    const iree_hal_executable_dispatch_state_v0_t *dispatch_state,
-    const bool *binding_writeable, iree_host_size_t ordinal,
-    iree_host_size_t local_memory_size,
-    const iree_hal_coralnpu_run_hooks_t *hooks) {
-  return iree_hal_coralnpu_simulator_backend_dispatch_with_policy(
-      self, /*reuse_sim=*/true, dispatch_image, dispatch_state,
-      binding_writeable, ordinal, local_memory_size, hooks);
-}
+// Defines a zero-storage dispatch trampoline bound to (reuse_sim, region).
+#define IREE_HAL_CORALNPU_DEFINE_DISPATCH_TRAMPOLINE(fn_name, reuse, region)   \
+  static iree_status_t fn_name(                                                \
+      void *self, iree_const_byte_span_t dispatch_image,                       \
+      const iree_hal_executable_dispatch_state_v0_t *dispatch_state,           \
+      const bool *binding_writeable, iree_host_size_t ordinal,                 \
+      iree_host_size_t local_memory_size,                                      \
+      const iree_hal_coralnpu_run_hooks_t *hooks) {                            \
+    return iree_hal_coralnpu_simulator_backend_dispatch_with_policy(           \
+        self, /*reuse_sim=*/(reuse), (region), dispatch_image, dispatch_state, \
+        binding_writeable, ordinal, local_memory_size, hooks);                 \
+  }
 
-// Runs the dispatch on a fresh simulator instance created for this dispatch.
-static iree_status_t iree_hal_coralnpu_simulator_backend_dispatch_fresh(
-    void *self, iree_const_byte_span_t dispatch_image,
-    const iree_hal_executable_dispatch_state_v0_t *dispatch_state,
-    const bool *binding_writeable, iree_host_size_t ordinal,
-    iree_host_size_t local_memory_size,
-    const iree_hal_coralnpu_run_hooks_t *hooks) {
-  return iree_hal_coralnpu_simulator_backend_dispatch_with_policy(
-      self, /*reuse_sim=*/false, dispatch_image, dispatch_state,
-      binding_writeable, ordinal, local_memory_size, hooks);
-}
+IREE_HAL_CORALNPU_DEFINE_DISPATCH_TRAMPOLINE(
+    iree_hal_coralnpu_simulator_backend_dispatch_fresh_ddr, /*reuse=*/false,
+    IREE_HAL_CORALNPU_STAGING_REGION_DDR)
+IREE_HAL_CORALNPU_DEFINE_DISPATCH_TRAMPOLINE(
+    iree_hal_coralnpu_simulator_backend_dispatch_reused_ddr, /*reuse=*/true,
+    IREE_HAL_CORALNPU_STAGING_REGION_DDR)
+IREE_HAL_CORALNPU_DEFINE_DISPATCH_TRAMPOLINE(
+    iree_hal_coralnpu_simulator_backend_dispatch_reused_sram, /*reuse=*/true,
+    IREE_HAL_CORALNPU_STAGING_REGION_SRAM)
+
+#undef IREE_HAL_CORALNPU_DEFINE_DISPATCH_TRAMPOLINE
 
 iree_hal_coralnpu_exec_backend_t iree_hal_coralnpu_simulator_backend_make(
-    coralnpu_simulator_create_fn_t factory, iree_string_view_t name) {
-  const bool reuse_sim = iree_string_view_equal(name, IREE_SV("mpact")) ||
-                         iree_string_view_equal(name, IREE_SV("fpga"));
+    coralnpu_simulator_create_fn_t factory, iree_string_view_t name,
+    bool reuse_sim, iree_hal_coralnpu_staging_region_t staging_region) {
+  IREE_ASSERT(factory);
+  IREE_ASSERT(staging_region == IREE_HAL_CORALNPU_STAGING_REGION_DDR ||
+              staging_region == IREE_HAL_CORALNPU_STAGING_REGION_SRAM);
+  IREE_ASSERT(reuse_sim ||
+              staging_region == IREE_HAL_CORALNPU_STAGING_REGION_DDR);
   iree_hal_coralnpu_exec_backend_t backend = {
       .self = (void *)factory,
       .name = name,
-      .dispatch = reuse_sim
-                      ? iree_hal_coralnpu_simulator_backend_dispatch_reused
-                      : iree_hal_coralnpu_simulator_backend_dispatch_fresh,
+      .dispatch =
+          !reuse_sim
+              ? iree_hal_coralnpu_simulator_backend_dispatch_fresh_ddr
+              : (staging_region == IREE_HAL_CORALNPU_STAGING_REGION_SRAM
+                     ? iree_hal_coralnpu_simulator_backend_dispatch_reused_sram
+                     : iree_hal_coralnpu_simulator_backend_dispatch_reused_ddr),
   };
   return backend;
 }

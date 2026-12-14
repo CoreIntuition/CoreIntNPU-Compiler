@@ -80,9 +80,11 @@ typedef struct iree_hal_coralnpu_run_t {
   // End of the dispatch data that the host placed in the heap of the
   // firmware, which starts at `__heap_start`.
   uint32_t heap_cursor;
-  // Address range of simulated or hardware DDR exposed for dispatch bindings
-  // (starting above any reserved guest debug/DMA trace buffer, e.g.
-  // IREE_HAL_CORALNPU_DDR_START), or {0, 0} if the backend has no DDR window.
+  // Address range of the external backing memory window exposed for dispatch
+  // bindings (DDR by default, starting above any reserved guest debug/DMA trace
+  // buffer such as IREE_HAL_CORALNPU_DDR_START, or on-chip 4 MiB System SRAM
+  // when staging in SRAM to emulate fast external DDR), or {0, 0} if the
+  // backend has no backing window.
   uint32_t ddr_start;
   uint32_t ddr_size;
   // Whether the core halted; set before after_run.

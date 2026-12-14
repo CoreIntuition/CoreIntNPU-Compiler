@@ -87,8 +87,9 @@ Data moves at two levels in the system; this document covers only the second:
 
 1. **Host ↔ device and across dispatches.** Managed by IREE's `Flow` and
    `Stream` dialects and the HAL driver. Before each dispatch, the runtime
-   stages HAL tensor bindings into DDR
-   (`iree_hal_simulator_issue_dispatch_inline` in
+   stages HAL tensor bindings into DDR or on-chip System SRAM
+   (`iree_hal_simulator_issue_dispatch_inline_in_region` /
+   `iree_hal_simulator_issue_dispatch_inline` in
    `runtime/sim/simulator_inline.c`). Out of scope here.
 2. **Inside one dispatch, DDR ↔ DTCM.** Managed by **codegen** (Linalg, SCF,
    MemRef). The closest upstream IREE path is on AMD GPUs (ROCDL), which load
@@ -242,25 +243,28 @@ For core integration details, see the
 [CoralNPU Integration Guide](https://github.com/google-coral/coralnpu/blob/main/doc/integration_guide.md).
 Memory regions are defined in `Parameters.scala` and
 `third_party/coralnpu/toolchain/coralnpu_tcm.ld.tpl`, and instantiated in
-`crt/BUILD.bazel` and `crt/CMakeLists.txt` (`coralnpu_tcm.ld` and
-`coralnpu_tcm_highmem.ld`, which derive `__dma_base` as `<csr_origin> + 0x2000`
-unless overridden via `DEFINED(__dma_base)`):
+`crt/BUILD.bazel` and `crt/CMakeLists.txt` (`coralnpu_tcm.ld`,
+`coralnpu_tcm_highmem.ld`, and `coralnpu_tcm_highmem_8k_32k.ld`, which derive
+`__dma_base` as `<csr_origin> + 0x2000` unless overridden via
+`DEFINED(__dma_base)`):
 
-| Region    | Default Build            | Highmem Build            | Contents & DMA Reachability                                                                   |
-| :-------- | :----------------------- | :----------------------- | :-------------------------------------------------------------------------------------------- |
-| ITCM      | `0x00000000`, 8 KB       | `0x00000000`, 1 MB       | Code, `.rodata`, and init arrays (**unreachable** by `DmaCore` `tl_host` → `xfer_error`)      |
-| DTCM      | `0x00010000`, 32 KB      | `0x00100000`, 1 MB       | Static data, firmware `.heap`, and `.stack` (**reachable** via `BankedDtcm`)                  |
-| Core CSR  | `0x00030000`, 4 KB       | `0x00200000`, 4 KB       | Host/debug control registers (**unreachable** by `DmaCore` `tl_host` → `xfer_error`)          |
-| `DmaCore` | `0x00032000`, 4 KB       | `0x00202000`, 4 KB       | `DmaCore` MMIO CSRs (`__dma_base`; core LSU access only)                                      |
-| EXTMEM    | `0x20000000`, 4 MB       | `0x20000000`, 4 MB       | `.extdata` / `.extbss` (**reachable** via external AXI)                                       |
-| DDR       | `0x80000000`, up to 2 GB | `0x80000000`, up to 2 GB | DMA trace, then HAL tensor bindings (`runtime/sim/simulator_inline.c`; **reachable** via AXI) |
+| Region    | Default (`coralnpu_tcm.ld`) | Highmem `8/32 KB` (`coralnpu_tcm_highmem_8k_32k.ld`) | Highmem `1 MB` (`coralnpu_tcm_highmem.ld`) | Contents & DMA Reachability                                                                            |
+| :-------- | :-------------------------- | :--------------------------------------------------- | :----------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| ITCM      | `0x00000000`, 8 KB          | `0x00000000`, 8 KB                                   | `0x00000000`, 1 MB                         | Code, `.rodata`, and init arrays (**unreachable** by `DmaCore` `tl_host` → `xfer_error`)               |
+| DTCM      | `0x00010000`, 32 KB         | `0x00100000`, 32 KB                                  | `0x00100000`, 1 MB                         | Static data, firmware `.heap`, and `.stack` (**reachable** via `BankedDtcm`)                           |
+| Core CSR  | `0x00030000`, 4 KB          | `0x00200000`, 4 KB                                   | `0x00200000`, 4 KB                         | Host/debug control registers (**unreachable** by `DmaCore` `tl_host` → `xfer_error`)                   |
+| `DmaCore` | `0x00032000`, 4 KB          | `0x00202000`, 4 KB                                   | `0x00202000`, 4 KB                         | `DmaCore` MMIO CSRs (`__dma_base`; core LSU access only)                                               |
+| EXTMEM    | `0x20000000`, 4 MB          | `0x20000000`, 4 MB                                   | `0x20000000`, 4 MB                         | `.extdata` / `.extbss`, or HAL bindings under `--coralnpu_staging_region=sram` (**reachable** via AXI) |
+| DDR       | `0x80000000`, up to 2 GB    | `0x80000000`, up to 2 GB                             | `0x80000000`, up to 2 GB                   | DMA trace, then default HAL tensor bindings (`runtime/sim/simulator_inline.c`; **reachable** via AXI)  |
 
 > [!NOTE]
-> Compiler passes and linker defaults target the 32 KB DTCM layout. Highmem
-> (1 MB) builds are used only for simulation and verification and require both
-> `--coralnpu-linker-script-path=<...>/coralnpu_tcm_highmem.ld` and
-> `--coralnpu-dtcm-size-kb=1024` (as configured in `coralnpu_example_test` in
-> `tests/examples/defs.bzl`).
+> Compiler passes and linker defaults target the 32 KB DTCM layout. Nexus FPGA
+> high-memory bitstreams run at the high-memory base addresses (`DTCM` at
+> `0x00100000`, `CSR` at `0x00200000`): use `coralnpu_tcm_highmem_8k_32k.ld`
+> with the default `--coralnpu-dtcm-size-kb=32` to enforce `8 KB`/`32 KB` TCM
+> budgets on hardware, or `coralnpu_tcm_highmem.ld` with
+> `--coralnpu-dtcm-size-kb=1024` for `1 MB` simulation and verification builds
+> (as configured in `coralnpu_example_test` in `tests/examples/defs.bzl`).
 
 **DTCM Layout & Budget Summary** (`SECTIONS` in `coralnpu_tcm.ld.tpl`,
 `iree_hal_simulator_issue_dispatch_inline` in `runtime/sim/simulator_inline.c`,
@@ -386,8 +390,12 @@ codegen must obey (`shodan/hw/kelvin` `DmaCsr.scala` at `286f9d1ab`):
     `stamp`) to `CORALNPU_DMA_TRACE_ADDR` (`0x80003000` in DDR, up to
     `CORALNPU_DMA_TRACE_CAPACITY = 256` entries), where each queued start logs
     its command bytes under the batch's `seq` and `wait_done()` logs one `DONE`
-    record with the batch's saturating byte sum. HAL bindings start above this
-    region (`runtime/sim/simulator_inline.c`).
+    record with the batch's saturating byte sum. Under DDR staging, HAL bindings
+    start above this region and `runtime/sim/simulator_inline.c` zeroes the
+    trace count before each dispatch. Under SRAM staging
+    (`--coralnpu_staging_region=sram`), `simulator_inline.c` skips that DDR
+    write so SRAM runs never touch DDR4; explicit DMA-trace tests with
+    `CORALNPU_DMA_TRACE_CAPACITY > 0` require DDR staging.
 
 ---
 
@@ -449,7 +457,7 @@ codegen must obey (`shodan/hw/kelvin` `DmaCsr.scala` at `286f9d1ab`):
     `286f9d1ab` and unmerged `shodan/hw/kelvin` CL 107386 Verilator `enableDma`
     wiring; `VmeCoreMini*Axi` at pinned `HEAD` hardcodes `enableDma = false`)
     for cycle-accurate Verilator bus contention and overlap measurements.
-  - On the HAL path (`iree_hal_coralnpu_simulator_backend_dispatch_reused`),
+  - On the HAL path (`simulator_backend.c`'s reused-instance dispatch path),
     MPACT reuses one simulator instance across dispatches; `MpactSimulator::Run`
     resets `DmaMemoryWrapper` CSR state per run and latches whether the loaded
     TCM image wrote outside default 8 KB ITCM / 32 KB DTCM so `DmaCore` maps at
@@ -465,7 +473,8 @@ codegen must obey (`shodan/hw/kelvin` `DmaCsr.scala` at `286f9d1ab`):
 `CoralNPULinkerTool::linkDynamicLibrary`
 (`compiler/Target/CoralNPULinkerTool.cpp`) links every dispatch ELF with
 `--whole-archive libcoralnpu_iree.a libcoralnpu_crt.a --no-whole-archive` and
-`--gc-sections`. Both `coralnpu_tcm.ld` and `coralnpu_tcm_highmem.ld` define
+`--gc-sections`. All three linker scripts (`coralnpu_tcm.ld`,
+`coralnpu_tcm_highmem.ld`, and `coralnpu_tcm_highmem_8k_32k.ld`) define
 `__dma_base`, and `--gc-sections` strips `coralnpu_dma_*` and `g_dma` from any
 dispatch ELF that does not call the driver.
 
@@ -480,10 +489,10 @@ and copy lowering. These facts matter for DMA lowering:
 - **Where the buffers live:** Promoted tiles use `#iree_codegen.workgroup_local`
   memory allocated from the 64-byte-aligned DTCM firmware heap
   (`iree_hal_coralnpu_command_buffer_dispatch`,
-  `iree_hal_simulator_issue_dispatch_inline`). Note that `.rodata` constants
-  live in ITCM (§2.2), so constant buffers in `.rodata` cannot be read by
-  `DmaCore` (`xfer_error`); HAL bindings in DDR (`0x80000000`) and `.extdata` in
-  EXTMEM (`0x20000000`) are DMA-reachable.
+  `iree_hal_simulator_issue_dispatch_inline_in_region`). Note that `.rodata`
+  constants live in ITCM (§2.2), so constant buffers in `.rodata` cannot be read
+  by `DmaCore` (`xfer_error`); HAL bindings in DDR (`0x80000000`) or SRAM
+  (`0x20000000`) and `.extdata` in EXTMEM (`0x20000000`) are DMA-reachable.
 - **How copies lower today:** `CoralNPULowerDTCMCopies` lowers eligible copies
   to RVV load/store loops (`lowerToVectorLoops`).
 

@@ -16,6 +16,7 @@
 
 #include "runtime/driver/registration/driver_module.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +36,10 @@ IREE_FLAG(string, simulator, "mpact",
           "verilator, fpga, hw). Overridden by CORALNPU_SIMULATOR unless set "
           "to another backend.");
 
+IREE_FLAG(string, coralnpu_staging_region, "ddr",
+          "External backing memory region for CoralNPU dispatch bindings "
+          "(ddr, sram).");
+
 // Returns |flag|, or the environment variable |env_name| if it is set and
 // |flag| has its default value |default_value|. The --coralnpu_stats_* flags
 // follow the same rule (metrics/runtime/stats_flags.c).
@@ -45,83 +50,159 @@ static const char* iree_hal_coralnpu_flag_or_env(const char* flag,
   return value && *value && strcmp(flag, default_value) == 0 ? value : flag;
 }
 
+// Parses --coralnpu_staging_region ("ddr" or "sram").
+static iree_status_t iree_hal_coralnpu_parse_staging_region(
+    iree_string_view_t value, iree_hal_coralnpu_staging_region_t* out_region) {
+  if (iree_string_view_equal(value, IREE_SV("ddr"))) {
+    *out_region = IREE_HAL_CORALNPU_STAGING_REGION_DDR;
+    return iree_ok_status();
+  }
+  if (iree_string_view_equal(value, IREE_SV("sram"))) {
+    *out_region = IREE_HAL_CORALNPU_STAGING_REGION_SRAM;
+    return iree_ok_status();
+  }
+  return iree_make_status(
+      IREE_STATUS_INVALID_ARGUMENT,
+      "unknown CoralNPU staging region '%.*s' (expected 'ddr' or 'sram')",
+      (int)value.size, value.data);
+}
+
+// Declarative catalog entry for a CoralNPU execution backend.
+typedef struct iree_hal_coralnpu_simulator_spec_t {
+  iree_string_view_t name;
+  // MPACT and FPGA reuse one simulator across dispatches; Spike and Verilator
+  // create a fresh instance per dispatch.
+  bool reuse_sim;
+  // Whether this backend backs the 4 MiB on-chip System SRAM staging window.
+  bool supports_sram;
+  coralnpu_simulator_create_fn_t static_factory;
 #if !defined(CORALNPU_STATIC_FPGA)
-// Loads the simulator library |library_name| and sets |out_exec_backend| to a
-// backend named |backend_name| that uses the library's factory |symbol_name|.
+  const char* library_name;
+  const char* symbol_name;
+#endif  // !defined(CORALNPU_STATIC_FPGA)
+} iree_hal_coralnpu_simulator_spec_t;
+
+#if !defined(CORALNPU_STATIC_FPGA)
+// Loads the simulator library described by |spec| and sets |out_exec_backend|
+// using |staging_region|.
 static iree_status_t iree_hal_coralnpu_simulator_load_dylib(
-    const char* library_name, const char* symbol_name,
-    iree_string_view_t backend_name,
+    const iree_hal_coralnpu_simulator_spec_t* spec,
+    iree_hal_coralnpu_staging_region_t staging_region,
     iree_hal_coralnpu_exec_backend_t* out_exec_backend) {
   // Kept loaded on success: the code must outlive the driver.
   iree_dynamic_library_t* library = NULL;
   IREE_RETURN_IF_ERROR(iree_dynamic_library_load_from_file(
-                           library_name, IREE_DYNAMIC_LIBRARY_FLAG_NONE,
+                           spec->library_name, IREE_DYNAMIC_LIBRARY_FLAG_NONE,
                            iree_allocator_system(), &library),
                        "loading %s; ensure it is in LD_LIBRARY_PATH",
-                       library_name);
+                       spec->library_name);
 
   coralnpu_simulator_create_fn_t factory = NULL;
   iree_status_t status = iree_dynamic_library_lookup_symbol(
-      library, symbol_name, (void**)&factory);
+      library, spec->symbol_name, (void**)&factory);
   if (!iree_status_is_ok(status)) {
     iree_dynamic_library_release(library);
     return status;
   }
-  *out_exec_backend =
-      iree_hal_coralnpu_simulator_backend_make(factory, backend_name);
+  *out_exec_backend = iree_hal_coralnpu_simulator_backend_make(
+      factory, spec->name, spec->reuse_sim, staging_region);
   return iree_ok_status();
 }
 #endif  // !defined(CORALNPU_STATIC_FPGA)
 
-// Sets |out_exec_backend| to the execution backend |name|. MPACT is always
-// linked in; when CORALNPU_STATIC_FPGA is defined, the FPGA backend is also
-// linked in and shared-library simulators (Spike, Verilator) are unavailable.
+// Sets |out_exec_backend| to the execution backend |name| with
+// |staging_region|. MPACT is always linked in; when CORALNPU_STATIC_FPGA is
+// defined, the FPGA backend is also linked in and shared-library simulators
+// (Spike, Verilator) are unavailable.
 static iree_status_t iree_hal_coralnpu_simulator_load(
-    iree_string_view_t name,
+    iree_string_view_t name, iree_hal_coralnpu_staging_region_t staging_region,
     iree_hal_coralnpu_exec_backend_t* out_exec_backend) {
-  if (iree_string_view_equal(name, IREE_SV("mpact"))) {
-    *out_exec_backend = iree_hal_coralnpu_simulator_backend_make(
-        coralnpu_simulator_mpact_create, IREE_SV("mpact"));
-    return iree_ok_status();
-  }
+  static const iree_hal_coralnpu_simulator_spec_t kSimulators[] = {
+      {
+          .name = IREE_SVL("mpact"),
+          .reuse_sim = true,
+          .supports_sram = true,
+          .static_factory = coralnpu_simulator_mpact_create,
+      },
+      {
+          .name = IREE_SVL("fpga"),
+          .reuse_sim = true,
+          .supports_sram = true,
 #if defined(CORALNPU_STATIC_FPGA)
-  if (iree_string_view_equal(name, IREE_SV("fpga")) ||
-      iree_string_view_equal(name, IREE_SV("hw"))) {
-    *out_exec_backend = iree_hal_coralnpu_simulator_backend_make(
-        coralnpu_simulator_fpga_create, IREE_SV("fpga"));
-    return iree_ok_status();
+          .static_factory = coralnpu_simulator_fpga_create,
+#else
+          .library_name = "libcoralnpu_simulator_fpga.so",
+          .symbol_name = "coralnpu_simulator_fpga_create",
+#endif  // defined(CORALNPU_STATIC_FPGA)
+      },
+      {
+          .name = IREE_SVL("spike"),
+          .reuse_sim = false,
+          .supports_sram = false,
+#if !defined(CORALNPU_STATIC_FPGA)
+          .library_name = "libcoralnpu_simulator_spike.so",
+          .symbol_name = "coralnpu_simulator_spike_create",
+#endif  // !defined(CORALNPU_STATIC_FPGA)
+      },
+      {
+          .name = IREE_SVL("verilator"),
+          .reuse_sim = false,
+          .supports_sram = false,
+#if !defined(CORALNPU_STATIC_FPGA)
+          .library_name = "libcoralnpu_simulator_vme.so",
+          .symbol_name = "coralnpu_simulator_verilator_create",
+#endif  // !defined(CORALNPU_STATIC_FPGA)
+      },
+  };
+
+  const iree_string_view_t canonical_name =
+      iree_string_view_equal(name, IREE_SV("hw")) ? IREE_SV("fpga") : name;
+
+  const iree_hal_coralnpu_simulator_spec_t* spec = NULL;
+  for (size_t i = 0; i < IREE_ARRAYSIZE(kSimulators); ++i) {
+    if (iree_string_view_equal(canonical_name, kSimulators[i].name)) {
+      spec = &kSimulators[i];
+      break;
+    }
   }
-  if (iree_string_view_equal(name, IREE_SV("spike")) ||
-      iree_string_view_equal(name, IREE_SV("verilator"))) {
+  if (!spec) {
+    return iree_make_status(
+        IREE_STATUS_INVALID_ARGUMENT,
+        "unknown simulator '%.*s' (expected 'mpact', 'spike', 'verilator', "
+        "'fpga', or 'hw')",
+        (int)name.size, name.data);
+  }
+
+#if defined(CORALNPU_STATIC_FPGA)
+  if (!spec->static_factory) {
     return iree_make_status(
         IREE_STATUS_UNAVAILABLE,
         "simulator '%.*s' is not available in the static FPGA build (only "
         "'mpact', 'fpga', and 'hw' are linked in)",
         (int)name.size, name.data);
   }
-#else
-  if (iree_string_view_equal(name, IREE_SV("spike"))) {
-    return iree_hal_coralnpu_simulator_load_dylib(
-        "libcoralnpu_simulator_spike.so", "coralnpu_simulator_spike_create",
-        IREE_SV("spike"), out_exec_backend);
-  }
-  if (iree_string_view_equal(name, IREE_SV("verilator"))) {
-    return iree_hal_coralnpu_simulator_load_dylib(
-        "libcoralnpu_simulator_vme.so", "coralnpu_simulator_verilator_create",
-        IREE_SV("verilator"), out_exec_backend);
-  }
-  if (iree_string_view_equal(name, IREE_SV("fpga")) ||
-      iree_string_view_equal(name, IREE_SV("hw"))) {
-    return iree_hal_coralnpu_simulator_load_dylib(
-        "libcoralnpu_simulator_fpga.so", "coralnpu_simulator_fpga_create",
-        IREE_SV("fpga"), out_exec_backend);
-  }
 #endif  // defined(CORALNPU_STATIC_FPGA)
-  return iree_make_status(
-      IREE_STATUS_INVALID_ARGUMENT,
-      "unknown simulator '%.*s' (expected 'mpact', 'spike', 'verilator', "
-      "'fpga', or 'hw')",
-      (int)name.size, name.data);
+
+  // Validate backend staging support before any dlopen so unsupported pairs
+  // fail closed without requiring LD_LIBRARY_PATH.
+  if (staging_region == IREE_HAL_CORALNPU_STAGING_REGION_SRAM &&
+      !spec->supports_sram) {
+    return iree_make_status(
+        IREE_STATUS_UNIMPLEMENTED,
+        "CoralNPU execution backend '%.*s' does not support 'sram' staging "
+        "region",
+        (int)spec->name.size, spec->name.data);
+  }
+
+#if !defined(CORALNPU_STATIC_FPGA)
+  if (!spec->static_factory) {
+    return iree_hal_coralnpu_simulator_load_dylib(spec, staging_region,
+                                                  out_exec_backend);
+  }
+#endif  // !defined(CORALNPU_STATIC_FPGA)
+  *out_exec_backend = iree_hal_coralnpu_simulator_backend_make(
+      spec->static_factory, spec->name, spec->reuse_sim, staging_region);
+  return iree_ok_status();
 }
 
 static iree_status_t iree_hal_coralnpu_driver_factory_enumerate(
@@ -152,9 +233,14 @@ static iree_status_t iree_hal_coralnpu_driver_factory_try_create(
   // in every process linking the HAL and must never fail.
   const char* name = iree_hal_coralnpu_flag_or_env(FLAG_simulator, "mpact",
                                                    "CORALNPU_SIMULATOR");
+  iree_hal_coralnpu_staging_region_t staging_region =
+      IREE_HAL_CORALNPU_STAGING_REGION_DDR;
+  IREE_RETURN_IF_ERROR(iree_hal_coralnpu_parse_staging_region(
+      iree_make_cstring_view(FLAG_coralnpu_staging_region), &staging_region));
+
   iree_hal_coralnpu_exec_backend_t exec_backend;
   IREE_RETURN_IF_ERROR(iree_hal_coralnpu_simulator_load(
-      iree_make_cstring_view(name), &exec_backend));
+      iree_make_cstring_view(name), staging_region, &exec_backend));
 
   iree_hal_coralnpu_device_params_t default_params;
   iree_hal_coralnpu_device_params_initialize(&default_params);

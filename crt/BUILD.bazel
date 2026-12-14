@@ -75,6 +75,19 @@ expand_template(
     template = ":coralnpu_tcm_ld_tpl",
 )
 
+# Generate highmem 8 KiB ITCM / 32 KiB DTCM linker script from template
+expand_template(
+    name = "coralnpu_tcm_highmem_8k_32k_ld",
+    out = "coralnpu_tcm_highmem_8k_32k.ld",
+    substitutions = COMMON_LD_SUBSTITUTIONS | {
+        "@@ITCM_LENGTH@@": "8",
+        "@@DTCM_ORIGIN@@": "0x00100000",
+        "@@DTCM_LENGTH@@": "32",
+        "@@CSR_ORIGIN@@": "0x00200000",
+    },
+    template = ":coralnpu_tcm_ld_tpl",
+)
+
 # Compile and archive coralnpu_crt variants using the local RV32 toolchain.
 [
     genrule(
@@ -156,6 +169,7 @@ filegroup(
     srcs = [
         ":coralnpu_tcm.ld",
         ":coralnpu_tcm_highmem.ld",
+        ":coralnpu_tcm_highmem_8k_32k.ld",
         ":libcoralnpu_crt.a",
         ":libcoralnpu_iree.a",
     ],
