@@ -22,63 +22,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  bazel-ci:
-    runs-on: [self-hosted, linux, x64, coreint-builder]
-    timeout-minutes: 180
-    env:
-      BAZEL_REPO_CACHE: ${HOME}/.cache/bazel-ci/repo-cache
-      BAZEL_DISK_CACHE: ${HOME}/.cache/bazel-ci/disk-cache
-    steps:
-      - name: Checkout (without nested submodules)
-        uses: actions/checkout@v4
-        with:
-          clean: false
-          submodules: false
-
-      - name: Sync submodules and apply third-party patches
-        run: |
-          set -euo pipefail
-          # Reset any patches from a previous CI run before updating submodules.
-          git submodule foreach --quiet 'git reset --hard HEAD && git clean -fd' || true
-          git submodule sync --recursive
-          git submodule update --init --depth=1 -j "$(nproc)" --force -- .
-          git -C third_party/iree submodule update --init --depth=1 -j "$(nproc)" --force -- . ":(exclude)third_party/llvm-project"
-          ./scripts/patch-third_party.sh --restore-first all
-
-      - name: Build compiler/runtime and run tests
-        run: |
-          set -euo pipefail
-          mkdir -p "${BAZEL_REPO_CACHE}" "${BAZEL_DISK_CACHE}"
-
-          BAZEL_COMMON_FLAGS=(
-            --config=dev
-            --test_summary=terse
-            --repository_cache="${BAZEL_REPO_CACHE}"
-            --disk_cache="${BAZEL_DISK_CACHE}"
-          )
-          # Fall back to system clang/clang++ when clang-19 is not installed on the runner.
-          if [[ ! -x /usr/bin/clang-19 ]]; then
-            BAZEL_COMMON_FLAGS+=(--repo_env=CC=/usr/bin/clang --repo_env=CXX=/usr/bin/clang++)
-          fi
-
-          bazel build "${BAZEL_COMMON_FLAGS[@]}" \
-            @iree_core//tools:iree-compile \
-            @iree_core//tools:iree-run-module
-
-          if [[ "${{ github.event_name }}" == "schedule" || "${{ inputs.suite }}" == "full" ]]; then
-            bazel test "${BAZEL_COMMON_FLAGS[@]}" //tests:ci
-          else
-            bazel test "${BAZEL_COMMON_FLAGS[@]}" \
-              //tests/transforms:ci \
-              //tests/runtime:ci \
-              //tests/dma:ci \
-              //metrics/tests/compiler:ci \
-              //metrics/tests/report:ci \
-              //metrics/tests/runtime:ci \
-              //metrics/tests/tools:ci \
-              //tests:check_generated
-          fi
-
   cmake-ci:
     runs-on: [self-hosted, linux, x64, coreint-builder]
     timeout-minutes: 180
