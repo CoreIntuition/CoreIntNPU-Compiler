@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -43,7 +44,7 @@ main() {
   bazel run --config=dev //examples/gemma4-jax-aot:export_gemma -- \
     --output_path "${PWD}/gemma4_e2b.mlir"
 
-  local mode_desc="CoralNPU + CPU"
+  local mode_desc="CoreIntNPU + CPU"
   local -a stems=(gemma4_e2b gemma4_e2b_prefill gemma4_e2b_decode)
   local -a vmfbs=("${stems[@]/%/.vmfb}")
   local -a extra_chat_args=(
@@ -52,7 +53,7 @@ main() {
   )
   local -a bazel_targets=(
     "@iree_core//tools:iree-compile"
-    "//crt:coralnpu_tcm_highmem_ld"
+    "//crt:coreintnpu_tcm_highmem_ld"
   )
 
   if [[ "${cpu_only}" == "true" ]]; then
@@ -78,11 +79,11 @@ main() {
   compile_options+=('--iree-llvmcpu-target-cpu=host')
 
   if [[ "${cpu_only}" != "true" ]]; then
-    local ld_script="${ROOT_DIR}/bazel-bin/crt/coralnpu_tcm_highmem.ld"
-    compile_options+=('--iree-hal-target-device=coralnpu')
-    compile_options+=('--coralnpu-dump-affinity-profile-format=pretty')
-    compile_options+=('--coralnpu-dtcm-size-kb=1024')
-    compile_options+=("--coralnpu-linker-script-path=${ld_script}")
+    local ld_script="${ROOT_DIR}/bazel-bin/crt/coreintnpu_tcm_highmem.ld"
+    compile_options+=('--iree-hal-target-device=coreintnpu')
+    compile_options+=('--coreintnpu-dump-affinity-profile-format=pretty')
+    compile_options+=('--coreintnpu-dtcm-size-kb=1024')
+    compile_options+=("--coreintnpu-linker-script-path=${ld_script}")
   fi
 
   echo "Compiling to ${mode_desc}..."

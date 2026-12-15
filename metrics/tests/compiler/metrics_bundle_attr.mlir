@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,14 +13,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Tests the `coralnpu.metrics` attribute channel: the entries that the metrics
+// Tests the `coreintnpu.metrics` attribute channel: the entries that the metrics
 // passes attach to a dispatch function are copied into the entry of the
 // dispatch in the bundle, next to those of the metrics passes (tile_grid,
 // work, zvt). Reserved keys and unsupported values are skipped.
 
-// RUN: iree-compile --compile-mode=hal-executable --iree-hal-target-device=coralnpu --coralnpu-dump-metrics-format=json --coralnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s
-// RUN: iree-compile --compile-mode=hal-executable --iree-hal-target-device=coralnpu --coralnpu-dump-metrics-format=pretty --coralnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s --check-prefix=CHECK-PRETTY
-// RUN: iree-compile --compile-mode=hal-executable --iree-hal-target-device=coralnpu %s -o /dev/null
+// RUN: iree-compile --compile-mode=hal-executable --iree-hal-target-device=coreintnpu --coreintnpu-dump-metrics-format=json --coreintnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s
+// RUN: iree-compile --compile-mode=hal-executable --iree-hal-target-device=coreintnpu --coreintnpu-dump-metrics-format=pretty --coreintnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s --check-prefix=CHECK-PRETTY
+// RUN: iree-compile --compile-mode=hal-executable --iree-hal-target-device=coreintnpu %s -o /dev/null
 
 // CHECK:      "executable": "executable",
 // CHECK:      "dispatches": [
@@ -75,7 +76,7 @@ hal.executable.source public @executable {
   }
   builtin.module {
     func.func @mul() attributes {
-      coralnpu.metrics = {
+      coreintnpu.metrics = {
         macs = 4 : i64,
         bytes = 48 : i64,
         ratio = 5.000000e-01 : f32,

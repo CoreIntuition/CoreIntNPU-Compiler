@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -13,11 +14,11 @@
 // limitations under the License.
 
 // ELF size report of the metrics bundle. The RUN lines use
-// --coralnpu-roofline-speedup-threshold=0 to place the small dispatch on
-// CoralNPU; by default, the roofline model keeps it on the host.
+// --coreintnpu-roofline-speedup-threshold=0 to place the small dispatch on
+// CoreIntNPU; by default, the roofline model keeps it on the host.
 
-// RUN: %iree_compile --coralnpu-roofline-speedup-threshold=0 --coralnpu-dump-metrics-format=json --coralnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s --check-prefix=CHECK-JSON
-// RUN: %iree_compile --coralnpu-roofline-speedup-threshold=0 --coralnpu-dump-metrics-format=pretty --coralnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s --check-prefix=CHECK-PRETTY
+// RUN: %iree_compile --coreintnpu-roofline-speedup-threshold=0 --coreintnpu-dump-metrics-format=json --coreintnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s --check-prefix=CHECK-JSON
+// RUN: %iree_compile --coreintnpu-roofline-speedup-threshold=0 --coreintnpu-dump-metrics-format=pretty --coreintnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s --check-prefix=CHECK-PRETTY
 
 // CHECK-JSON:        "elf": {
 // CHECK-JSON-NEXT:     "size_bytes": {{[1-9][0-9]*}},

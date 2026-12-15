@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -21,7 +22,7 @@ import subprocess
 import sys
 import unittest
 
-_SCHEMA = "coralnpu.stats.v1"
+_SCHEMA = "coreintnpu.stats.v1"
 
 # Set from the command line in main.
 _RUN_MODULE = None
@@ -169,10 +170,10 @@ def run_function(function, *inputs):
           _RUN_MODULE,
           f"--module={_MODULE}",
           f"--function={function}",
-          "--device=coralnpu",
+          "--device=coreintnpu",
           "--simulator=mpact",
-          "--coralnpu_stats_format=json",
-          "--coralnpu_stats_file=-",
+          "--coreintnpu_stats_format=json",
+          "--coreintnpu_stats_file=-",
           *[f"--input={value}" for value in inputs],
       ],
       capture_output=True,

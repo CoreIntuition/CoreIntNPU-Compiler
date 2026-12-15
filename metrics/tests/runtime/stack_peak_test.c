@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -67,10 +68,10 @@ typedef struct test_case_t {
 
 // Heap [0x10000, 0x11000) and stack [0x11000 + offset, +stack_size); with a
 // gap, the stack starts 0x100 bytes after the end of the heap.
-static iree_hal_coralnpu_memory_stats_t make_memory(bool gap,
+static iree_hal_coreintnpu_memory_stats_t make_memory(bool gap,
                                                     uint32_t stack_offset,
                                                     uint32_t stack_size) {
-  iree_hal_coralnpu_memory_stats_t memory;
+  iree_hal_coreintnpu_memory_stats_t memory;
   memset(&memory, 0, sizeof(memory));
   memory.heap.start = FAKE_BASE;
   memory.heap.size = 0x1000;
@@ -84,15 +85,15 @@ static bool run_test(const test_case_t *test) {
   // The firmware writes zeros, which differ from the paint.
   memset(fake_memory, 0, sizeof(fake_memory));
   fake_core_state_t state = {0, 0};
-  const iree_hal_coralnpu_core_access_t core = {
+  const iree_hal_coreintnpu_core_access_t core = {
       .self = &state,
       .read_mem = fake_read_mem,
       .write_mem = fake_write_mem,
   };
-  const iree_hal_coralnpu_memory_stats_t memory =
+  const iree_hal_coreintnpu_memory_stats_t memory =
       make_memory(test->gap, test->stack_offset, test->stack_size);
-  iree_hal_coralnpu_stack_paint_t paint;
-  iree_hal_coralnpu_stack_paint(&core, &memory,
+  iree_hal_coreintnpu_stack_paint_t paint;
+  iree_hal_coreintnpu_stack_paint(&core, &memory,
                                 memory.heap.start + test->heap_used, &paint);
   const uint32_t stack_end = memory.stack.start + memory.stack.size;
   if (test->stack_use > 0) {
@@ -101,7 +102,7 @@ static bool run_test(const test_case_t *test) {
   }
   uint32_t peak = UINT32_MAX;
   bool overflow = true;
-  iree_hal_coralnpu_stack_scan(&core, &paint, &peak, &overflow);
+  iree_hal_coreintnpu_stack_scan(&core, &paint, &peak, &overflow);
   if (peak == test->expected_peak && overflow == test->expected_overflow &&
       state.write_calls == test->expected_writes &&
       state.read_calls == test->expected_reads) {

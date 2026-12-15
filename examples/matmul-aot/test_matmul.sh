@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -62,9 +63,9 @@ main() {
       echo "Error: highmem is not supported on Verilator." >&2
       exit 1
     fi
-    bazel build --config=dev //crt:coralnpu_tcm_highmem_ld
-    HIGHMEM_ARGS=(--coralnpu-dtcm-size-kb=1024
-      --coralnpu-linker-script-path="${ROOT_DIR}/bazel-bin/crt/coralnpu_tcm_highmem.ld")
+    bazel build --config=dev //crt:coreintnpu_tcm_highmem_ld
+    HIGHMEM_ARGS=(--coreintnpu-dtcm-size-kb=1024
+      --coreintnpu-linker-script-path="${ROOT_DIR}/bazel-bin/crt/coreintnpu_tcm_highmem.ld")
   fi
 
   echo "=== Phase 1: Generating StableHLO MLIR (N=${N}) ==="
@@ -81,9 +82,9 @@ main() {
       --iree-hal-target-device=local \
       --iree-hal-local-target-device-backends=llvm-cpu \
       --iree-llvmcpu-target-cpu-features=host \
-      --iree-hal-target-device=coralnpu \
-      --coralnpu-dump-affinity-profile-format=pretty \
-      --coralnpu-roofline-speedup-threshold=0 \
+      --iree-hal-target-device=coreintnpu \
+      --coreintnpu-dump-affinity-profile-format=pretty \
+      --coreintnpu-roofline-speedup-threshold=0 \
       "${HIGHMEM_ARGS[@]}" "$@" "${TMP_DIR}/matmul.mlir" -o "${TMP_DIR}/${out}"
   }
 
@@ -92,21 +93,21 @@ main() {
 
   echo "[2/2] Compiling without Zvt (RVV only)..."
   compile_vmfb matmul_rvv.vmfb \
-    --coralnpu-target-cpu-features=+m,+f,+zbb,+zvl128b,+zve32f,+zfbfmin,+zvfbfmin,+zvfbfwma
+    --coreintnpu-target-cpu-features=+m,+f,+zbb,+zvl128b,+zve32f,+zfbfmin,+zvfbfmin,+zvfbfwma
 
   echo
   echo "=== Phase 3: Build run_matmul ==="
   SIM_NAME="MPACT"
   if [[ "${USE_VERILATOR}" == "true" ]]; then
-    bazel build --config=dev @coralnpu_hw//hw_sim:libcoralnpu_simulator_vme.so
+    bazel build --config=dev @coreintnpu_hw//hw_sim:libcoreintnpu_simulator_vme.so
     SIM_NAME="Verilator"
   fi
   bazel build --config=dev //examples/matmul-aot:run_matmul
 
   # Print per-function cycle counts to stderr to compare Zvt with RVV.
   run_target() {
-    CORALNPU_SIMULATOR="${SIM_NAME,,}" CORALNPU_STATS_FORMAT=pretty \
-      LD_LIBRARY_PATH="${ROOT_DIR}/bazel-bin/external/coralnpu_hw+/hw_sim:${LD_LIBRARY_PATH:-}" \
+    COREINTNPU_SIMULATOR="${SIM_NAME,,}" COREINTNPU_STATS_FORMAT=pretty \
+      LD_LIBRARY_PATH="${ROOT_DIR}/bazel-bin/external/coreintnpu_hw+/hw_sim:${LD_LIBRARY_PATH:-}" \
       "${ROOT_DIR}/bazel-bin/examples/matmul-aot/run_matmul" \
       --vmfb="$1" -n "${N}" "${EXTRA_ARGS[@]}"
   }

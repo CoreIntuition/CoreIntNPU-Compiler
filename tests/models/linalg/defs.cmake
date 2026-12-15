@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -15,11 +16,11 @@
 include(CMakeParseArguments)
 
 set(_COMMON_COMPILER_FLAGS
-    "--iree-hal-target-device=coralnpu"
+    "--iree-hal-target-device=coreintnpu"
 )
 
 set(_COMMON_RUNNER_ARGS
-    "--device=coralnpu"
+    "--device=coreintnpu"
     "--simulator=mpact"
 )
 

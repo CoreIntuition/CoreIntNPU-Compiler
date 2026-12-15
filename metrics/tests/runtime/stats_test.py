@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -11,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Tests the per-dispatch execution stats of the CoralNPU runtime."""
+"""Tests the per-dispatch execution stats of the CoreIntNPU runtime."""
 
 import argparse
 import json
@@ -22,7 +23,7 @@ import sys
 import tempfile
 import unittest
 
-_SCHEMA = "coralnpu.stats.v1"
+_SCHEMA = "coreintnpu.stats.v1"
 
 # Set from the command line in main.
 _CHECK_MODULE = None
@@ -51,7 +52,7 @@ def run_check_module(*flags, module=None, **extra_env):
       [
           _CHECK_MODULE,
           f"--module={module or _MODULE}",
-          "--device=coralnpu",
+          "--device=coreintnpu",
           "--simulator=mpact",
           *flags,
       ],
@@ -159,8 +160,8 @@ class StatsTest(unittest.TestCase):
   def test_json_file(self):
     with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as tmp:
       path = os.path.join(tmp, "stats.jsonl")
-      result = run_check_module("--coralnpu_stats_format=json",
-                                f"--coralnpu_stats_file={path}")
+      result = run_check_module("--coreintnpu_stats_format=json",
+                                f"--coreintnpu_stats_file={path}")
       self.assertEqual(result.returncode, 0, result.stderr)
       with open(path) as f:
         lines = f.read().splitlines()
@@ -175,9 +176,9 @@ class StatsTest(unittest.TestCase):
 
   def test_json_stdout(self):
     result = run_check_module(
-        "--coralnpu_stats_format=json",
-        "--coralnpu_stats_file=-",
-        "--coralnpu_stats_collect=stack",
+        "--coreintnpu_stats_format=json",
+        "--coreintnpu_stats_file=-",
+        "--coreintnpu_stats_collect=stack",
     )
     self.assertEqual(result.returncode, 0, result.stderr)
     records = json_records(result.stdout)
@@ -186,9 +187,9 @@ class StatsTest(unittest.TestCase):
       self.assert_valid_record(record, stack=True)
 
   def test_pretty(self):
-    result = run_check_module("--coralnpu_stats_format=pretty")
+    result = run_check_module("--coreintnpu_stats_format=pretty")
     self.assertEqual(result.returncode, 0, result.stderr)
-    self.assertIn("CoralNPU dispatch stats (backend: mpact)", result.stderr)
+    self.assertIn("CoreIntNPU dispatch stats (backend: mpact)", result.stderr)
     self.assertIn("executable::export", result.stderr)
     self.assertIn("(total)", result.stderr)
     self.assertIn("- cycles -", result.stderr)
@@ -215,8 +216,8 @@ class StatsTest(unittest.TestCase):
       self.assertGreater(data, 0)
       self.assertGreater(heap, 0)
       self.assertEqual(row[8], "-")
-    result = run_check_module("--coralnpu_stats_format=pretty",
-                              "--coralnpu_stats_collect=stack,inst,mem")
+    result = run_check_module("--coreintnpu_stats_format=pretty",
+                              "--coreintnpu_stats_collect=stack,inst,mem")
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertIn("Instruction mix", result.stderr)
     self.assertIn("Memory traffic in bytes", result.stderr)
@@ -229,7 +230,7 @@ class StatsTest(unittest.TestCase):
     table = None
     seen_tables = set()
     for line in result.stderr.splitlines():
-      if line.startswith("CoralNPU dispatch stats "):
+      if line.startswith("CoreIntNPU dispatch stats "):
         table = "main"
       elif line.startswith("Instruction mix "):
         table = "inst"
@@ -254,9 +255,9 @@ class StatsTest(unittest.TestCase):
   def test_inst_mix_and_mem_traffic(self):
     # Independent inst-only collection omits mem_traffic.
     inst_only = run_check_module(
-        "--coralnpu_stats_format=json",
-        "--coralnpu_stats_file=-",
-        "--coralnpu_stats_collect=inst",
+        "--coreintnpu_stats_format=json",
+        "--coreintnpu_stats_file=-",
+        "--coreintnpu_stats_collect=inst",
     )
     self.assertEqual(inst_only.returncode, 0, inst_only.stderr)
     inst_records = json_records(inst_only.stdout)
@@ -267,9 +268,9 @@ class StatsTest(unittest.TestCase):
 
     # Independent mem-only collection omits inst_mix.
     mem_only = run_check_module(
-        "--coralnpu_stats_format=json",
-        "--coralnpu_stats_file=-",
-        "--coralnpu_stats_collect=mem",
+        "--coreintnpu_stats_format=json",
+        "--coreintnpu_stats_file=-",
+        "--coreintnpu_stats_collect=mem",
     )
     self.assertEqual(mem_only.returncode, 0, mem_only.stderr)
     mem_records = json_records(mem_only.stdout)
@@ -280,9 +281,9 @@ class StatsTest(unittest.TestCase):
 
     # Full stack,inst,mem collection exercises Zvt, RVV, scalar, and DTCM/DDR.
     result = run_check_module(
-        "--coralnpu_stats_format=json",
-        "--coralnpu_stats_file=-",
-        "--coralnpu_stats_collect=stack,inst,mem",
+        "--coreintnpu_stats_format=json",
+        "--coreintnpu_stats_file=-",
+        "--coreintnpu_stats_collect=stack,inst,mem",
     )
     self.assertEqual(result.returncode, 0, result.stderr)
     records = json_records(result.stdout)
@@ -313,9 +314,9 @@ class StatsTest(unittest.TestCase):
       with open(small_stack, "wb") as f:
         f.write(patched)
       result = run_check_module(
-          "--coralnpu_stats_format=json",
-          "--coralnpu_stats_file=-",
-          "--coralnpu_stats_collect=stack",
+          "--coreintnpu_stats_format=json",
+          "--coreintnpu_stats_file=-",
+          "--coreintnpu_stats_collect=stack",
           module=small_stack,
       )
       self.assertEqual(result.returncode, 0, result.stderr)
@@ -327,8 +328,8 @@ class StatsTest(unittest.TestCase):
         self.assertGreater(stack["peak"], 4)
         self.assertIs(stack["overflow"], True)
       pretty = run_check_module(
-          "--coralnpu_stats_format=pretty",
-          "--coralnpu_stats_collect=stack",
+          "--coreintnpu_stats_format=pretty",
+          "--coreintnpu_stats_collect=stack",
           module=small_stack,
       )
       self.assertEqual(pretty.returncode, 0, pretty.stderr)
@@ -346,7 +347,7 @@ class StatsTest(unittest.TestCase):
     result = run_check_module()
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertNotIn(_SCHEMA, result.stdout + result.stderr)
-    self.assertNotIn("CoralNPU dispatch stats", result.stdout + result.stderr)
+    self.assertNotIn("CoreIntNPU dispatch stats", result.stdout + result.stderr)
 
   def test_failed_dispatch_omits_kernel_counters(self):
     with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as tmp:
@@ -356,8 +357,8 @@ class StatsTest(unittest.TestCase):
       with open(bad_module, "wb") as f:
         f.write(patched)
       result = run_check_module(
-          "--coralnpu_stats_format=json",
-          "--coralnpu_stats_file=-",
+          "--coreintnpu_stats_format=json",
+          "--coreintnpu_stats_file=-",
           module=bad_module,
       )
       self.assertNotEqual(result.returncode, 0)
@@ -368,7 +369,7 @@ class StatsTest(unittest.TestCase):
         self.assertGreater(record["cycles"]["total"], 0)
         self.assertNotIn("kernel", record["cycles"])
         self.assertNotIn("instret", record)
-      pretty = run_check_module("--coralnpu_stats_format=pretty",
+      pretty = run_check_module("--coreintnpu_stats_format=pretty",
                                 module=bad_module)
       self.assertNotEqual(pretty.returncode, 0)
       totals = [
@@ -385,33 +386,33 @@ class StatsTest(unittest.TestCase):
 
   def test_env_fallback(self):
     # The environment applies unless the flags are set.
-    result = run_check_module(CORALNPU_STATS_FORMAT="json",
-                              CORALNPU_STATS_FILE="-",
-                              CORALNPU_STATS_COLLECT="stack")
+    result = run_check_module(COREINTNPU_STATS_FORMAT="json",
+                              COREINTNPU_STATS_FILE="-",
+                              COREINTNPU_STATS_COLLECT="stack")
     self.assertEqual(result.returncode, 0, result.stderr)
     records = json_records(result.stdout)
     self.assertGreaterEqual(len(records), 3, result.stdout)
     for record in records:
       self.assert_valid_record(record, stack=True)
-    result = run_check_module("--coralnpu_stats_format=pretty",
-                              CORALNPU_STATS_FORMAT="json")
+    result = run_check_module("--coreintnpu_stats_format=pretty",
+                              COREINTNPU_STATS_FORMAT="json")
     self.assertEqual(result.returncode, 0, result.stderr)
-    self.assertIn("CoralNPU dispatch stats", result.stderr)
+    self.assertIn("CoreIntNPU dispatch stats", result.stderr)
 
   def test_unknown_format(self):
-    result = run_check_module("--coralnpu_stats_format=xml")
+    result = run_check_module("--coreintnpu_stats_format=xml")
     self.assertNotEqual(result.returncode, 0)
-    self.assertIn("unknown CoralNPU stats format 'xml'",
+    self.assertIn("unknown CoreIntNPU stats format 'xml'",
                   result.stdout + result.stderr)
 
   def test_unknown_collector(self):
     for flags in (
-        ("--coralnpu_stats_format=json", "--coralnpu_stats_collect=stack,heap"),
-        ("--coralnpu_stats_collect=stack,heap",),
+        ("--coreintnpu_stats_format=json", "--coreintnpu_stats_collect=stack,heap"),
+        ("--coreintnpu_stats_collect=stack,heap",),
     ):
       result = run_check_module(*flags)
       self.assertNotEqual(result.returncode, 0)
-      self.assertIn("unknown CoralNPU stats collector 'heap'",
+      self.assertIn("unknown CoreIntNPU stats collector 'heap'",
                     result.stdout + result.stderr)
 
 

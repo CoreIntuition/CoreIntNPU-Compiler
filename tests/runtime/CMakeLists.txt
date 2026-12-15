@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-if(NOT IREE_BUILD_TESTS OR NOT TARGET coralnpu_runtime::sim::simulator_mpact)
+if(NOT IREE_BUILD_TESTS OR NOT TARGET coreintnpu_runtime::sim::simulator_mpact)
   return()
 endif()
 
@@ -27,7 +27,7 @@ coreintnpu_add_rv32_elf(
 )
 
 set(_SIM_LD_PATH
-  "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coralnpu_runtime/sim"
+  "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coreintnpu_runtime/sim"
 )
 
 function(_add_runtime_ctest name src labels)
@@ -40,20 +40,20 @@ function(_add_runtime_ctest name src labels)
   )
   target_include_directories("${_TARGET}" PRIVATE
     "${CMAKE_SOURCE_DIR}"
-    "${CMAKE_SOURCE_DIR}/third_party/coralnpu"
+    "${CMAKE_SOURCE_DIR}/third_party/coreintnpu"
   )
   target_link_libraries("${_TARGET}" PRIVATE
-    coralnpu_runtime::driver::coralnpu
-    coralnpu_runtime::driver::run_hooks
-    coralnpu_runtime::sim::simulation
-    coralnpu_runtime::sim::simulator
-    coralnpu_runtime::sim::simulator_mpact
+    coreintnpu_runtime::driver::coreintnpu
+    coreintnpu_runtime::driver::run_hooks
+    coreintnpu_runtime::sim::simulation
+    coreintnpu_runtime::sim::simulator
+    coreintnpu_runtime::sim::simulator_mpact
     iree::base
     iree::hal::local::executable_library
     iree::hal::local::elf::elf_module
   )
   add_dependencies("${_TARGET}"
-    coralnpu_simulator_mpact_staged
+    coreintnpu_simulator_mpact_staged
     tests_runtime_local_memory_size_firmware_elf
   )
   if(TARGET iree-test-deps)
@@ -73,10 +73,10 @@ function(_add_runtime_ctest name src labels)
 endfunction()
 
 _add_runtime_ctest(local_memory_size_test local_memory_size_test.cc
-  "ci;driver=coralnpu;simulator=mpact;target=coralnpu")
+  "ci;driver=coreintnpu;simulator=mpact;target=coreintnpu")
 _add_runtime_ctest(simulator_inline_test simulator_inline_test.cc
   "ci")
 _add_runtime_ctest(dispatch_counters_test dispatch_counters_test.cc
-  "ci;driver=coralnpu;simulator=mpact;target=coralnpu")
+  "ci;driver=coreintnpu;simulator=mpact;target=coreintnpu")
 _add_runtime_ctest(simulator_trace_reuse_test simulator_trace_reuse_test.cc
-  "ci;driver=coralnpu;simulator=mpact;target=coralnpu")
+  "ci;driver=coreintnpu;simulator=mpact;target=coreintnpu")

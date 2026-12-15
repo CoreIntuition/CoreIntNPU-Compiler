@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,9 +21,9 @@
 
 #include "metrics/runtime/stats_collector.h"
 
-#include "crt/coralnpu_dispatch.h"
+#include "crt/coreintnpu_dispatch.h"
 #include "metrics/runtime/dispatch_stats.h"
-#include "runtime/driver/coralnpu_run_hooks.h"
+#include "runtime/driver/coreintnpu_run_hooks.h"
 
 // IREE:
 #include "iree/base/api.h"
@@ -42,21 +43,21 @@
     }                                                                          \
   } while (0)
 
-#define F_NONE IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_NONE
-#define F_CYCLES IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL
-#define F_KCYCLES IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_KERNEL
-#define F_KINSTRET IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INSTRET_KERNEL
-#define F_MEMORY IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEMORY
-#define F_STACK IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_STACK_PEAK
-#define F_INST IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INST_MIX
-#define F_MEM IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC
+#define F_NONE IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_NONE
+#define F_CYCLES IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL
+#define F_KCYCLES IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_KERNEL
+#define F_KINSTRET IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INSTRET_KERNEL
+#define F_MEMORY IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEMORY
+#define F_STACK IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_STACK_PEAK
+#define F_INST IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INST_MIX
+#define F_MEM IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC
 
 #define KERNEL_FIRMWARE_VALID_BITS         \
-  (CORALNPU_DISPATCH_VALID_KERNEL_CYCLES | \
-   CORALNPU_DISPATCH_VALID_KERNEL_INSTRET)
+  (COREINTNPU_DISPATCH_VALID_KERNEL_CYCLES | \
+   COREINTNPU_DISPATCH_VALID_KERNEL_INSTRET)
 
 #define ALL_FIRMWARE_VALID_BITS \
-  (KERNEL_FIRMWARE_VALID_BITS | CORALNPU_DISPATCH_VALID_TOTAL_CYCLES)
+  (KERNEL_FIRMWARE_VALID_BITS | COREINTNPU_DISPATCH_VALID_TOTAL_CYCLES)
 
 #define KERNEL_COUNTER_STATS_FIELDS (F_KCYCLES | F_KINSTRET)
 #define ALL_COUNTER_STATS_FIELDS (F_CYCLES | KERNEL_COUNTER_STATS_FIELDS)
@@ -72,9 +73,9 @@ enum fake_event_e {
 typedef struct fake_core_t {
   bool allow_trace;
   bool allow_mem;
-  iree_hal_coralnpu_trace_callback_fn_t trace_cb;
+  iree_hal_coreintnpu_trace_callback_fn_t trace_cb;
   void* trace_user_data;
-  iree_hal_coralnpu_memory_access_callback_fn_t mem_cb;
+  iree_hal_coreintnpu_memory_access_callback_fn_t mem_cb;
   void* mem_user_data;
   int events[16];
   int event_count;
@@ -124,7 +125,7 @@ static void fake_write_mem(void* self, uint32_t address, const void* data,
 }
 
 // Installs |cb| when |allow_trace| is set, logging EVT_SET_TRACE.
-static bool fake_set_trace(void* self, iree_hal_coralnpu_trace_callback_fn_t cb,
+static bool fake_set_trace(void* self, iree_hal_coreintnpu_trace_callback_fn_t cb,
                            void* user_data) {
   fake_core_t* c = (fake_core_t*)self;
   record_event(c, EVT_SET_TRACE);
@@ -136,7 +137,7 @@ static bool fake_set_trace(void* self, iree_hal_coralnpu_trace_callback_fn_t cb,
 
 // Installs |cb| when |allow_mem| is set, logging EVT_SET_MEM.
 static bool fake_set_mem(void* self,
-                         iree_hal_coralnpu_memory_access_callback_fn_t cb,
+                         iree_hal_coreintnpu_memory_access_callback_fn_t cb,
                          void* user_data) {
   fake_core_t* c = (fake_core_t*)self;
   record_event(c, EVT_SET_MEM);
@@ -146,9 +147,9 @@ static bool fake_set_mem(void* self,
   return true;
 }
 
-// Standard 8 KB ITCM + 32 KB DTCM layout matching CoralNPU default memory map.
-static iree_hal_coralnpu_memory_stats_t default_memory(void) {
-  iree_hal_coralnpu_memory_stats_t mem = {
+// Standard 8 KB ITCM + 32 KB DTCM layout matching CoreIntNPU default memory map.
+static iree_hal_coreintnpu_memory_stats_t default_memory(void) {
+  iree_hal_coreintnpu_memory_stats_t mem = {
       .itcm = {.start = 0x00000000u, .size = 0x00002000u, .used = 1024},
       .dtcm = {.start = 0x00010000u, .size = 0x00008000u, .used = 256},
       .heap = {.start = 0x00010100u, .size = 0x00006f00u, .used = 0},
@@ -162,11 +163,11 @@ static bool run_total_cycles_case(const total_cycles_case_t* test) {
   fake_core_t core;
   memset(&core, 0, sizeof(core));
 
-  coralnpu_dispatch_request_t mailbox;
+  coreintnpu_dispatch_request_t mailbox;
   memset(&mailbox, 0, sizeof(mailbox));
   mailbox.magic = test->magic;
   mailbox.version = test->version;
-  mailbox.status = CORALNPU_DISPATCH_STATUS_COMPLETE;
+  mailbox.status = COREINTNPU_DISPATCH_STATUS_COMPLETE;
   mailbox.valid_mask = test->valid_mask;
   mailbox.kernel_cycles_lo = (uint32_t)test->fw_kernel_cycles;
   mailbox.kernel_cycles_hi = (uint32_t)(test->fw_kernel_cycles >> 32);
@@ -175,13 +176,13 @@ static bool run_total_cycles_case(const total_cycles_case_t* test) {
   mailbox.total_cycles_lo = (uint32_t)test->fw_total_cycles;
   mailbox.total_cycles_hi = (uint32_t)(test->fw_total_cycles >> 32);
 
-  iree_hal_coralnpu_stats_collector_t collector;
-  iree_hal_coralnpu_stats_collector_initialize(/*collect_fields=*/0,
+  iree_hal_coreintnpu_stats_collector_t collector;
+  iree_hal_coreintnpu_stats_collector_initialize(/*collect_fields=*/0,
                                                /*memory=*/NULL, &collector);
-  const iree_hal_coralnpu_run_hooks_t hooks =
-      iree_hal_coralnpu_stats_collector_hooks(&collector);
+  const iree_hal_coreintnpu_run_hooks_t hooks =
+      iree_hal_coreintnpu_stats_collector_hooks(&collector);
 
-  iree_hal_coralnpu_run_t run = {
+  iree_hal_coreintnpu_run_t run = {
       .core =
           {
               .self = &core,
@@ -202,7 +203,7 @@ static bool run_total_cycles_case(const total_cycles_case_t* test) {
   // The collector must consume run.dispatch_request without issuing read_mem.
   CHECK(core.event_count == 0);
 
-  const iree_hal_coralnpu_dispatch_stats_t* stats = &collector.stats;
+  const iree_hal_coreintnpu_dispatch_stats_t* stats = &collector.stats;
   if (stats->valid_fields != test->expected_fields ||
       stats->cycles_total != test->expected_total ||
       stats->cycles_kernel != test->expected_kernel ||
@@ -230,8 +231,8 @@ static bool test_total_cycles_host_precedence_and_fallback(void) {
           .host_cycles = 0,
           .halted = true,
           .provide_request = true,
-          .magic = CORALNPU_DISPATCH_MAGIC,
-          .version = CORALNPU_DISPATCH_VERSION,
+          .magic = COREINTNPU_DISPATCH_MAGIC,
+          .version = COREINTNPU_DISPATCH_VERSION,
           .valid_mask = ALL_FIRMWARE_VALID_BITS,
           .fw_total_cycles = 0x0000000100000042ULL,
           .fw_kernel_cycles = 321,
@@ -248,8 +249,8 @@ static bool test_total_cycles_host_precedence_and_fallback(void) {
           .host_cycles = 450,
           .halted = true,
           .provide_request = true,
-          .magic = CORALNPU_DISPATCH_MAGIC,
-          .version = CORALNPU_DISPATCH_VERSION,
+          .magic = COREINTNPU_DISPATCH_MAGIC,
+          .version = COREINTNPU_DISPATCH_VERSION,
           .valid_mask = ALL_FIRMWARE_VALID_BITS,
           .fw_total_cycles = 99999,
           .fw_kernel_cycles = 300,
@@ -265,8 +266,8 @@ static bool test_total_cycles_host_precedence_and_fallback(void) {
           .host_cycles = 0,
           .halted = false,
           .provide_request = true,
-          .magic = CORALNPU_DISPATCH_MAGIC,
-          .version = CORALNPU_DISPATCH_VERSION,
+          .magic = COREINTNPU_DISPATCH_MAGIC,
+          .version = COREINTNPU_DISPATCH_VERSION,
           .valid_mask = ALL_FIRMWARE_VALID_BITS,
           .fw_total_cycles = 1000,
           .fw_kernel_cycles = 500,
@@ -296,8 +297,8 @@ static bool test_total_cycles_host_precedence_and_fallback(void) {
           .host_cycles = 0,
           .halted = true,
           .provide_request = true,
-          .magic = CORALNPU_DISPATCH_MAGIC,
-          .version = CORALNPU_DISPATCH_VERSION,
+          .magic = COREINTNPU_DISPATCH_MAGIC,
+          .version = COREINTNPU_DISPATCH_VERSION,
           .valid_mask = 0,
           .fw_total_cycles = 1000,
           .fw_kernel_cycles = 500,
@@ -310,8 +311,8 @@ static bool test_total_cycles_host_precedence_and_fallback(void) {
           .host_cycles = 0,
           .halted = true,
           .provide_request = true,
-          .magic = CORALNPU_DISPATCH_MAGIC ^ 1u,
-          .version = CORALNPU_DISPATCH_VERSION,
+          .magic = COREINTNPU_DISPATCH_MAGIC ^ 1u,
+          .version = COREINTNPU_DISPATCH_VERSION,
           .valid_mask = ALL_FIRMWARE_VALID_BITS,
           .fw_total_cycles = 1000,
           .fw_kernel_cycles = 500,
@@ -324,8 +325,8 @@ static bool test_total_cycles_host_precedence_and_fallback(void) {
           .host_cycles = 0,
           .halted = true,
           .provide_request = true,
-          .magic = CORALNPU_DISPATCH_MAGIC,
-          .version = CORALNPU_DISPATCH_VERSION + 1u,
+          .magic = COREINTNPU_DISPATCH_MAGIC,
+          .version = COREINTNPU_DISPATCH_VERSION + 1u,
           .valid_mask = ALL_FIRMWARE_VALID_BITS,
           .fw_total_cycles = 1000,
           .fw_kernel_cycles = 500,
@@ -338,8 +339,8 @@ static bool test_total_cycles_host_precedence_and_fallback(void) {
           .host_cycles = 0,
           .halted = true,
           .provide_request = true,
-          .magic = CORALNPU_DISPATCH_MAGIC,
-          .version = CORALNPU_DISPATCH_VERSION,
+          .magic = COREINTNPU_DISPATCH_MAGIC,
+          .version = COREINTNPU_DISPATCH_VERSION,
           .valid_mask = KERNEL_FIRMWARE_VALID_BITS,
           .fw_total_cycles = 1000,
           .fw_kernel_cycles = 500,
@@ -362,14 +363,14 @@ static bool test_total_cycles_host_precedence_and_fallback(void) {
 // size==0, 32-bit end wrap-around, and exact byte conservation.
 static bool test_mem_traffic_regions_and_splits(void) {
   fake_core_t core = {.allow_trace = true, .allow_mem = true};
-  iree_hal_coralnpu_memory_stats_t mem = default_memory();
-  iree_hal_coralnpu_stats_collector_t collector;
-  iree_hal_coralnpu_stats_collector_initialize(F_INST | F_MEM, &mem,
+  iree_hal_coreintnpu_memory_stats_t mem = default_memory();
+  iree_hal_coreintnpu_stats_collector_t collector;
+  iree_hal_coreintnpu_stats_collector_initialize(F_INST | F_MEM, &mem,
                                                &collector);
-  iree_hal_coralnpu_run_hooks_t hooks =
-      iree_hal_coralnpu_stats_collector_hooks(&collector);
+  iree_hal_coreintnpu_run_hooks_t hooks =
+      iree_hal_coreintnpu_stats_collector_hooks(&collector);
 
-  iree_hal_coralnpu_run_t run = {
+  iree_hal_coreintnpu_run_t run = {
       .core =
           {
               .self = &core,
@@ -423,23 +424,23 @@ static bool test_mem_traffic_regions_and_splits(void) {
   run.cycles = 40;
   hooks.after_run(hooks.self, &run);
 
-  const iree_hal_coralnpu_dispatch_stats_t* s = &collector.stats;
+  const iree_hal_coreintnpu_dispatch_stats_t* s = &collector.stats;
   CHECK(
       iree_all_bits_set(s->valid_fields, F_CYCLES | F_MEMORY | F_INST | F_MEM));
-  CHECK(s->inst_mix.counts[IREE_HAL_CORALNPU_INST_ZVT_MAC] == 1);
-  CHECK(s->inst_mix.counts[IREE_HAL_CORALNPU_INST_RVV_LOAD] == 1);
-  CHECK(s->inst_mix.counts[IREE_HAL_CORALNPU_INST_SCALAR_COMPUTE] == 1);
-  CHECK(s->inst_mix.counts[IREE_HAL_CORALNPU_INST_SCALAR_OTHER] == 1);
+  CHECK(s->inst_mix.counts[IREE_HAL_COREINTNPU_INST_ZVT_MAC] == 1);
+  CHECK(s->inst_mix.counts[IREE_HAL_COREINTNPU_INST_RVV_LOAD] == 1);
+  CHECK(s->inst_mix.counts[IREE_HAL_COREINTNPU_INST_SCALAR_COMPUTE] == 1);
+  CHECK(s->inst_mix.counts[IREE_HAL_COREINTNPU_INST_SCALAR_OTHER] == 1);
 
-  const iree_hal_coralnpu_mem_region_traffic_t* r = s->mem_traffic.regions;
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_ITCM].read_bytes == 4 + 4);
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_ITCM].write_bytes == 0);
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_DTCM].read_bytes == 16);
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_DTCM].write_bytes == 4 + 8);
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_DDR].read_bytes == 64 + 8);
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_DDR].write_bytes == 64 + 4);
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_OTHER].read_bytes == 4 + 8 + 8);
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_OTHER].write_bytes == 4 + 16 + 8 + 4);
+  const iree_hal_coreintnpu_mem_region_traffic_t* r = s->mem_traffic.regions;
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_ITCM].read_bytes == 4 + 4);
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_ITCM].write_bytes == 0);
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_DTCM].read_bytes == 16);
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_DTCM].write_bytes == 4 + 8);
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_DDR].read_bytes == 64 + 8);
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_DDR].write_bytes == 64 + 4);
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_OTHER].read_bytes == 4 + 8 + 8);
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_OTHER].write_bytes == 4 + 16 + 8 + 4);
   return true;
 }
 
@@ -447,13 +448,13 @@ static bool test_mem_traffic_regions_and_splits(void) {
 // ELF-less collapse (memory == NULL collapses ITCM/DTCM to size 0).
 static bool test_elfless_and_high_boundary_wrap(void) {
   fake_core_t core = {.allow_trace = true, .allow_mem = true};
-  iree_hal_coralnpu_stats_collector_t collector;
-  iree_hal_coralnpu_stats_collector_initialize(F_MEM, /*memory=*/NULL,
+  iree_hal_coreintnpu_stats_collector_t collector;
+  iree_hal_coreintnpu_stats_collector_initialize(F_MEM, /*memory=*/NULL,
                                                &collector);
-  iree_hal_coralnpu_run_hooks_t hooks =
-      iree_hal_coralnpu_stats_collector_hooks(&collector);
+  iree_hal_coreintnpu_run_hooks_t hooks =
+      iree_hal_coreintnpu_stats_collector_hooks(&collector);
 
-  iree_hal_coralnpu_run_t run = {
+  iree_hal_coreintnpu_run_t run = {
       .core =
           {
               .self = &core,
@@ -480,17 +481,17 @@ static bool test_elfless_and_high_boundary_wrap(void) {
   run.cycles = 10;
   hooks.after_run(hooks.self, &run);
 
-  const iree_hal_coralnpu_dispatch_stats_t* s = &collector.stats;
+  const iree_hal_coreintnpu_dispatch_stats_t* s = &collector.stats;
   CHECK((s->valid_fields & F_MEMORY) == 0);
   CHECK((s->valid_fields & (F_KCYCLES | F_KINSTRET)) == 0);
   CHECK(iree_all_bits_set(s->valid_fields, F_CYCLES | F_MEM));
 
-  const iree_hal_coralnpu_mem_region_traffic_t* r = s->mem_traffic.regions;
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_ITCM].read_bytes == 0);
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_DTCM].write_bytes == 0);
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_DDR].read_bytes == 4);
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_OTHER].read_bytes == 8 + 4);
-  CHECK(r[IREE_HAL_CORALNPU_MEM_REGION_OTHER].write_bytes == 16);
+  const iree_hal_coreintnpu_mem_region_traffic_t* r = s->mem_traffic.regions;
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_ITCM].read_bytes == 0);
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_DTCM].write_bytes == 0);
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_DDR].read_bytes == 4);
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_OTHER].read_bytes == 8 + 4);
+  CHECK(r[IREE_HAL_COREINTNPU_MEM_REGION_OTHER].write_bytes == 16);
   return true;
 }
 
@@ -500,12 +501,12 @@ static bool test_non_tracing_fallbacks_and_halted_false(void) {
   // Case 1: NULL callback setters silently leave both fields unset.
   {
     fake_core_t core = {0};
-    iree_hal_coralnpu_stats_collector_t collector;
-    iree_hal_coralnpu_stats_collector_initialize(F_INST | F_MEM,
+    iree_hal_coreintnpu_stats_collector_t collector;
+    iree_hal_coreintnpu_stats_collector_initialize(F_INST | F_MEM,
                                                  /*memory=*/NULL, &collector);
-    iree_hal_coralnpu_run_hooks_t hooks =
-        iree_hal_coralnpu_stats_collector_hooks(&collector);
-    iree_hal_coralnpu_run_t run = {
+    iree_hal_coreintnpu_run_hooks_t hooks =
+        iree_hal_coreintnpu_stats_collector_hooks(&collector);
+    iree_hal_coreintnpu_run_t run = {
         .core = {.self = &core},
         .halted = false,
     };
@@ -519,12 +520,12 @@ static bool test_non_tracing_fallbacks_and_halted_false(void) {
   // retains mem_traffic and skips mailbox counters.
   {
     fake_core_t core = {.allow_trace = false, .allow_mem = true};
-    iree_hal_coralnpu_stats_collector_t collector;
-    iree_hal_coralnpu_stats_collector_initialize(F_INST | F_MEM,
+    iree_hal_coreintnpu_stats_collector_t collector;
+    iree_hal_coreintnpu_stats_collector_initialize(F_INST | F_MEM,
                                                  /*memory=*/NULL, &collector);
-    iree_hal_coralnpu_run_hooks_t hooks =
-        iree_hal_coralnpu_stats_collector_hooks(&collector);
-    iree_hal_coralnpu_run_t run = {
+    iree_hal_coreintnpu_run_hooks_t hooks =
+        iree_hal_coreintnpu_stats_collector_hooks(&collector);
+    iree_hal_coreintnpu_run_t run = {
         .core =
             {
                 .self = &core,
@@ -544,7 +545,7 @@ static bool test_non_tracing_fallbacks_and_halted_false(void) {
     hooks.after_run(hooks.self, &run);
     CHECK((collector.stats.valid_fields & F_INST) == 0);
     CHECK(iree_all_bits_set(collector.stats.valid_fields, F_CYCLES | F_MEM));
-    CHECK(collector.stats.mem_traffic.regions[IREE_HAL_CORALNPU_MEM_REGION_DDR]
+    CHECK(collector.stats.mem_traffic.regions[IREE_HAL_COREINTNPU_MEM_REGION_DDR]
               .write_bytes == 32);
     // halted=false must never issue read_mem.
     for (int i = 0; i < core.event_count; ++i) {
@@ -556,12 +557,12 @@ static bool test_non_tracing_fallbacks_and_halted_false(void) {
   // mem_traffic stays unset instead of silently emitting zero bytes.
   {
     fake_core_t core = {.allow_trace = true, .allow_mem = false};
-    iree_hal_coralnpu_stats_collector_t collector;
-    iree_hal_coralnpu_stats_collector_initialize(F_INST | F_MEM,
+    iree_hal_coreintnpu_stats_collector_t collector;
+    iree_hal_coreintnpu_stats_collector_initialize(F_INST | F_MEM,
                                                  /*memory=*/NULL, &collector);
-    iree_hal_coralnpu_run_hooks_t hooks =
-        iree_hal_coralnpu_stats_collector_hooks(&collector);
-    iree_hal_coralnpu_run_t run = {
+    iree_hal_coreintnpu_run_hooks_t hooks =
+        iree_hal_coreintnpu_stats_collector_hooks(&collector);
+    iree_hal_coreintnpu_run_t run = {
         .core =
             {
                 .self = &core,
@@ -581,7 +582,7 @@ static bool test_non_tracing_fallbacks_and_halted_false(void) {
     CHECK((collector.stats.valid_fields & F_MEM) == 0);
     CHECK(iree_all_bits_set(collector.stats.valid_fields, F_CYCLES | F_INST));
     CHECK(collector.stats.inst_mix
-              .counts[IREE_HAL_CORALNPU_INST_SCALAR_COMPUTE] == 1);
+              .counts[IREE_HAL_COREINTNPU_INST_SCALAR_COMPUTE] == 1);
   }
   return true;
 }
@@ -593,26 +594,26 @@ static bool test_stack_and_snapshot_hook_events(void) {
       .allow_trace = true,
       .allow_mem = true,
   };
-  const coralnpu_dispatch_request_t mailbox = {
-      .magic = CORALNPU_DISPATCH_MAGIC,
-      .version = CORALNPU_DISPATCH_VERSION,
-      .status = CORALNPU_DISPATCH_STATUS_COMPLETE,
+  const coreintnpu_dispatch_request_t mailbox = {
+      .magic = COREINTNPU_DISPATCH_MAGIC,
+      .version = COREINTNPU_DISPATCH_VERSION,
+      .status = COREINTNPU_DISPATCH_STATUS_COMPLETE,
       .valid_mask = KERNEL_FIRMWARE_VALID_BITS,
       .kernel_cycles_lo = 40,
       .kernel_instret_lo = 35,
   };
-  iree_hal_coralnpu_memory_stats_t mem = default_memory();
+  iree_hal_coreintnpu_memory_stats_t mem = default_memory();
   // Use a small unguarded stack (heap_cursor == stack.start) for the event log.
   mem.stack.start = 0x00017ff0u;
   mem.stack.size = 16;
   mem.heap.size = mem.stack.start - mem.heap.start;
 
-  iree_hal_coralnpu_stats_collector_t collector;
-  iree_hal_coralnpu_stats_collector_initialize(F_STACK | F_INST | F_MEM, &mem,
+  iree_hal_coreintnpu_stats_collector_t collector;
+  iree_hal_coreintnpu_stats_collector_initialize(F_STACK | F_INST | F_MEM, &mem,
                                                &collector);
-  iree_hal_coralnpu_run_hooks_t hooks =
-      iree_hal_coralnpu_stats_collector_hooks(&collector);
-  iree_hal_coralnpu_run_t run = {
+  iree_hal_coreintnpu_run_hooks_t hooks =
+      iree_hal_coreintnpu_stats_collector_hooks(&collector);
+  iree_hal_coreintnpu_run_t run = {
       .core =
           {
               .self = &core,

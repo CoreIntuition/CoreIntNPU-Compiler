@@ -1,13 +1,13 @@
 // RUN: %iree_compile --compile-to=preprocessing %s | FileCheck %s
 
-// Global preprocessing promotes even when CoralNPU is not a target device.
+// Global preprocessing promotes even when CoreIntNPU is not a target device.
 // RUN: iree-compile --mlir-disable-threading \
 // RUN:   --iree-hal-target-device=local \
 // RUN:   --iree-hal-local-target-device-backends=llvm-cpu \
 // RUN:   --compile-to=preprocessing %s | FileCheck %s --check-prefix=CHECK-CPU
 
 // Preprocessing folds reshapes of fills, so run the pass alone for those.
-// RUN: iree-opt --pass-pipeline="builtin.module(coralnpu-promote-bf16-accumulator)" \
+// RUN: iree-opt --pass-pipeline="builtin.module(coreintnpu-promote-bf16-accumulator)" \
 // RUN:   %s | FileCheck %s --check-prefix=PASS
 
 // CHECK-LABEL: util.func public @bf16_matmul

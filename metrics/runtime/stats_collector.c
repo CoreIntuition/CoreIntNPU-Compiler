@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,13 +19,13 @@
 
 #include <string.h>
 
-#include "crt/coralnpu_dispatch.h"
+#include "crt/coreintnpu_dispatch.h"
 #include "iree/base/api.h"
 #include "metrics/runtime/inst_decode.h"
 
 // Adds |bytes| to |region|'s read or write byte counter.
-static inline void iree_hal_coralnpu_add_region_bytes(
-    iree_hal_coralnpu_mem_region_traffic_t* region, uint64_t bytes,
+static inline void iree_hal_coreintnpu_add_region_bytes(
+    iree_hal_coreintnpu_mem_region_traffic_t* region, uint64_t bytes,
     bool is_store) {
   if (is_store) {
     region->write_bytes += bytes;
@@ -35,7 +36,7 @@ static inline void iree_hal_coralnpu_add_region_bytes(
 
 // Returns the byte overlap of half-open 64-bit intervals [a_start, a_end) and
 // [b_start, b_end).
-static inline uint64_t iree_hal_coralnpu_interval_overlap(uint64_t a_start,
+static inline uint64_t iree_hal_coreintnpu_interval_overlap(uint64_t a_start,
                                                           uint64_t a_end,
                                                           uint64_t b_start,
                                                           uint64_t b_end) {
@@ -45,13 +46,13 @@ static inline uint64_t iree_hal_coralnpu_interval_overlap(uint64_t a_start,
 }
 
 // Instruction-trace callback registered on tracing-capable simulators.
-static void iree_hal_coralnpu_stats_trace_callback(void* user_data, uint32_t pc,
+static void iree_hal_coreintnpu_stats_trace_callback(void* user_data, uint32_t pc,
                                                    uint32_t instruction) {
   (void)pc;
-  iree_hal_coralnpu_stats_collector_t* collector =
-      (iree_hal_coralnpu_stats_collector_t*)user_data;
-  const iree_hal_coralnpu_inst_class_t cls =
-      iree_hal_coralnpu_inst_classify(instruction);
+  iree_hal_coreintnpu_stats_collector_t* collector =
+      (iree_hal_coreintnpu_stats_collector_t*)user_data;
+  const iree_hal_coreintnpu_inst_class_t cls =
+      iree_hal_coreintnpu_inst_classify(instruction);
   ++collector->stats.inst_mix.counts[cls];
 }
 
@@ -59,15 +60,15 @@ static void iree_hal_coralnpu_stats_trace_callback(void* user_data, uint32_t pc,
 // Fast-paths non-straddling DTCM and DDR accesses and partitions straddling or
 // out-of-region accesses using 64-bit interval math so
 // itcm + dtcm + ddr + other == size without 32-bit wrap-around overflow.
-static void iree_hal_coralnpu_stats_memory_access_callback(void* user_data,
+static void iree_hal_coreintnpu_stats_memory_access_callback(void* user_data,
                                                            uint32_t address,
                                                            uint32_t size,
                                                            bool is_store) {
   if (size == 0u) return;
 
-  iree_hal_coralnpu_stats_collector_t* collector =
-      (iree_hal_coralnpu_stats_collector_t*)user_data;
-  iree_hal_coralnpu_mem_region_traffic_t* regions =
+  iree_hal_coreintnpu_stats_collector_t* collector =
+      (iree_hal_coreintnpu_stats_collector_t*)user_data;
+  iree_hal_coreintnpu_mem_region_traffic_t* regions =
       collector->stats.mem_traffic.regions;
 
   const uint64_t start = address;
@@ -78,16 +79,16 @@ static void iree_hal_coralnpu_stats_memory_access_callback(void* user_data,
   const uint64_t dtcm_start = collector->stats.memory.dtcm.start;
   const uint64_t dtcm_end = dtcm_start + collector->stats.memory.dtcm.size;
   if (start >= dtcm_start && end <= dtcm_end) {
-    iree_hal_coralnpu_add_region_bytes(
-        &regions[IREE_HAL_CORALNPU_MEM_REGION_DTCM], size, is_store);
+    iree_hal_coreintnpu_add_region_bytes(
+        &regions[IREE_HAL_COREINTNPU_MEM_REGION_DTCM], size, is_store);
     return;
   }
 
   const uint64_t ddr_start = collector->ddr_start;
   const uint64_t ddr_end = ddr_start + collector->ddr_size;
   if (start >= ddr_start && end <= ddr_end) {
-    iree_hal_coralnpu_add_region_bytes(
-        &regions[IREE_HAL_CORALNPU_MEM_REGION_DDR], size, is_store);
+    iree_hal_coreintnpu_add_region_bytes(
+        &regions[IREE_HAL_COREINTNPU_MEM_REGION_DDR], size, is_store);
     return;
   }
 
@@ -96,36 +97,36 @@ static void iree_hal_coralnpu_stats_memory_access_callback(void* user_data,
   const uint64_t itcm_end = itcm_start + collector->stats.memory.itcm.size;
 
   const uint64_t itcm_bytes =
-      iree_hal_coralnpu_interval_overlap(start, end, itcm_start, itcm_end);
+      iree_hal_coreintnpu_interval_overlap(start, end, itcm_start, itcm_end);
   const uint64_t dtcm_bytes =
-      iree_hal_coralnpu_interval_overlap(start, end, dtcm_start, dtcm_end);
+      iree_hal_coreintnpu_interval_overlap(start, end, dtcm_start, dtcm_end);
   const uint64_t ddr_bytes =
-      iree_hal_coralnpu_interval_overlap(start, end, ddr_start, ddr_end);
+      iree_hal_coreintnpu_interval_overlap(start, end, ddr_start, ddr_end);
 
   if (itcm_bytes > 0u) {
-    iree_hal_coralnpu_add_region_bytes(
-        &regions[IREE_HAL_CORALNPU_MEM_REGION_ITCM], itcm_bytes, is_store);
+    iree_hal_coreintnpu_add_region_bytes(
+        &regions[IREE_HAL_COREINTNPU_MEM_REGION_ITCM], itcm_bytes, is_store);
   }
   if (dtcm_bytes > 0u) {
-    iree_hal_coralnpu_add_region_bytes(
-        &regions[IREE_HAL_CORALNPU_MEM_REGION_DTCM], dtcm_bytes, is_store);
+    iree_hal_coreintnpu_add_region_bytes(
+        &regions[IREE_HAL_COREINTNPU_MEM_REGION_DTCM], dtcm_bytes, is_store);
   }
   if (ddr_bytes > 0u) {
-    iree_hal_coralnpu_add_region_bytes(
-        &regions[IREE_HAL_CORALNPU_MEM_REGION_DDR], ddr_bytes, is_store);
+    iree_hal_coreintnpu_add_region_bytes(
+        &regions[IREE_HAL_COREINTNPU_MEM_REGION_DDR], ddr_bytes, is_store);
   }
 
   // ITCM, DTCM, and DDR are disjoint; bill any remaining bytes to other.
   const uint64_t covered = itcm_bytes + dtcm_bytes + ddr_bytes;
   if (size > covered) {
-    iree_hal_coralnpu_add_region_bytes(
-        &regions[IREE_HAL_CORALNPU_MEM_REGION_OTHER], size - covered, is_store);
+    iree_hal_coreintnpu_add_region_bytes(
+        &regions[IREE_HAL_COREINTNPU_MEM_REGION_OTHER], size - covered, is_store);
   }
 }
 
-void iree_hal_coralnpu_stats_collector_initialize(
-    uint32_t collect_fields, const iree_hal_coralnpu_memory_stats_t* memory,
-    iree_hal_coralnpu_stats_collector_t* out_collector) {
+void iree_hal_coreintnpu_stats_collector_initialize(
+    uint32_t collect_fields, const iree_hal_coreintnpu_memory_stats_t* memory,
+    iree_hal_coreintnpu_stats_collector_t* out_collector) {
   memset(out_collector, 0, sizeof(*out_collector));
   if (memory) {
     out_collector->stats.memory = *memory;
@@ -136,22 +137,22 @@ void iree_hal_coralnpu_stats_collector_initialize(
 
 // Records the memory footprint of the firmware and the dispatch data of |run|,
 // paints the stack if requested, and registers opt-in trace and memory-access
-// callbacks; the before_run hook of the iree_hal_coralnpu_stats_collector_t
+// callbacks; the before_run hook of the iree_hal_coreintnpu_stats_collector_t
 // |self|.
-static void iree_hal_coralnpu_stats_collector_before_run(
-    void* self, const iree_hal_coralnpu_run_t* run) {
-  iree_hal_coralnpu_stats_collector_t* collector =
-      (iree_hal_coralnpu_stats_collector_t*)self;
-  iree_hal_coralnpu_dispatch_stats_t* stats = &collector->stats;
+static void iree_hal_coreintnpu_stats_collector_before_run(
+    void* self, const iree_hal_coreintnpu_run_t* run) {
+  iree_hal_coreintnpu_stats_collector_t* collector =
+      (iree_hal_coreintnpu_stats_collector_t*)self;
+  iree_hal_coreintnpu_dispatch_stats_t* stats = &collector->stats;
   if (collector->has_memory) {
-    iree_hal_coralnpu_memory_stats_t* memory = &stats->memory;
+    iree_hal_coreintnpu_memory_stats_t* memory = &stats->memory;
     const uint32_t heap_cursor = iree_max(run->heap_cursor, memory->heap.start);
     memory->heap.used = heap_cursor - memory->heap.start;
-    stats->valid_fields |= IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEMORY;
+    stats->valid_fields |= IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEMORY;
     // Opt-in, as reading the stack back is slow on some backends.
     if (iree_all_bits_set(collector->collect_fields,
-                          IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_STACK_PEAK)) {
-      iree_hal_coralnpu_stack_paint(&run->core, memory, heap_cursor,
+                          IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_STACK_PEAK)) {
+      iree_hal_coreintnpu_stack_paint(&run->core, memory, heap_cursor,
                                     &collector->stack_paint);
       collector->stack_painted = true;
     }
@@ -163,94 +164,94 @@ static void iree_hal_coralnpu_stats_collector_before_run(
   // Register opt-in telemetry callbacks; non-tracing backends return false and
   // silently omit both fields.
   if (iree_all_bits_set(collector->collect_fields,
-                        IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INST_MIX) &&
+                        IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INST_MIX) &&
       run->core.set_trace_callback &&
       run->core.set_trace_callback(
-          run->core.self, iree_hal_coralnpu_stats_trace_callback, collector)) {
-    stats->valid_fields |= IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INST_MIX;
+          run->core.self, iree_hal_coreintnpu_stats_trace_callback, collector)) {
+    stats->valid_fields |= IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INST_MIX;
   }
   if (iree_all_bits_set(collector->collect_fields,
-                        IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC) &&
+                        IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC) &&
       run->core.set_memory_access_callback &&
       run->core.set_memory_access_callback(
-          run->core.self, iree_hal_coralnpu_stats_memory_access_callback,
+          run->core.self, iree_hal_coreintnpu_stats_memory_access_callback,
           collector)) {
-    stats->valid_fields |= IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC;
+    stats->valid_fields |= IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC;
   }
 }
 
 // Records the counters that the firmware reported in the post-run dispatch
 // request snapshot |request|.
-static void iree_hal_coralnpu_stats_collector_record_request(
-    iree_hal_coralnpu_stats_collector_t* collector,
-    const coralnpu_dispatch_request_t* request) {
+static void iree_hal_coreintnpu_stats_collector_record_request(
+    iree_hal_coreintnpu_stats_collector_t* collector,
+    const coreintnpu_dispatch_request_t* request) {
   // A corrupted request reports nothing; the run fails on it.
-  if (request->magic != CORALNPU_DISPATCH_MAGIC ||
-      request->version != CORALNPU_DISPATCH_VERSION) {
+  if (request->magic != COREINTNPU_DISPATCH_MAGIC ||
+      request->version != COREINTNPU_DISPATCH_VERSION) {
     return;
   }
-  iree_hal_coralnpu_dispatch_stats_t* stats = &collector->stats;
+  iree_hal_coreintnpu_dispatch_stats_t* stats = &collector->stats;
   if (iree_all_bits_set(request->valid_mask,
-                        CORALNPU_DISPATCH_VALID_KERNEL_CYCLES)) {
+                        COREINTNPU_DISPATCH_VALID_KERNEL_CYCLES)) {
     stats->cycles_kernel =
         ((uint64_t)request->kernel_cycles_hi << 32) | request->kernel_cycles_lo;
-    stats->valid_fields |= IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_KERNEL;
+    stats->valid_fields |= IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_KERNEL;
   }
   if (iree_all_bits_set(request->valid_mask,
-                        CORALNPU_DISPATCH_VALID_KERNEL_INSTRET)) {
+                        COREINTNPU_DISPATCH_VALID_KERNEL_INSTRET)) {
     stats->instret_kernel = ((uint64_t)request->kernel_instret_hi << 32) |
                             request->kernel_instret_lo;
     stats->valid_fields |=
-        IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INSTRET_KERNEL;
+        IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INSTRET_KERNEL;
   }
   // Prefer the backend-sampled host cycle delta (set in after_run) so backends
   // that do not reset mcycle across dispatches (such as MPACT) keep
   // per-dispatch counts; fall back to firmware total_cycles when the host
   // reports no cycle delta (FPGA).
   if (!iree_all_bits_set(stats->valid_fields,
-                         IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL) &&
+                         IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL) &&
       iree_all_bits_set(request->valid_mask,
-                        CORALNPU_DISPATCH_VALID_TOTAL_CYCLES)) {
+                        COREINTNPU_DISPATCH_VALID_TOTAL_CYCLES)) {
     stats->cycles_total =
         ((uint64_t)request->total_cycles_hi << 32) | request->total_cycles_lo;
-    stats->valid_fields |= IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL;
+    stats->valid_fields |= IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL;
   }
 }
 
 // Records the backend-sampled cycles of |run|, the firmware counters from the
 // single post-run mailbox snapshot, and the peak stack use; the after_run hook
-// of the iree_hal_coralnpu_stats_collector_t |self|.
-static void iree_hal_coralnpu_stats_collector_after_run(
-    void* self, const iree_hal_coralnpu_run_t* run) {
-  iree_hal_coralnpu_stats_collector_t* collector =
-      (iree_hal_coralnpu_stats_collector_t*)self;
-  iree_hal_coralnpu_dispatch_stats_t* stats = &collector->stats;
+// of the iree_hal_coreintnpu_stats_collector_t |self|.
+static void iree_hal_coreintnpu_stats_collector_after_run(
+    void* self, const iree_hal_coreintnpu_run_t* run) {
+  iree_hal_coreintnpu_stats_collector_t* collector =
+      (iree_hal_coreintnpu_stats_collector_t*)self;
+  iree_hal_coreintnpu_dispatch_stats_t* stats = &collector->stats;
   // Backends without a host cycle counter report 0.
   if (run->cycles > 0) {
     stats->cycles_total = run->cycles;
-    stats->valid_fields |= IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL;
+    stats->valid_fields |= IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL;
   }
   // The firmware reports its counters only when it completes, and the core
   // then halts.
   if (run->halted && run->dispatch_request != NULL) {
-    iree_hal_coralnpu_stats_collector_record_request(collector,
+    iree_hal_coreintnpu_stats_collector_record_request(collector,
                                                      run->dispatch_request);
   }
   // Also when the dispatch failed, e.g. on a stack overflow.
   if (collector->stack_painted) {
-    iree_hal_coralnpu_stack_scan(&run->core, &collector->stack_paint,
+    iree_hal_coreintnpu_stack_scan(&run->core, &collector->stack_paint,
                                  &stats->memory.stack.used,
                                  &stats->memory.stack_overflow);
-    stats->valid_fields |= IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_STACK_PEAK;
+    stats->valid_fields |= IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_STACK_PEAK;
   }
 }
 
-iree_hal_coralnpu_run_hooks_t iree_hal_coralnpu_stats_collector_hooks(
-    iree_hal_coralnpu_stats_collector_t* collector) {
-  iree_hal_coralnpu_run_hooks_t hooks = {
+iree_hal_coreintnpu_run_hooks_t iree_hal_coreintnpu_stats_collector_hooks(
+    iree_hal_coreintnpu_stats_collector_t* collector) {
+  iree_hal_coreintnpu_run_hooks_t hooks = {
       .self = collector,
-      .before_run = iree_hal_coralnpu_stats_collector_before_run,
-      .after_run = iree_hal_coralnpu_stats_collector_after_run,
+      .before_run = iree_hal_coreintnpu_stats_collector_before_run,
+      .after_run = iree_hal_coreintnpu_stats_collector_after_run,
   };
   return hooks;
 }

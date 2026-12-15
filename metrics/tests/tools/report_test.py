@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -41,7 +42,7 @@ def make_bundle(executable, dispatches, itcm_used=1000, dtcm_used=100):
   |dispatches| are (name, candidate, lowered) tuples.
   """
   return {
-      "schema": "coralnpu.metrics.v1",
+      "schema": "coreintnpu.metrics.v1",
       "executable": executable,
       "target": _TARGET,
       "dispatches": [{
@@ -79,7 +80,7 @@ def make_bundle(executable, dispatches, itcm_used=1000, dtcm_used=100):
 def make_record(executable, name, code="OK", simulator="mpact", **values):
   """Returns a runtime stats record; |values| are its optional keys."""
   record = {
-      "schema": "coralnpu.stats.v1",
+      "schema": "coreintnpu.stats.v1",
       "dispatch": {
           "executable": executable,
           "name": name,
@@ -104,7 +105,7 @@ def _write_fake_runner(path, record, extra_lines=()):
       *extra_lines,
       "for arg in \"$@\"; do",
       "  case \"$arg\" in",
-      "    --coralnpu_stats_file=*) file=\"${arg#*=}\" ;;",
+      "    --coreintnpu_stats_file=*) file=\"${arg#*=}\" ;;",
       "    --fail) fail=1 ;;",
       "  esac",
       "done",
@@ -707,7 +708,7 @@ class ReportTest(unittest.TestCase):
     """Tests CLI loading of concatenated bundles and JSON Lines stats."""
     with tempfile.TemporaryDirectory() as tmp:
       bundles_path = os.path.join(tmp, "bundles.json")
-      # The bundles one after the other, as with --coralnpu-dump-metrics-dir=-.
+      # The bundles one after the other, as with --coreintnpu-dump-metrics-dir=-.
       with open(bundles_path, "w") as f:
         f.write(json.dumps(make_bundle("a", [("d", True, True)]), indent=2))
         f.write("\n")
@@ -728,7 +729,7 @@ class ReportTest(unittest.TestCase):
       self.assertEqual(
           report.main([f"--compiler-metrics={os.path.join(tmp, 'missing')}"]),
           2)
-    self.assertEqual(merged["schema"], "coralnpu.report.v1")
+    self.assertEqual(merged["schema"], "coreintnpu.report.v1")
     self.assertEqual(merged["simulators"], ["mpact"])
     self.assertEqual(
         [executable["executable"] for executable in merged["executables"]],
@@ -769,7 +770,7 @@ class ReportTest(unittest.TestCase):
           ]), 0)
       with open(args_path) as f:
         runner_args = f.read().splitlines()
-      self.assertIn("--coralnpu_stats_collect=stack,inst,mem", runner_args)
+      self.assertIn("--coreintnpu_stats_collect=stack,inst,mem", runner_args)
       # A failed simulator run returns 1 while still writing report.md and
       # report.json.
       os.remove(os.path.join(tmp, "report.md"))
@@ -1497,7 +1498,7 @@ class ReportTest(unittest.TestCase):
       self.assertEqual(code, 0)
       with open(os.path.join(tmp, "out.json")) as f:
         doc = json.load(f)
-      self.assertEqual(doc["schema"], "coralnpu.report.v1")
+      self.assertEqual(doc["schema"], "coreintnpu.report.v1")
       self.assertEqual(doc["simulators"], ["mpact"])
 
 

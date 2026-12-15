@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,10 +13,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef CORALNPU_COMPILER_TOOLS_CHECK_GEN_CHECK_TEST_GENERATOR_H_
-#define CORALNPU_COMPILER_TOOLS_CHECK_GEN_CHECK_TEST_GENERATOR_H_
+#ifndef COREINTNPU_COMPILER_TOOLS_CHECK_GEN_CHECK_TEST_GENERATOR_H_
+#define COREINTNPU_COMPILER_TOOLS_CHECK_GEN_CHECK_TEST_GENERATOR_H_
 
-// CoralNPU headers
+// CoreIntNPU headers
 #include "tools/check_gen/PrecompiledBinary.h"
 
 // IREE headers
@@ -139,4 +140,4 @@ class CheckTestGenerator {
 
 }  // namespace mlir::check_gen
 
-#endif  // CORALNPU_COMPILER_TOOLS_CHECK_GEN_CHECK_TEST_GENERATOR_H_
+#endif  // COREINTNPU_COMPILER_TOOLS_CHECK_GEN_CHECK_TEST_GENERATOR_H_

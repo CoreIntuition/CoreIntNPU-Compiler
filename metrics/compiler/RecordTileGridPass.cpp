@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,7 +15,7 @@
 
 #include "metrics/compiler/RecordTileGridPass.h"
 
-#include "compiler/Transforms/CoralNPUTileSizeSelectionUtils.h"
+#include "compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.h"
 #include "metrics/compiler/MetricsAttr.h"
 
 // IREE:
@@ -40,7 +41,7 @@
 #include <memory>
 #include <utility>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 namespace {
 
@@ -72,11 +73,11 @@ class RecordTileGridPass final
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(RecordTileGridPass)
 
   StringRef getArgument() const override {
-    return "coralnpu-metrics-record-tile-grid";
+    return "coreintnpu-metrics-record-tile-grid";
   }
 
   StringRef getDescription() const override {
-    return "Records the tile grid of each dispatch in its coralnpu.metrics "
+    return "Records the tile grid of each dispatch in its coreintnpu.metrics "
            "attribute";
   }
 
@@ -84,7 +85,7 @@ class RecordTileGridPass final
   // one.
   // TODO(sflur): Add the DTCM estimate of the DTCM tile from
   // DTCMFootprintModel in
-  // compiler/Transforms/CoralNPUTileSizeSelectionFootprint.h.
+  // compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.h.
   void runOnOperation() override {
     FunctionOpInterface funcOp = getOperation();
     SmallVector<Operation *> computeOps = iree_compiler::getComputeOps(funcOp);
@@ -146,4 +147,4 @@ std::unique_ptr<InterfacePass<FunctionOpInterface>> createRecordTileGridPass() {
 
 void registerRecordTileGridPass() { PassRegistration<RecordTileGridPass>(); }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

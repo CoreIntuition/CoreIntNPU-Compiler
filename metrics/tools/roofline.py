@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -11,16 +12,16 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""CoralNPU roofline model: IR work summaries, lower bounds, and efficiency.
+"""CoreIntNPU roofline model: IR work summaries, lower bounds, and efficiency.
 
-Joins target-agnostic compiler IR work atoms (`coralnpu.metrics.v1` `work`)
+Joins target-agnostic compiler IR work atoms (`coreintnpu.metrics.v1` `work`)
 with target parameters (`vlen`, `zvt`) and measured runtime counters in
-`coralnpu.report.v1` to derive:
+`coreintnpu.report.v1` to derive:
   - `summarize_work(raw_work)`: fixed-schema `{ops: {macs, other},
     io: {read_bytes, write_bytes}}` summaries without inspecting `dtype`,
     `acc_bits`, or `vector_ops` bucket keys.
   - `compute_lower_bound(raw_work, target)`: ideal `{compute_cycles,
-    mem_cycles}` lower bounds modeling CoralNPU's Zvt matrix unit, 2x RVV
+    mem_cycles}` lower bounds modeling CoreIntNPU's Zvt matrix unit, 2x RVV
     vector pipes, and `VLEN / 8` B/cycle DBus using exact rational arithmetic.
   - `attach_roofline(report)`: workload-level `work`/`lower_bound` sums,
     static and run-weighted Zvt MAC rates, Zvt kernel cycle shares, `cpi`,
@@ -34,7 +35,7 @@ import re
 # Canonical MLIR scalar element types accepted by `compute_lower_bound`.
 _SCALAR_DTYPE_RE = re.compile(r"([if])([1-9][0-9]*)")
 
-# Element types supported by CoralNPU's Zvt matrix extension.
+# Element types supported by CoreIntNPU's Zvt matrix extension.
 _ZVT_DTYPES = frozenset(("f32", "bf16", "i16", "i8"))
 
 # Recognized bitwidth buckets in `work.vector_ops`.
@@ -79,7 +80,7 @@ def _parse_dtype(dtype):
 
 
 def _clamp_rvv_bits(bits):
-  """Clamps an integer bitwidth to CoralNPU's RVV SEW buckets (8, 16, 32)."""
+  """Clamps an integer bitwidth to CoreIntNPU's RVV SEW buckets (8, 16, 32)."""
   if bits <= 8:
     return 8
   if bits <= 16:
@@ -91,7 +92,7 @@ def _zvt_m_cycles(rows, te, process_delay):
   """Returns ideal Zvt PE cycles along the M dimension for |rows| rows."""
   # Partial tiles with tm <= TE / 2 early-exit at ROWS_PER_CNT = 2 rows/cycle
   # via `cntMax00` in
-  # third_party/coralnpu/hdl/verilog/rvv/design/Zvt/zvt_pe_array.sv
+  # third_party/coreintnpu/hdl/verilog/rvv/design/Zvt/zvt_pe_array.sv
   # (L214-217, L292-297).
   full, rem = divmod(rows, te)
   rem_cycles = min(process_delay,
@@ -300,7 +301,7 @@ def _compute_run_metrics(aggregate, entries):
 def attach_roofline(report):
   """Attaches workload work/lower-bound sums, weighted Zvt, and efficiency metrics.
 
-  Operates strictly on fixed-schema `coralnpu.report.v1` fields populated by
+  Operates strictly on fixed-schema `coreintnpu.report.v1` fields populated by
   `report.build_report`.
   """
   dispatches = report.get("dispatches", [])

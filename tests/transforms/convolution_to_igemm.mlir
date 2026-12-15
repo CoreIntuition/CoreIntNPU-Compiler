@@ -3,8 +3,8 @@
 // Device symbols and per-op affinities here are synthetic; a real compile
 // names globals @__device_N and assigns affinity only to dispatches.
 
-// CHECK-LABEL: @conv_with_coralnpu_affinity
-func.func @conv_with_coralnpu_affinity(
+// CHECK-LABEL: @conv_with_coreintnpu_affinity
+func.func @conv_with_coreintnpu_affinity(
     %input: tensor<1x113x113x32xf32>,
     %filter: tensor<3x3x32x64xf32>,
     %output: tensor<1x56x56x64xf32>) -> tensor<1x56x56x64xf32> {
@@ -12,14 +12,14 @@ func.func @conv_with_coralnpu_affinity(
   // CHECK: linalg.generic
   // CHECK-NOT: linalg.conv_2d_nhwc_hwcf
   %0 = linalg.conv_2d_nhwc_hwcf
-    {dilations = dense<1> : tensor<2xi64>, strides = dense<2> : tensor<2xi64>, stream.affinity = #hal.device.affinity<@__device_coralnpu>}
+    {dilations = dense<1> : tensor<2xi64>, strides = dense<2> : tensor<2xi64>, stream.affinity = #hal.device.affinity<@__device_coreintnpu>}
     ins(%input, %filter : tensor<1x113x113x32xf32>, tensor<3x3x32x64xf32>)
     outs(%output : tensor<1x56x56x64xf32>) -> tensor<1x56x56x64xf32>
   return %0 : tensor<1x56x56x64xf32>
 }
 
-// CHECK-LABEL: @conv_without_coralnpu_affinity
-func.func @conv_without_coralnpu_affinity(
+// CHECK-LABEL: @conv_without_coreintnpu_affinity
+func.func @conv_without_coreintnpu_affinity(
     %input: tensor<1x113x113x32xf32>,
     %filter: tensor<3x3x32x64xf32>,
     %output: tensor<1x56x56x64xf32>) -> tensor<1x56x56x64xf32> {

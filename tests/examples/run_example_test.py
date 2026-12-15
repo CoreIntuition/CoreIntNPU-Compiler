@@ -12,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""End-to-end runner for CoralNPU AOT example CTest cases.
+"""End-to-end runner for CoreIntNPU AOT example CTest cases.
 
 Mirrors tests/examples/defs.bzl:
   1. Exports the example model to MLIR via --export-script
@@ -74,12 +74,12 @@ def main():
       "--iree-hal-target-device=local",
       "--iree-hal-local-target-device-backends=llvm-cpu",
       "--iree-llvmcpu-target-cpu=host",
-      "--iree-hal-target-device=coralnpu",
+      "--iree-hal-target-device=coreintnpu",
   ]
   if args.highmem:
     compile_cmd.extend([
-        "--coralnpu-dtcm-size-kb=1024",
-        f"--coralnpu-linker-script-path={args.highmem_ld}",
+        "--coreintnpu-dtcm-size-kb=1024",
+        f"--coreintnpu-linker-script-path={args.highmem_ld}",
     ])
   compile_cmd.extend([mlir_path, "-o", vmfb_path])
   run_step("compile", compile_cmd, env=env, cwd=args.work_dir)

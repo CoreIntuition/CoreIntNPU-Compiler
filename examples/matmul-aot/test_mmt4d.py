@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -12,7 +13,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""End-to-end simulator verification for linalg.mmt4d on CoralNPU Zvt."""
+"""End-to-end simulator verification for linalg.mmt4d on CoreIntNPU Zvt."""
 
 import argparse
 import glob
@@ -113,7 +114,7 @@ def verify_dtype(dtype, zero_init, compile_tool, run_tool):
             mlir_file,
             "-o",
             vmfb_file,
-            "--iree-hal-target-device=coralnpu",
+            "--iree-hal-target-device=coreintnpu",
             "--mlir-disable-threading",
         ],
         check=True,
@@ -122,7 +123,7 @@ def verify_dtype(dtype, zero_init, compile_tool, run_tool):
         [
             run_tool,
             f"--module={vmfb_file}",
-            "--device=coralnpu",
+            "--device=coreintnpu",
             "--function=main",
             f"--input=2x16x16x1x{dtype}=@{lhs_bin}",
             f"--input=2x16x16x1x{dtype}=@{rhs_bin}",
@@ -152,7 +153,7 @@ def verify_dtype(dtype, zero_init, compile_tool, run_tool):
 
 def main():
   parser = argparse.ArgumentParser(
-      description="Verify Zvt Matrix linalg.mmt4d on CoralNPU simulator.")
+      description="Verify Zvt Matrix linalg.mmt4d on CoreIntNPU simulator.")
   parser.add_argument("--build-dir", default=None)
   group = parser.add_mutually_exclusive_group()
   group.add_argument("--cmake", action="store_true")

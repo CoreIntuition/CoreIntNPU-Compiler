@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -14,7 +15,7 @@
 
 function(download_rv32_toolchain toolchain_root)
   if(NOT EXISTS "${toolchain_root}")
-    message(STATUS "CoralNPU RV32 Toolchain not found at ${toolchain_root}. Downloading...")
+    message(STATUS "CoreIntNPU RV32 Toolchain not found at ${toolchain_root}. Downloading...")
 
     # Keep in sync with extensions.bzl.
     set(TOOLCHAIN_URL "https://github.com/riscv-collab/riscv-gnu-toolchain/releases/download/2026.10.29/riscv32-elf-ubuntu-22.04-llvm.tar.xz")

@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,58 +19,58 @@
 
 #include <inttypes.h>
 
-#include "crt/coralnpu_dispatch.h"
-#include "crt/coralnpu_dma.h"
+#include "crt/coreintnpu_dispatch.h"
+#include "crt/coreintnpu_dma.h"
 #include "iree/base/api.h"
 #include "runtime/sim/simulator_api.h"
 #include "runtime/sim/simulator_elf_loader.h"
 
 // Reads the memory of the simulator |self| for the run hooks.
-static void iree_hal_coralnpu_simulator_read_mem(void* self, uint32_t address,
+static void iree_hal_coreintnpu_simulator_read_mem(void* self, uint32_t address,
                                                  void* data, size_t size) {
-  coralnpu_simulator_read_mem((coralnpu_simulator_t*)self, address, data, size);
+  coreintnpu_simulator_read_mem((coreintnpu_simulator_t*)self, address, data, size);
 }
 
 // Writes the memory of the simulator |self| for the run hooks.
-static void iree_hal_coralnpu_simulator_write_mem(void* self, uint32_t address,
+static void iree_hal_coreintnpu_simulator_write_mem(void* self, uint32_t address,
                                                   const void* data,
                                                   size_t size) {
-  coralnpu_simulator_write_mem((coralnpu_simulator_t*)self, address, data,
+  coreintnpu_simulator_write_mem((coreintnpu_simulator_t*)self, address, data,
                                size);
 }
 
 // Installs or clears the instruction-trace callback on |self| for run hooks.
-static bool iree_hal_coralnpu_simulator_set_trace_callback(
-    void* self, iree_hal_coralnpu_trace_callback_fn_t callback,
+static bool iree_hal_coreintnpu_simulator_set_trace_callback(
+    void* self, iree_hal_coreintnpu_trace_callback_fn_t callback,
     void* user_data) {
-  return coralnpu_simulator_set_trace_callback((coralnpu_simulator_t*)self,
+  return coreintnpu_simulator_set_trace_callback((coreintnpu_simulator_t*)self,
                                                callback, user_data);
 }
 
 // Installs or clears the core memory-access callback on |self| for run hooks.
-static bool iree_hal_coralnpu_simulator_set_memory_access_callback(
-    void* self, iree_hal_coralnpu_memory_access_callback_fn_t callback,
+static bool iree_hal_coreintnpu_simulator_set_memory_access_callback(
+    void* self, iree_hal_coreintnpu_memory_access_callback_fn_t callback,
     void* user_data) {
-  return coralnpu_simulator_set_memory_access_callback(
-      (coralnpu_simulator_t*)self, callback, user_data);
+  return coreintnpu_simulator_set_memory_access_callback(
+      (coreintnpu_simulator_t*)self, callback, user_data);
 }
 
 // Returns the access of the run hooks to the core of |sim|.
-static iree_hal_coralnpu_core_access_t iree_hal_coralnpu_simulator_core_access(
-    coralnpu_simulator_t* sim) {
-  iree_hal_coralnpu_core_access_t core = {
+static iree_hal_coreintnpu_core_access_t iree_hal_coreintnpu_simulator_core_access(
+    coreintnpu_simulator_t* sim) {
+  iree_hal_coreintnpu_core_access_t core = {
       .self = sim,
-      .read_mem = iree_hal_coralnpu_simulator_read_mem,
-      .write_mem = iree_hal_coralnpu_simulator_write_mem,
-      .set_trace_callback = iree_hal_coralnpu_simulator_set_trace_callback,
+      .read_mem = iree_hal_coreintnpu_simulator_read_mem,
+      .write_mem = iree_hal_coreintnpu_simulator_write_mem,
+      .set_trace_callback = iree_hal_coreintnpu_simulator_set_trace_callback,
       .set_memory_access_callback =
-          iree_hal_coralnpu_simulator_set_memory_access_callback,
+          iree_hal_coreintnpu_simulator_set_memory_access_callback,
   };
   return core;
 }
 
 // Bump-allocates |size| bytes aligned to |alignment| below |limit|.
-static iree_status_t iree_hal_coralnpu_allocate(uint32_t* cursor,
+static iree_status_t iree_hal_coreintnpu_allocate(uint32_t* cursor,
                                                 uint64_t limit,
                                                 uint32_t alignment, size_t size,
                                                 const char* region,
@@ -89,49 +90,49 @@ static iree_status_t iree_hal_coralnpu_allocate(uint32_t* cursor,
 }
 
 // Simulated 1 GiB DDR window [0x80000000, 0xC0000000): writeable staging grows
-// up from IREE_HAL_CORALNPU_DDR_START (above the guest DMA trace when enabled);
-// cached read-only bindings grow down from IREE_HAL_CORALNPU_DDR_END.
-#define IREE_HAL_CORALNPU_DDR_BASE 0x80000000u
-#define IREE_HAL_CORALNPU_DDR_END 0xC0000000u
-#define IREE_HAL_CORALNPU_STAGING_RESERVE (128u * 1024 * 1024)
+// up from IREE_HAL_COREINTNPU_DDR_START (above the guest DMA trace when enabled);
+// cached read-only bindings grow down from IREE_HAL_COREINTNPU_DDR_END.
+#define IREE_HAL_COREINTNPU_DDR_BASE 0x80000000u
+#define IREE_HAL_COREINTNPU_DDR_END 0xC0000000u
+#define IREE_HAL_COREINTNPU_STAGING_RESERVE (128u * 1024 * 1024)
 
 // Nexus FPGA SPI/TL-UL data beat size; beat-aligned writes avoid RMW reads.
-#define IREE_HAL_CORALNPU_BUS_BEAT_BYTES 16u
+#define IREE_HAL_COREINTNPU_BUS_BEAT_BYTES 16u
 
-#if CORALNPU_DMA_TRACE_CAPACITY > 0
+#if COREINTNPU_DMA_TRACE_CAPACITY > 0
 // Computed in 64-bit so large ADDR/CAPACITY values cannot wrap 32-bit before
 // the static_assert below.
-#define IREE_HAL_CORALNPU_DMA_TRACE_END                   \
-  ((uint64_t)CORALNPU_DMA_TRACE_ADDR + sizeof(uint32_t) + \
-   (uint64_t)CORALNPU_DMA_TRACE_CAPACITY * sizeof(coralnpu_dma_trace_t))
-_Static_assert(CORALNPU_DMA_TRACE_ADDR >= IREE_HAL_CORALNPU_DDR_BASE &&
-                   ((IREE_HAL_CORALNPU_DMA_TRACE_END + 63u) & ~63ull) <=
-                       IREE_HAL_CORALNPU_DDR_END -
-                           IREE_HAL_CORALNPU_STAGING_RESERVE,
+#define IREE_HAL_COREINTNPU_DMA_TRACE_END                   \
+  ((uint64_t)COREINTNPU_DMA_TRACE_ADDR + sizeof(uint32_t) + \
+   (uint64_t)COREINTNPU_DMA_TRACE_CAPACITY * sizeof(coreintnpu_dma_trace_t))
+_Static_assert(COREINTNPU_DMA_TRACE_ADDR >= IREE_HAL_COREINTNPU_DDR_BASE &&
+                   ((IREE_HAL_COREINTNPU_DMA_TRACE_END + 63u) & ~63ull) <=
+                       IREE_HAL_COREINTNPU_DDR_END -
+                           IREE_HAL_COREINTNPU_STAGING_RESERVE,
                "DMA trace region must stay in DDR below the staging reserve");
 _Static_assert(
-    (CORALNPU_DMA_TRACE_ADDR & (IREE_HAL_CORALNPU_BUS_BEAT_BYTES - 1u)) == 0 &&
-        IREE_HAL_CORALNPU_DMA_TRACE_END - (uint64_t)CORALNPU_DMA_TRACE_ADDR >=
-            IREE_HAL_CORALNPU_BUS_BEAT_BYTES,
+    (COREINTNPU_DMA_TRACE_ADDR & (IREE_HAL_COREINTNPU_BUS_BEAT_BYTES - 1u)) == 0 &&
+        IREE_HAL_COREINTNPU_DMA_TRACE_END - (uint64_t)COREINTNPU_DMA_TRACE_ADDR >=
+            IREE_HAL_COREINTNPU_BUS_BEAT_BYTES,
     "DMA trace region must be 16-byte aligned and at least 16 bytes");
-#define IREE_HAL_CORALNPU_DDR_START \
-  ((uint32_t)((IREE_HAL_CORALNPU_DMA_TRACE_END + 63u) & ~63ull))
+#define IREE_HAL_COREINTNPU_DDR_START \
+  ((uint32_t)((IREE_HAL_COREINTNPU_DMA_TRACE_END + 63u) & ~63ull))
 #else
-#define IREE_HAL_CORALNPU_DDR_START IREE_HAL_CORALNPU_DDR_BASE
-#endif  // CORALNPU_DMA_TRACE_CAPACITY > 0
+#define IREE_HAL_COREINTNPU_DDR_START IREE_HAL_COREINTNPU_DDR_BASE
+#endif  // COREINTNPU_DMA_TRACE_CAPACITY > 0
 
-// Guarded by |iree_hal_coralnpu_simulator_mutex| in simulator_backend.c.
-static coralnpu_simulator_t* iree_hal_coralnpu_ro_cache_sim = NULL;
+// Guarded by |iree_hal_coreintnpu_simulator_mutex| in simulator_backend.c.
+static coreintnpu_simulator_t* iree_hal_coreintnpu_ro_cache_sim = NULL;
 
-void iree_hal_simulator_inline_forget(coralnpu_simulator_t* sim) {
-  if (iree_hal_coralnpu_ro_cache_sim == sim) {
-    iree_hal_coralnpu_ro_cache_sim = NULL;
+void iree_hal_simulator_inline_forget(coreintnpu_simulator_t* sim) {
+  if (iree_hal_coreintnpu_ro_cache_sim == sim) {
+    iree_hal_coreintnpu_ro_cache_sim = NULL;
   }
 }
 
 // FNV-1a over <=4 KiB buffers or 256 evenly spaced 8B samples of larger ones,
 // so sparse changes to a large buffer at the same address go undetected.
-static uint64_t iree_hal_coralnpu_sample_hash(const uint8_t* bytes,
+static uint64_t iree_hal_coreintnpu_sample_hash(const uint8_t* bytes,
                                               size_t length) {
   uint64_t h = 14695981039346656037ull ^ length, w = 0;
   if (length <= 4096) {
@@ -152,11 +153,11 @@ static uint64_t iree_hal_coralnpu_sample_hash(const uint8_t* bytes,
 
 // Annotates |status| with core execution and trap CSRs from |sim| when status
 // annotations are enabled and the backend supports ReadCoreState.
-static iree_status_t iree_hal_coralnpu_annotate_core_state(
-    coralnpu_simulator_t* sim, iree_status_t status) {
+static iree_status_t iree_hal_coreintnpu_annotate_core_state(
+    coreintnpu_simulator_t* sim, iree_status_t status) {
 #if (IREE_STATUS_FEATURES & IREE_STATUS_FEATURE_ANNOTATIONS) != 0
-  coralnpu_core_state_t state = {0};
-  if (!coralnpu_simulator_read_core_state(sim, &state)) {
+  coreintnpu_core_state_t state = {0};
+  if (!coreintnpu_simulator_read_core_state(sim, &state)) {
     return status;
   }
   return iree_status_annotate_f(
@@ -178,8 +179,8 @@ static iree_status_t iree_hal_coralnpu_annotate_core_state(
 // SpiMaster::v2_write_data avoids RMW SPI reads without advancing heap_cursor.
 // Because workgroup local memory is 64-byte aligned (a multiple of the 16-byte
 // beat), any 16-byte-padded write stays strictly below local_memory_addr too.
-static void iree_hal_coralnpu_write_heap_metadata(
-    coralnpu_simulator_t* sim, uint32_t metadata_addr, uint32_t heap_end_addr,
+static void iree_hal_coreintnpu_write_heap_metadata(
+    coreintnpu_simulator_t* sim, uint32_t metadata_addr, uint32_t heap_end_addr,
     const iree_hal_executable_dispatch_state_v0_t* dispatch_state,
     const uint32_t* binding_addresses, const uint32_t* binding_sizes) {
   const size_t constants_size =
@@ -190,12 +191,12 @@ static void iree_hal_coralnpu_write_heap_metadata(
   if (metadata_size == 0) return;
 
   _Static_assert(
-      (IREE_HAL_CORALNPU_BUS_BEAT_BYTES % sizeof(uint32_t)) == 0 &&
-          (IREE_HAL_CORALNPU_BUS_BEAT_BYTES &
-           (IREE_HAL_CORALNPU_BUS_BEAT_BYTES - 1u)) == 0,
+      (IREE_HAL_COREINTNPU_BUS_BEAT_BYTES % sizeof(uint32_t)) == 0 &&
+          (IREE_HAL_COREINTNPU_BUS_BEAT_BYTES &
+           (IREE_HAL_COREINTNPU_BUS_BEAT_BYTES - 1u)) == 0,
       "bus beat size must be a power-of-two multiple of 32-bit words");
   enum {
-    kBeatWords = IREE_HAL_CORALNPU_BUS_BEAT_BYTES / sizeof(uint32_t),
+    kBeatWords = IREE_HAL_COREINTNPU_BUS_BEAT_BYTES / sizeof(uint32_t),
     kMaxMetadataWords = IREE_HAL_EXECUTABLE_MAX_CONSTANT_COUNT +
                         2 * IREE_HAL_EXECUTABLE_MAX_BINDING_COUNT,
     kPaddedMetadataWords =
@@ -215,20 +216,20 @@ static void iree_hal_coralnpu_write_heap_metadata(
 
   size_t write_size = metadata_size;
   const size_t aligned_size =
-      iree_host_align(metadata_size, IREE_HAL_CORALNPU_BUS_BEAT_BYTES);
-  if ((metadata_addr & (IREE_HAL_CORALNPU_BUS_BEAT_BYTES - 1u)) == 0 &&
+      iree_host_align(metadata_size, IREE_HAL_COREINTNPU_BUS_BEAT_BYTES);
+  if ((metadata_addr & (IREE_HAL_COREINTNPU_BUS_BEAT_BYTES - 1u)) == 0 &&
       (uint64_t)metadata_addr + aligned_size <= heap_end_addr) {
     write_size = aligned_size;
   }
-  coralnpu_simulator_write_mem(sim, metadata_addr, metadata, write_size);
+  coreintnpu_simulator_write_mem(sim, metadata_addr, metadata, write_size);
 }
 
 iree_status_t iree_hal_simulator_issue_dispatch_inline(
-    coralnpu_simulator_t* sim, iree_const_byte_span_t dispatch_image,
+    coreintnpu_simulator_t* sim, iree_const_byte_span_t dispatch_image,
     const iree_hal_executable_dispatch_state_v0_t* dispatch_state,
     const bool* binding_writeable, iree_host_size_t ordinal,
     iree_host_size_t local_memory_size,
-    const iree_hal_coralnpu_run_hooks_t* hooks) {
+    const iree_hal_coreintnpu_run_hooks_t* hooks) {
   IREE_ASSERT_ARGUMENT(dispatch_state);
   if (dispatch_state->constant_count > IREE_HAL_EXECUTABLE_MAX_CONSTANT_COUNT) {
     return iree_make_status(
@@ -243,23 +244,23 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
         dispatch_state->binding_count, IREE_HAL_EXECUTABLE_MAX_BINDING_COUNT);
   }
 
-  iree_hal_coralnpu_simulator_elf_layout_t elf_layout;
+  iree_hal_coreintnpu_simulator_elf_layout_t elf_layout;
 
-  IREE_RETURN_IF_ERROR(iree_hal_coralnpu_simulator_load_elf_with_layout(
+  IREE_RETURN_IF_ERROR(iree_hal_coreintnpu_simulator_load_elf_with_layout(
       sim, dispatch_image, &elf_layout));
 
-  coralnpu_dispatch_request_t request = {0};
+  coreintnpu_dispatch_request_t request = {0};
 
   if (elf_layout.dispatch_request_size != sizeof(request)) {
     return iree_make_status(IREE_STATUS_FAILED_PRECONDITION,
-                            "CoralNPU dispatch ABI size mismatch: ELF=%" PRIu32
+                            "CoreIntNPU dispatch ABI size mismatch: ELF=%" PRIu32
                             " runtime=%zu",
                             elf_layout.dispatch_request_size, sizeof(request));
   }
 
-  request.magic = CORALNPU_DISPATCH_MAGIC;
-  request.version = CORALNPU_DISPATCH_VERSION;
-  request.status = CORALNPU_DISPATCH_STATUS_READY;
+  request.magic = COREINTNPU_DISPATCH_MAGIC;
+  request.version = COREINTNPU_DISPATCH_VERSION;
+  request.status = COREINTNPU_DISPATCH_STATUS_READY;
 
   request.workgroup_size_x = dispatch_state->workgroup_size_x;
   request.workgroup_size_y = dispatch_state->workgroup_size_y;
@@ -283,7 +284,7 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
   const size_t metadata_size = constants_size + 2 * binding_table_size;
   uint32_t metadata_addr = 0;
   if (metadata_size != 0) {
-    IREE_RETURN_IF_ERROR(iree_hal_coralnpu_allocate(
+    IREE_RETURN_IF_ERROR(iree_hal_coreintnpu_allocate(
         &heap_cursor, elf_layout.heap_end_addr, 4, metadata_size,
         "firmware heap", &metadata_addr));
     uint32_t offset = 0;
@@ -300,25 +301,25 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
 
   // Without local memory, the address and the size in the request stay 0.
   if (local_memory_size != 0) {
-    IREE_RETURN_IF_ERROR(iree_hal_coralnpu_allocate(
+    IREE_RETURN_IF_ERROR(iree_hal_coreintnpu_allocate(
         &heap_cursor, elf_layout.heap_end_addr, 64, local_memory_size,
         "firmware heap", &request.local_memory_addr));
     // The local memory fits in the firmware heap, so its size fits in 32 bits.
     request.local_memory_size = (uint32_t)local_memory_size;
 
-    iree_hal_coralnpu_simulator_zero_mem(sim, request.local_memory_addr,
+    iree_hal_coreintnpu_simulator_zero_mem(sim, request.local_memory_addr,
                                          local_memory_size);
   }
 
-#if CORALNPU_DMA_TRACE_CAPACITY > 0
+#if COREINTNPU_DMA_TRACE_CAPACITY > 0
   // DDR outlives the dispatch, so reset the trace count (zeroing one full
   // 16-byte beat avoids an RMW SPI read on FPGA).
-  iree_hal_coralnpu_simulator_zero_mem(sim, CORALNPU_DMA_TRACE_ADDR,
-                                       IREE_HAL_CORALNPU_BUS_BEAT_BYTES);
-#endif  // CORALNPU_DMA_TRACE_CAPACITY > 0
+  iree_hal_coreintnpu_simulator_zero_mem(sim, COREINTNPU_DMA_TRACE_ADDR,
+                                       IREE_HAL_COREINTNPU_BUS_BEAT_BYTES);
+#endif  // COREINTNPU_DMA_TRACE_CAPACITY > 0
 
   // Cache read-only bindings in simulated DDR across dispatches on |sim|.
-  // Guarded by |iree_hal_coralnpu_simulator_mutex| in simulator_backend.c.
+  // Guarded by |iree_hal_coreintnpu_simulator_mutex| in simulator_backend.c.
   enum { kRoCacheCapacity = 2048 };
   static struct {
     const void* ptr;
@@ -328,14 +329,14 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
   } ro_cache[kRoCacheCapacity];
   static uint32_t ro_count = 0;
   // Lowest address held by the cache.
-  static uint32_t ro_floor = IREE_HAL_CORALNPU_DDR_END;
-  if (sim != iree_hal_coralnpu_ro_cache_sim) {
-    iree_hal_coralnpu_ro_cache_sim = sim;
+  static uint32_t ro_floor = IREE_HAL_COREINTNPU_DDR_END;
+  if (sim != iree_hal_coreintnpu_ro_cache_sim) {
+    iree_hal_coreintnpu_ro_cache_sim = sim;
     ro_count = 0;
-    ro_floor = IREE_HAL_CORALNPU_DDR_END;
+    ro_floor = IREE_HAL_COREINTNPU_DDR_END;
   }
 
-  uint32_t ddr_cursor = IREE_HAL_CORALNPU_DDR_START;
+  uint32_t ddr_cursor = IREE_HAL_COREINTNPU_DDR_START;
   uint32_t binding_addresses[IREE_HAL_EXECUTABLE_MAX_BINDING_COUNT] = {0};
   uint32_t binding_sizes[IREE_HAL_EXECUTABLE_MAX_BINDING_COUNT] = {0};
   bool use_ro_cache = true;
@@ -356,12 +357,12 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
 
     if (binding_address == 0 && use_ro_cache && !binding_writeable[i] &&
         binding_length > 0) {
-      uint64_t h = iree_hal_coralnpu_sample_hash(binding_ptr, binding_length);
+      uint64_t h = iree_hal_coreintnpu_sample_hash(binding_ptr, binding_length);
       for (uint32_t c = 0; c < ro_count; ++c) {
         if (ro_cache[c].ptr == binding_ptr &&
             ro_cache[c].length == binding_length) {
           if (ro_cache[c].hash != h) {
-            coralnpu_simulator_write_mem(sim, ro_cache[c].addr, binding_ptr,
+            coreintnpu_simulator_write_mem(sim, ro_cache[c].addr, binding_ptr,
                                          binding_length);
             ro_cache[c].hash = h;
           }
@@ -370,13 +371,13 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
         }
       }
       uint64_t floor = ((uint64_t)ro_floor - binding_length) & ~63ull;
-      uint64_t staging_end = (uint64_t)IREE_HAL_CORALNPU_DDR_START +
-                             IREE_HAL_CORALNPU_STAGING_RESERVE;
+      uint64_t staging_end = (uint64_t)IREE_HAL_COREINTNPU_DDR_START +
+                             IREE_HAL_COREINTNPU_STAGING_RESERVE;
       if (ddr_cursor > staging_end) staging_end = ddr_cursor;
       if (binding_address == 0 && ro_count < kRoCacheCapacity &&
           binding_length < ro_floor && floor >= staging_end) {
         ro_floor = binding_address = (uint32_t)floor;
-        coralnpu_simulator_write_mem(sim, binding_address, binding_ptr,
+        coreintnpu_simulator_write_mem(sim, binding_address, binding_ptr,
                                      binding_length);
         ro_cache[ro_count].ptr = binding_ptr;
         ro_cache[ro_count].length = binding_length;
@@ -388,22 +389,22 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
 
     if (binding_address == 0) {
       iree_status_t status =
-          iree_hal_coralnpu_allocate(&ddr_cursor, ro_floor, 64, binding_length,
+          iree_hal_coreintnpu_allocate(&ddr_cursor, ro_floor, 64, binding_length,
                                      "DDR region", &binding_address);
       if (!iree_status_is_ok(status) && ro_count != 0) {
         // Cached bindings leave too little room for this dispatch: empty the
         // cache and restage the dispatch in the whole window without it.
         iree_status_ignore(status);
         ro_count = 0;
-        ro_floor = IREE_HAL_CORALNPU_DDR_END;
+        ro_floor = IREE_HAL_COREINTNPU_DDR_END;
         use_ro_cache = false;
-        ddr_cursor = IREE_HAL_CORALNPU_DDR_START;
+        ddr_cursor = IREE_HAL_COREINTNPU_DDR_START;
         i = UINT32_MAX;  // Restart from binding 0.
         continue;
       }
       IREE_RETURN_IF_ERROR(status);
       if (binding_length != 0) {
-        coralnpu_simulator_write_mem(sim, binding_address, binding_ptr,
+        coreintnpu_simulator_write_mem(sim, binding_address, binding_ptr,
                                      binding_length);
       }
     }
@@ -412,65 +413,65 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
     binding_sizes[i] = (uint32_t)binding_length;
   }
 
-  iree_hal_coralnpu_write_heap_metadata(
+  iree_hal_coreintnpu_write_heap_metadata(
       sim, metadata_addr, elf_layout.heap_end_addr, dispatch_state,
       binding_addresses, binding_sizes);
 
-  coralnpu_simulator_write_mem(sim, elf_layout.dispatch_request_addr, &request,
+  coreintnpu_simulator_write_mem(sim, elf_layout.dispatch_request_addr, &request,
                                sizeof(request));
 
-  iree_hal_coralnpu_run_t run = {
-      .core = iree_hal_coralnpu_simulator_core_access(sim),
+  iree_hal_coreintnpu_run_t run = {
+      .core = iree_hal_coreintnpu_simulator_core_access(sim),
       .heap_cursor = heap_cursor,
-      .ddr_start = IREE_HAL_CORALNPU_DDR_START,
-      .ddr_size = IREE_HAL_CORALNPU_DDR_END - IREE_HAL_CORALNPU_DDR_START,
+      .ddr_start = IREE_HAL_COREINTNPU_DDR_START,
+      .ddr_size = IREE_HAL_COREINTNPU_DDR_END - IREE_HAL_COREINTNPU_DDR_START,
   };
   if (hooks && hooks->before_run) hooks->before_run(hooks->self, &run);
-  // Sample host cycles strictly around coralnpu_simulator_run (after before_run
+  // Sample host cycles strictly around coreintnpu_simulator_run (after before_run
   // and before any post-run read_mem) because Verilator advances cycles on
   // memory reads and writes.
-  const uint64_t cycle_start = coralnpu_simulator_get_cycle_count(sim);
-  const bool halted = coralnpu_simulator_run(sim, elf_layout.start_pc);
-  const uint64_t cycle_end = coralnpu_simulator_get_cycle_count(sim);
+  const uint64_t cycle_start = coreintnpu_simulator_get_cycle_count(sim);
+  const bool halted = coreintnpu_simulator_run(sim, elf_layout.start_pc);
+  const uint64_t cycle_end = coreintnpu_simulator_get_cycle_count(sim);
   // Clear callbacks registered by before_run immediately after the core stops
   // so collector pointers never dangle across reused simulator instances.
-  coralnpu_simulator_set_trace_callback(sim, /*callback=*/NULL,
+  coreintnpu_simulator_set_trace_callback(sim, /*callback=*/NULL,
                                         /*user_data=*/NULL);
-  coralnpu_simulator_set_memory_access_callback(sim, /*callback=*/NULL,
+  coreintnpu_simulator_set_memory_access_callback(sim, /*callback=*/NULL,
                                                 /*user_data=*/NULL);
   run.halted = halted;
   if (cycle_end > cycle_start) {
     run.cycles = cycle_end - cycle_start;
   }
   if (halted) {
-    coralnpu_simulator_read_mem(sim, elf_layout.dispatch_request_addr, &request,
+    coreintnpu_simulator_read_mem(sim, elf_layout.dispatch_request_addr, &request,
                                 sizeof(request));
     run.dispatch_request = &request;
   }
   if (hooks && hooks->after_run) hooks->after_run(hooks->self, &run);
   if (!halted) {
-    return iree_hal_coralnpu_annotate_core_state(
+    return iree_hal_coreintnpu_annotate_core_state(
         sim,
-        iree_make_status(IREE_STATUS_INTERNAL, "CoralNPU core did not halt"));
+        iree_make_status(IREE_STATUS_INTERNAL, "CoreIntNPU core did not halt"));
   }
 
-  if (request.magic != CORALNPU_DISPATCH_MAGIC ||
-      request.version != CORALNPU_DISPATCH_VERSION) {
-    return iree_hal_coralnpu_annotate_core_state(
+  if (request.magic != COREINTNPU_DISPATCH_MAGIC ||
+      request.version != COREINTNPU_DISPATCH_VERSION) {
+    return iree_hal_coreintnpu_annotate_core_state(
         sim,
         iree_make_status(IREE_STATUS_DATA_LOSS,
-                         "firmware corrupted the CoralNPU dispatch request"));
+                         "firmware corrupted the CoreIntNPU dispatch request"));
   }
 
-  if (request.status != CORALNPU_DISPATCH_STATUS_COMPLETE) {
+  if (request.status != COREINTNPU_DISPATCH_STATUS_COMPLETE) {
     iree_status_t status = iree_make_status(
         IREE_STATUS_INTERNAL,
         "firmware dispatch did not complete: status=%u return_code=%" PRId32,
         (unsigned)request.status, request.return_code);
-    // Clean software errors via coralnpu_dispatch_fail do not represent core
+    // Clean software errors via coreintnpu_dispatch_fail do not represent core
     // traps; skip ReadCoreState to avoid cold-path SPI/AXI reads.
-    if (request.status != CORALNPU_DISPATCH_STATUS_ERROR) {
-      status = iree_hal_coralnpu_annotate_core_state(sim, status);
+    if (request.status != COREINTNPU_DISPATCH_STATUS_ERROR) {
+      status = iree_hal_coreintnpu_annotate_core_state(sim, status);
     }
     return status;
   }
@@ -489,7 +490,7 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
       }
     }
     if (!already_read) {
-      coralnpu_simulator_read_mem(sim, binding_addresses[i],
+      coreintnpu_simulator_read_mem(sim, binding_addresses[i],
                                   dispatch_state->binding_ptrs[i],
                                   binding_sizes[i]);
     }

@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,12 +15,12 @@
 
 // Memory layout shared by the standalone DMA guest tests.
 //
-// DTCM buffers are ordinary statics: coralnpu_tcm.ld places .data/.bss in
+// DTCM buffers are ordinary statics: coreintnpu_tcm.ld places .data/.bss in
 // DTCM. DDR has no loadable section the simulator's ELF loader accepts, so DDR
 // buffers are fixed absolute addresses at the bottom of DDR (0x80000000). The
 // runner reads RESULT_ADDR back after the run, followed by an auxiliary word a
 // test may use for a diagnostic value; the DMA trace region
-// (CORALNPU_DMA_TRACE_ADDR) sits above both.
+// (COREINTNPU_DMA_TRACE_ADDR) sits above both.
 
 #ifndef TESTS_DMA_DMA_TEST_COMMON_H_
 #define TESTS_DMA_DMA_TEST_COMMON_H_

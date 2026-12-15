@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -19,7 +20,7 @@
 #include "mlir/Interfaces/FunctionInterfaces.h"
 #include "mlir/Pass/Pass.h"
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 enum class DumpOutputFormat {
   None = 0,
@@ -29,62 +30,62 @@ enum class DumpOutputFormat {
   JSON = 4,
 };
 
-// Registers all CoralNPU passes.
-void registerCoralNPUPasses();
+// Registers all CoreIntNPU passes.
+void registerCoreIntNPUPasses();
 
 #define GEN_PASS_DECL
 #include "compiler/Transforms/Passes.h.inc"
 
 std::unique_ptr<OperationPass<ModuleOp>>
-createCoralNPUMaterializeDeviceTopologyPass();
+createCoreIntNPUMaterializeDeviceTopologyPass();
 
-std::unique_ptr<OperationPass<ModuleOp>> createCoralNPUAffinityAnnotationPass();
-std::unique_ptr<OperationPass<ModuleOp>> createCoralNPUAffinityAnnotationPass(
-    CoralNPUAffinityAnnotationOptions options);
+std::unique_ptr<OperationPass<ModuleOp>> createCoreIntNPUAffinityAnnotationPass();
+std::unique_ptr<OperationPass<ModuleOp>> createCoreIntNPUAffinityAnnotationPass(
+    CoreIntNPUAffinityAnnotationOptions options);
 
 std::unique_ptr<OperationPass<ModuleOp>>
-createCoralNPUDumpAffinityExecutionProfilePass();
+createCoreIntNPUDumpAffinityExecutionProfilePass();
 std::unique_ptr<OperationPass<ModuleOp>>
-createCoralNPUDumpAffinityExecutionProfilePass(
-    CoralNPUDumpAffinityExecutionProfileOptions options);
+createCoreIntNPUDumpAffinityExecutionProfilePass(
+    CoreIntNPUDumpAffinityExecutionProfileOptions options);
 
 std::unique_ptr<InterfacePass<mlir::FunctionOpInterface>>
-createCoralNPUTileSizeSelectionDTCMPass();
+createCoreIntNPUTileSizeSelectionDTCMPass();
 std::unique_ptr<InterfacePass<mlir::FunctionOpInterface>>
-createCoralNPUTileSizeSelectionDTCMPass(
-    CoralNPUTileSizeSelectionDTCMOptions options);
+createCoreIntNPUTileSizeSelectionDTCMPass(
+    CoreIntNPUTileSizeSelectionDTCMOptions options);
 
 std::unique_ptr<InterfacePass<mlir::FunctionOpInterface>>
-createCoralNPUPromoteOperandsPass();
+createCoreIntNPUPromoteOperandsPass();
 
 std::unique_ptr<InterfacePass<mlir::FunctionOpInterface>>
-createCoralNPULowerDTCMCopiesPass();
+createCoreIntNPULowerDTCMCopiesPass();
 
-std::unique_ptr<Pass> createCoralNPULimitLoopUnrollingPass();
-std::unique_ptr<Pass> createCoralNPULimitLoopUnrollingPass(
-    CoralNPULimitLoopUnrollingOptions options);
-std::unique_ptr<Pass> createCoralNPULimitLoopUnrollingPass(
+std::unique_ptr<Pass> createCoreIntNPULimitLoopUnrollingPass();
+std::unique_ptr<Pass> createCoreIntNPULimitLoopUnrollingPass(
+    CoreIntNPULimitLoopUnrollingOptions options);
+std::unique_ptr<Pass> createCoreIntNPULimitLoopUnrollingPass(
     int maxLoopUnrolling);
 
-std::unique_ptr<Pass> createCoralNPUOptimizeVectorLoopsPass();
-std::unique_ptr<Pass> createCoralNPUOptimizeVectorLoopsPass(
-    CoralNPUOptimizeVectorLoopsOptions options);
+std::unique_ptr<Pass> createCoreIntNPUOptimizeVectorLoopsPass();
+std::unique_ptr<Pass> createCoreIntNPUOptimizeVectorLoopsPass(
+    CoreIntNPUOptimizeVectorLoopsOptions options);
 
-std::unique_ptr<Pass> createCoralNPUApproximateMathPass();
-
-std::unique_ptr<InterfacePass<mlir::FunctionOpInterface>>
-createCoralNPURestoreConvInputChannelPass();
-
-std::unique_ptr<Pass> createCoralNPUPromoteBF16AccumulatorPass();
-
-std::unique_ptr<Pass> createCoralNPURaiseApplyScalePass();
+std::unique_ptr<Pass> createCoreIntNPUApproximateMathPass();
 
 std::unique_ptr<InterfacePass<mlir::FunctionOpInterface>>
-createCoralNPUMatrixCodegenPass();
+createCoreIntNPURestoreConvInputChannelPass();
+
+std::unique_ptr<Pass> createCoreIntNPUPromoteBF16AccumulatorPass();
+
+std::unique_ptr<Pass> createCoreIntNPURaiseApplyScalePass();
+
+std::unique_ptr<InterfacePass<mlir::FunctionOpInterface>>
+createCoreIntNPUMatrixCodegenPass();
 
 std::unique_ptr<OperationPass<ModuleOp>>
-createCoralNPUClampBufferAlignmentPass();
+createCoreIntNPUClampBufferAlignmentPass();
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 
 #endif  // COMPILER_TRANSFORMS_PASSES_H_

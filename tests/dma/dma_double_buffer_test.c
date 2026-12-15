@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -31,7 +32,7 @@
 
 #include <stdint.h>
 
-#include "crt/coralnpu_dma.h"
+#include "crt/coreintnpu_dma.h"
 #include "tests/dma/dma_test_common.h"
 
 #define NUM_TILES 4u
@@ -62,8 +63,8 @@ static int run(void) {
   }
 
   // Prologue: start fetching tile 0 into buffer 0.
-  if (coralnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf[0], DDR_SRC,
-                              TILE_BYTES) != CORALNPU_DMA_OK) {
+  if (coreintnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf[0], DDR_SRC,
+                              TILE_BYTES) != COREINTNPU_DMA_OK) {
     return 1;
   }
 
@@ -72,16 +73,16 @@ static int run(void) {
     uint32_t next = curr ^ 1u;
 
     // 1. Wait for dtcm_buf[curr].
-    if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) {
-      dma_test_result[1] = coralnpu_dma_error_flags();
+    if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) {
+      dma_test_result[1] = coreintnpu_dma_error_flags();
       return 2;
     }
 
     // 2. Start prefetching tile (t + 1) into dtcm_buf[next].
     if (t + 1u < NUM_TILES) {
       uint32_t next_src = DDR_SRC + (t + 1u) * TILE_BYTES;
-      if (coralnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf[next], next_src,
-                                  TILE_BYTES) != CORALNPU_DMA_OK) {
+      if (coreintnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf[next], next_src,
+                                  TILE_BYTES) != COREINTNPU_DMA_OK) {
         return 3;
       }
     }
@@ -94,12 +95,12 @@ static int run(void) {
   }
 
   // Epilogue: copy dtcm_accum back to DDR_DST.
-  if (coralnpu_dma_copy_async(DDR_DST, (uint32_t)(uintptr_t)dtcm_accum,
-                              TILE_BYTES) != CORALNPU_DMA_OK) {
+  if (coreintnpu_dma_copy_async(DDR_DST, (uint32_t)(uintptr_t)dtcm_accum,
+                              TILE_BYTES) != COREINTNPU_DMA_OK) {
     return 5;
   }
-  if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) {
-    dma_test_result[1] = coralnpu_dma_error_flags();
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) {
+    dma_test_result[1] = coreintnpu_dma_error_flags();
     return 6;
   }
 

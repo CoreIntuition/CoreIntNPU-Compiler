@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,17 +13,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// --coralnpu-roofline-speedup-threshold=0 places the small matmul on CoralNPU;
+// --coreintnpu-roofline-speedup-threshold=0 places the small matmul on CoreIntNPU;
 // by default, the roofline model keeps it on the host.
-// RUN: %iree_compile --coralnpu-roofline-speedup-threshold=0 --coralnpu-dump-metrics-format=pretty %s -o /dev/null 2>&1 >/dev/null | FileCheck %s --check-prefix=CHECK-PRETTY
-// RUN: %iree_compile --coralnpu-roofline-speedup-threshold=0 --coralnpu-dump-metrics-format=json --coralnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s --check-prefix=CHECK-JSON
-// RUN: rm -rf %t && %iree_compile --coralnpu-roofline-speedup-threshold=0 --coralnpu-dump-metrics-format=json --coralnpu-dump-metrics-dir=%t %s -o /dev/null && cat %t/main_dispatch_0.metrics.json | FileCheck %s --check-prefix=CHECK-JSON
-// RUN: rm -rf %t && %iree_compile --coralnpu-roofline-speedup-threshold=0 --coralnpu-dump-metrics-format=pretty --coralnpu-dump-metrics-dir=%t %s -o /dev/null && cat %t/main_dispatch_0.metrics.txt | FileCheck %s --check-prefix=CHECK-PRETTY
-// RUN: %iree_compile --coralnpu-roofline-speedup-threshold=0 %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-NONE --allow-empty
-// RUN: not %iree_compile --coralnpu-dump-metrics-format=csv %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-BAD
+// RUN: %iree_compile --coreintnpu-roofline-speedup-threshold=0 --coreintnpu-dump-metrics-format=pretty %s -o /dev/null 2>&1 >/dev/null | FileCheck %s --check-prefix=CHECK-PRETTY
+// RUN: %iree_compile --coreintnpu-roofline-speedup-threshold=0 --coreintnpu-dump-metrics-format=json --coreintnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s --check-prefix=CHECK-JSON
+// RUN: rm -rf %t && %iree_compile --coreintnpu-roofline-speedup-threshold=0 --coreintnpu-dump-metrics-format=json --coreintnpu-dump-metrics-dir=%t %s -o /dev/null && cat %t/main_dispatch_0.metrics.json | FileCheck %s --check-prefix=CHECK-JSON
+// RUN: rm -rf %t && %iree_compile --coreintnpu-roofline-speedup-threshold=0 --coreintnpu-dump-metrics-format=pretty --coreintnpu-dump-metrics-dir=%t %s -o /dev/null && cat %t/main_dispatch_0.metrics.txt | FileCheck %s --check-prefix=CHECK-PRETTY
+// RUN: %iree_compile --coreintnpu-roofline-speedup-threshold=0 %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-NONE --allow-empty
+// RUN: not %iree_compile --coreintnpu-dump-metrics-format=csv %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-BAD
 
 // CHECK-PRETTY:      ========================================================================
-// CHECK-PRETTY-NEXT: CoralNPU Metrics: main_dispatch_0
+// CHECK-PRETTY-NEXT: CoreIntNPU Metrics: main_dispatch_0
 // CHECK-PRETTY-NEXT: ========================================================================
 // CHECK-PRETTY-NEXT: Target:
 // CHECK-PRETTY-NEXT:   Triple: riscv32{{.*}}
@@ -38,7 +39,7 @@
 // CHECK-PRETTY-NEXT:     Bindings: 3, Constants: 0
 
 // CHECK-JSON:      {
-// CHECK-JSON-NEXT:   "schema": "coralnpu.metrics.v1",
+// CHECK-JSON-NEXT:   "schema": "coreintnpu.metrics.v1",
 // CHECK-JSON-NEXT:   "executable": "main_dispatch_0",
 // CHECK-JSON-NEXT:   "target": {
 // CHECK-JSON-NEXT:     "triple": "riscv32{{.*}}",
@@ -64,8 +65,8 @@
 // CHECK-JSON-NEXT:       "tile_grid": {
 // CHECK-JSON:          "elf": {
 
-// CHECK-NONE-NOT: CoralNPU Metrics
-// CHECK-NONE-NOT: coralnpu.metrics.v1
+// CHECK-NONE-NOT: CoreIntNPU Metrics
+// CHECK-NONE-NOT: coreintnpu.metrics.v1
 
 // CHECK-BAD: Cannot find option named 'csv'
 

@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -11,15 +12,15 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Workload report: runs a CoralNPU module and reports its metrics.
+"""Workload report: runs a CoreIntNPU module and reports its metrics.
 
-For one workload, a module compiled for CoralNPU together with its compiler
-metrics bundles (iree-compile --coralnpu-dump-metrics-format=json), this
+For one workload, a module compiled for CoreIntNPU together with its compiler
+metrics bundles (iree-compile --coreintnpu-dump-metrics-format=json), this
 tool runs a function with iree-run-module on each simulator, with the runtime
-stats (--coralnpu_stats_format=json and --coralnpu_stats_collect=stack,inst,mem),
+stats (--coreintnpu_stats_format=json and --coreintnpu_stats_collect=stack,inst,mem),
 and merges the bundles and the stats with report.py.
 
-The iree-run-module flags (--flag, e.g. --device=coralnpu) and the inputs
+The iree-run-module flags (--flag, e.g. --device=coreintnpu) and the inputs
 (--input, iree-run-module --input values) are passed through; the tool adds
 only the function, the simulator and the stats flags.
 
@@ -27,7 +28,7 @@ It prints the report and output summary to stdout, prints baseline diffs and
 refresh hints to stderr, and writes these files to --output-dir (default
 $TEST_UNDECLARED_OUTPUTS_DIR under `bazel test`):
   report.md                the report, as printed
-  report.json              the report (schema "coralnpu.report.v1")
+  report.json              the report (schema "coreintnpu.report.v1")
   diff.md                  the baseline diff (only when --baseline differs)
   stats_<simulator>.jsonl  the runtime stats of each simulator
 
@@ -37,7 +38,7 @@ bundles, footprint consistency, or --baseline file fail to load/validate.
 
 Usage:
   workload_report.py --run-module iree-run-module --module model.vmfb \\
-      --compiler-metrics model.metrics.json --flag=--device=coralnpu \\
+      --compiler-metrics model.metrics.json --flag=--device=coreintnpu \\
       --simulator mpact --input 16x64xf32=1 --input 64x32xf32=0.5 \\
       [--simulator-lib lib.so] [--baseline model.baseline.json] \\
       [--update-hint 'bazel run --config=dev //pkg:target_update_baseline']
@@ -60,14 +61,14 @@ _STATS_COLLECT = "stack,inst,mem"
 def _build_simulator_env(simulator_libs):
   """Builds the subprocess env for iree-run-module.
 
-  Strips ambient CORALNPU_SIMULATOR and CORALNPU_STATS_* variables and prepends
+  Strips ambient COREINTNPU_SIMULATOR and COREINTNPU_STATS_* variables and prepends
   unique parent directories of |simulator_libs| to LD_LIBRARY_PATH so shared-lib
   lookup is scoped strictly to iree-run-module.
   """
   env = {
       k: v
       for k, v in os.environ.items()
-      if k != "CORALNPU_SIMULATOR" and not k.startswith("CORALNPU_STATS_")
+      if k != "COREINTNPU_SIMULATOR" and not k.startswith("COREINTNPU_STATS_")
   }
   lib_dirs = list(
       dict.fromkeys(
@@ -91,9 +92,9 @@ def run_simulator(args, simulator):
       f"--module={args.module}",
       f"--function={args.function}",
       f"--simulator={simulator}",
-      "--coralnpu_stats_format=json",
-      f"--coralnpu_stats_file={stats_path}",
-      f"--coralnpu_stats_collect={_STATS_COLLECT}",
+      "--coreintnpu_stats_format=json",
+      f"--coreintnpu_stats_file={stats_path}",
+      f"--coreintnpu_stats_collect={_STATS_COLLECT}",
   ] + args.flag + [f"--input={value}" for value in args.input]
   env = _build_simulator_env(args.simulator_lib)
   start = time.monotonic()
@@ -128,7 +129,7 @@ def _parse_args(argv):
   parser.add_argument("--run-module",
                       required=True,
                       help="Path to iree-run-module.")
-  parser.add_argument("--module", required=True, help="CoralNPU module.")
+  parser.add_argument("--module", required=True, help="CoreIntNPU module.")
   parser.add_argument("--compiler-metrics",
                       action="append",
                       required=True,
@@ -151,10 +152,10 @@ def _parse_args(argv):
   parser.add_argument("--flag",
                       action="append",
                       default=[],
-                      help="iree-run-module flag, e.g. --device=coralnpu "
+                      help="iree-run-module flag, e.g. --device=coreintnpu "
                       "(repeatable).")
   parser.add_argument("--baseline",
-                      help="Checked-in coralnpu.baseline.v1 JSON to check "
+                      help="Checked-in coreintnpu.baseline.v1 JSON to check "
                       "against.")
   parser.add_argument("--update-hint",
                       action="append",

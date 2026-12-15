@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -13,17 +14,17 @@
 # the License.
 
 
-# Compiler metrics of the CoralNPU target backend: a metrics bundle per
+# Compiler metrics of the CoreIntNPU target backend: a metrics bundle per
 # executable, which the hooks of the backend
-# (coralnpu_compiler::Target::TargetHooks) fill as it compiles the executable.
+# (coreintnpu_compiler::Target::TargetHooks) fill as it compiles the executable.
 # Depends on these hooks, not on the backend.
 
 iree_setup_c_src_root(
   PACKAGE_ROOT_PREFIX
-    coralnpu_metrics_compiler
+    coreintnpu_metrics_compiler
 )
 
-# The --coralnpu-dump-metrics-* options.
+# The --coreintnpu-dump-metrics-* options.
 iree_cc_library(
   NAME
     MetricsOptions
@@ -70,7 +71,7 @@ iree_cc_library(
   PUBLIC
 )
 
-# The `coralnpu.metrics` attribute of the dispatch functions.
+# The `coreintnpu.metrics` attribute of the dispatch functions.
 iree_cc_library(
   NAME
     MetricsAttr
@@ -98,7 +99,7 @@ iree_cc_library(
     "${CMAKE_SOURCE_DIR}"
   DEPS
     ::MetricsAttr
-    coralnpu_compiler::Transforms
+    coreintnpu_compiler::Transforms
     iree::compiler::Codegen::Dialect::CPU::IR::IREECPUDialect
     iree::compiler::Codegen::Dialect::Codegen::IR::IREECodegenDialect
     iree::compiler::Codegen::Utils
@@ -153,7 +154,7 @@ iree_cc_library(
     "${CMAKE_SOURCE_DIR}"
   DEPS
     ::MetricsAttr
-    coralnpu_compiler::Target::Utils
+    coreintnpu_compiler::Target::Utils
     LLVMSupport
     MLIRFunctionInterfaces
     MLIRIR
@@ -181,8 +182,8 @@ iree_cc_library(
     ::RecordTileGridPass
     ::RecordWorkPass
     ::RecordZvtLoweringPass
-    coralnpu_compiler::Target::TargetHooks
-    coralnpu_compiler::Target::Utils
+    coreintnpu_compiler::Target::TargetHooks
+    coreintnpu_compiler::Target::Utils
     iree::compiler::plugins::target::LLVMCPU::LLVMTargetOptions
     iree::compiler::Dialect::HAL::IR
     LLVMSupport

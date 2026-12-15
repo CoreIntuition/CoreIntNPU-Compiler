@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -11,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Shared utilities for CoralNPU AOT examples."""
+"""Shared utilities for CoreIntNPU AOT examples."""
 
 import argparse
 import os
@@ -27,7 +28,7 @@ if "TEST_TMPDIR" in os.environ:
 
 
 def parse_export_args():
-  """Parses standard CLI arguments for CoralNPU example export scripts."""
+  """Parses standard CLI arguments for CoreIntNPU example export scripts."""
   parser = argparse.ArgumentParser()
   parser.add_argument("--output",
                       required=True,
@@ -51,14 +52,14 @@ def export_stablehlo(model_fn, input_shape, output_path, dtype=jnp.float32):
 
 
 def load_vmfb(vmfb_path, module_name="jit_predict"):
-  """Loads a compiled VMFB onto the local-sync CPU + coralnpu NPU devices."""
+  """Loads a compiled VMFB onto the local-sync CPU + coreintnpu NPU devices."""
   if not os.path.exists(vmfb_path):
     print(f"Error: VMFB file {vmfb_path} not found. Please compile it first.")
     sys.exit(1)
 
   instance = ireert.VmInstance()
   cpu_device = ireert.get_device("local-sync")
-  npu_device = ireert.get_device("coralnpu")
+  npu_device = ireert.get_device("coreintnpu")
   hal_module = ireert.create_hal_module(instance,
                                         devices=[cpu_device, npu_device])
 
@@ -81,7 +82,7 @@ def load_vmfb(vmfb_path, module_name="jit_predict"):
 
 
 def parse_inference_args():
-  """Parses standard CLI arguments for CoralNPU example inference scripts."""
+  """Parses standard CLI arguments for CoreIntNPU example inference scripts."""
   parser = argparse.ArgumentParser()
   parser.add_argument("input_path", nargs="?")
   parser.add_argument("--vmfb",

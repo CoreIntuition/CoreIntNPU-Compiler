@@ -1,6 +1,6 @@
-# CoralNPU Matrix Codegen Design & Implementation
+# CoreIntNPU Matrix Codegen Design & Implementation
 
-This document describes the direct codegen path in the CoralNPU compiler for
+This document describes the direct codegen path in the CoreIntNPU compiler for
 the RISC-V **Zvt (Matrix)** extension.
 
 ## 1. Overview
@@ -15,11 +15,11 @@ GEMM (`im2col`) also use this path once placement affinity is enabled (§2.0).
 Operations with unsupported shapes, element types, or producer chains fall back
 to the standard RVV vector pipeline.
 
-Compilation happens in two CoralNPU passes around IREE's standard tiling and
-vectorization pipeline. First, `CoralNPUTileSizeSelectionDTCM` (§2.1) selects
+Compilation happens in two CoreIntNPU passes around IREE's standard tiling and
+vectorization pipeline. First, `CoreIntNPUTileSizeSelectionDTCM` (§2.1) selects
 DTCM and Zvt register tile sizes and enables loop peeling for remainders. After
 IREE vectorizes the tiled loop nest into 2D `vector.contract` ops,
-`CoralNPUMatrixCodegen` (§2.3) fuses each contraction and its $K$-reduction
+`CoreIntNPUMatrixCodegen` (§2.3) fuses each contraction and its $K$-reduction
 loop into a Zvt inline-assembly microkernel.
 
 In hardware, the Zvt unit computes outer-product multiply-accumulates on
@@ -71,40 +71,40 @@ operand loads (§2.3).
 ```mermaid
 graph TD
     Conv["linalg.conv_2d_nhwc_hwcf"] -->|ConvolutionToIGEMM| A
-    A["Linalg Op<br>(matmul, batch_matmul, mmt4d, generic GEMM)"] --> B["Pass 1: CoralNPUTileSizeSelectionDTCM<br>(Selects 16x16, 16x32, 32x16, 16x64, 64x16, or 32x32 multi-tile configurations & enables loop peeling)"]
+    A["Linalg Op<br>(matmul, batch_matmul, mmt4d, generic GEMM)"] --> B["Pass 1: CoreIntNPUTileSizeSelectionDTCM<br>(Selects 16x16, 16x32, 32x16, 16x64, 64x16, or 32x32 multi-tile configurations & enables loop peeling)"]
     B --> C["IREE Codegen Pipeline<br>(Double Tiling, Loop Peeling & Vectorization to vector.contract)"]
-    C --> D["Pass 2: CoralNPUMatrixCodegen<br>(Matches vector contractions and emits CSR setup, inline assembly microkernel, and direct writeback)"]
+    C --> D["Pass 2: CoreIntNPUMatrixCodegen<br>(Matches vector contractions and emits CSR setup, inline assembly microkernel, and direct writeback)"]
     D --> E["LLVM RISCV Backend<br>(Generates machine code)"]
 ```
 
 ### 2.0. ConvolutionToIGEMM (Preprocessing)
 
-Before dispatch partitioning, `CoralNPUSession::extendPreprocessingPassPipeline`
-runs IREE's `ConvolutionToIGEMMPass` with a CoralNPU affinity filter. The pass
+Before dispatch partitioning, `CoreIntNPUSession::extendPreprocessingPassPipeline`
+runs IREE's `ConvolutionToIGEMMPass` with a CoreIntNPU affinity filter. The pass
 converts matching convolutions into an implicit GEMM (`iree_linalg_ext.im2col`
 plus a generic contraction) and propagates the source `stream.affinity`
 attribute to the generated contraction:
 
 - **Target Filter**: Converts only convolutions whose `stream.affinity` device
-  symbol name contains `coralnpu`. The resulting contraction becomes a Zvt
+  symbol name contains `coreintnpu`. The resulting contraction becomes a Zvt
   candidate if `isZvtMatrixContraction` accepts it (§2.1; unverified on
   `im2col` output, as the filter never matches in a full compile).
 - **Current Status (Inactive)**: During preprocessing, convolutions do not yet
-  carry a CoralNPU `stream.affinity` (`CoralNPUAffinityAnnotation` runs later in
+  carry a CoreIntNPU `stream.affinity` (`CoreIntNPUAffinityAnnotation` runs later in
   `DispatchCreation`, and device globals are named `@__device_N`). As a result,
   the filter never matches in a full compile and convolutions use the direct
   spatial path (§2.1) or RVV fallback. Enabling `im2col` requires earlier
   placement and a convolution allowlist, as depthwise and dilated `im2col` ops
   fail to lower.
 
-### 2.1. Pass 1: CoralNPUTileSizeSelectionDTCM (Configuration & Loop Peeling)
+### 2.1. Pass 1: CoreIntNPUTileSizeSelectionDTCM (Configuration & Loop Peeling)
 
 Before tile-size selection in `buildConfigurationPassPipeline`,
-`CoralNPURestoreConvInputChannelPass` restores unit input channels stripped by
+`CoreIntNPURestoreConvInputChannelPass` restores unit input channels stripped by
 unit-dim folding on single-channel convolutions.
 `FoldReshapeIntoInterfaceTensorPass` and `CleanupBufferAllocViewPass` then fold
 the resulting interface reshapes into row-major buffers. Next,
-`CoralNPUTileSizeSelectionDTCM` runs after `LLVMCPUSelectLoweringStrategyPass`
+`CoreIntNPUTileSizeSelectionDTCM` runs after `LLVMCPUSelectLoweringStrategyPass`
 (`CPUDoubleTilingExpert` pipeline) to select DTCM and Zvt register tile sizes
 for the root Linalg op. When a Zvt tile fits in DTCM, the pass replaces the
 root's RVV vector parallel sizes. It also erases non-root `lowering_config`
@@ -150,7 +150,7 @@ fuse with the Zvt tiles.
     non-tileable inputs (relaxed in `estimateZvtScratchBytes` so RVV-tiled loops
     with cloned or transposed extensions still budget Zvt drain scratch), and
     the element types before such an extension (`getZvtLoadSource`, also used
-    for `CoralNPUAffinityAnnotation` Zvt tier scaling) must be Zvt element
+    for `CoreIntNPUAffinityAnnotation` Zvt tier scaling) must be Zvt element
     types. Other producers (such as `arith.sitofp`, `arith.extui`, or
     dequantization) stay on RVV.
   - *Accumulator init*: Must be a zero constant, a zero `linalg.fill`, or a
@@ -182,10 +182,10 @@ fuse with the Zvt tiles.
 
 - **DTCM Budget & Shrinking**: Because Zvt accumulates across the full reduction
   loop in hardware tile registers (`vector_reduction = 1`),
-  `CoralNPUMatrixCodegen` cannot lower a split reduction loop (§5). Instead, a
+  `CoreIntNPUMatrixCodegen` cannot lower a split reduction loop (§5). Instead, a
   single reduction step of the tile must fit in the DTCM budget
-  (`--coralnpu-dtcm-size-kb` minus `--coralnpu-stack-size-kb` and
-  `--coralnpu-dtcm-reserve-kb`, rounded down to 4 KB):
+  (`--coreintnpu-dtcm-size-kb` minus `--coreintnpu-stack-size-kb` and
+  `--coreintnpu-dtcm-reserve-kb`, rounded down to 4 KB):
   1. *Register-tile step-down*: If one register tile exceeds the budget, the
      pass steps down from 4 tiles to 2 tiles ($16 \times 64 \text{ or }
      32 \times 32 \to 16 \times 32$, $64 \times 16 \to 32 \times 16$) and then
@@ -198,7 +198,7 @@ fuse with the Zvt tiles.
      unaligned Zvt $N$ shrinks to multiples of its register tile.
 - **DTCM Promotion**: Zvt contractions do not set `promote_operands`, so their
   inputs stay in memory (`TODO(zvt)`). RVV contractions do promote operands to
-  DTCM via `CoralNPUPromoteOperandsPass` (see
+  DTCM via `CoreIntNPUPromoteOperandsPass` (see
   [DTCM Promotion](tiling_and_promotion.md#5-workgroup-tile-promotion-and-copy-lowering)).
   Pass 2 (§2.3) can still lower compatible RVV vector tiles (such as
   $2 \times 32$ or $4 \times 16$) to Zvt assembly reading those DTCM copies.
@@ -211,37 +211,37 @@ fuse with the Zvt tiles.
 During translation, IREE's `CPUDoubleTilingExpert` pipeline tiles and vectorizes
 Linalg contractions into 2D `vector.contract` operations (such as
 `vector<16x16xf32>`, `vector<16x32xf32>`, or `vector<16x32xi32>`). Before
-converting to the LLVM dialect, `CoralNPUTargetBackend` runs its
+converting to the LLVM dialect, `CoreIntNPUTargetBackend` runs its
 `beforeLowerToLLVMHook` pass sequence:
 
-1. `CoralNPUClampBufferAlignmentPass`: Clamps upstream `memref.alloc`,
+1. `CoreIntNPUClampBufferAlignmentPass`: Clamps upstream `memref.alloc`,
    `memref.alloca`, and `constant` `memref.global` byte alignment $> 16$ bytes
    down to 16 bytes (`kBufferAlignmentBytes`), and runs again after
    `buildLLVMCPUCodegenPassPipeline` to clamp `constant` `llvm.mlir.global` ops
    (see
    [DTCM Footprint](tiling_and_promotion.md#43-footprint-model-dtcmfootprintmodel)).
-2. `CoralNPULowerDTCMCopiesPass`: Lowers DTCM promotion copies into loops of
+2. `CoreIntNPULowerDTCMCopiesPass`: Lowers DTCM promotion copies into loops of
    vector loads and stores (see
    [DTCM Promotion](tiling_and_promotion.md#5-workgroup-tile-promotion-and-copy-lowering)).
 3. `MemrefCopyToLinalgPass` and `GenericVectorizationPass`: Vectorize remaining
    small ops (`< 1024` elements, such as bufferization `memref.copy` /
    `linalg.copy` ops) and sink `arith.extsi` below `vector.extract` so
-   `CoralNPUMatrixCodegen` sees narrow `i8` convolution operands.
+   `CoreIntNPUMatrixCodegen` sees narrow `i8` convolution operands.
 4. `DropVectorUnitDimsPass`: Folds unit vector dimensions.
-5. `CoralNPUApproximateMathPass` (`--coralnpu-fast-math`, default on) and
+5. `CoreIntNPUApproximateMathPass` (`--coreintnpu-fast-math`, default on) and
    `MathTransformPass`: Replace `math.tanh`, `math.exp`, `math.erf`, and `erfc`
    expansions with cheaper approximations, then expand remaining math ops.
-6. `CoralNPUOptimizeVectorLoopsPass`: Accumulates loop-carried
+6. `CoreIntNPUOptimizeVectorLoopsPass`: Accumulates loop-carried
    `vector.reduction` sums in vectors and unrolls, unroll-and-jams, and
    interchanges vectorized loops.
-7. `CoralNPULimitLoopUnrollingPass`: Caps LLVM loop unrolling to bound ITCM code
+7. `CoreIntNPULimitLoopUnrollingPass`: Caps LLVM loop unrolling to bound ITCM code
    size.
-8. `CoralNPUMatrixCodegenPass`: Lowers supported vector contractions to Zvt
+8. `CoreIntNPUMatrixCodegenPass`: Lowers supported vector contractions to Zvt
    inline assembly.
 
-### 2.3. Pass 2: CoralNPUMatrixCodegen
+### 2.3. Pass 2: CoreIntNPUMatrixCodegen
 
-`CoralNPUMatrixCodegen` runs on `FunctionOpInterface` inside
+`CoreIntNPUMatrixCodegen` runs on `FunctionOpInterface` inside
 `beforeLowerToLLVMHook` and lowers vector contractions into Zvt inline assembly.
 
 > [!NOTE]
@@ -270,7 +270,7 @@ converting to the LLVM dialect, `CoralNPUTargetBackend` runs its
 
 1. **Contraction Identification & Chain Analysis**:
    - **Target Gate & Normalization**: Requires `hasZvtTargetFeature(funcOp)`
-     (the `coralnpu` backend with `+zvtbase`). The pass first reassembles
+     (the `coreintnpu` backend with `+zvtbase`). The pass first reassembles
      per-row outer products from strided 1D convolutions ($M$ scalar-broadcast
      FMAs/muls inserted into a 2D accumulator) into a single 2D
      `vector.contract`. For each `vector.contract` accepted by
@@ -418,7 +418,7 @@ The LLVM RISC-V backend adds Zvt v0.4 support via
 
 - **Extension Features** (`RISCVFeatures.td`): Defines `Zvtbase`, `Zvt8e`,
   `Zvt16e`, `Zvt64e`, `Zvti8i32mm`, `Zvti16i32mm`, `Zvtf8f32mm`, `Zvtf16f32mm`,
-  and `Zvtf32f32mm`. By default, `CoralNPUTargetBackend` enables
+  and `Zvtf32f32mm`. By default, `CoreIntNPUTargetBackend` enables
   `+zvtbase,+zvt8e,+zvt16e,+zvti8i32mm,+zvti16i32mm,+zvtf16f32mm,+zvtf32f32mm`
   (`vtfmm.alt.tvv` is gated by `Zvtf16f32mm` or `Zvtf8f32mm`, and `vtmms.tvv`
   and `vtmmu.tvv` by `Zvti8i32mm` or `Zvti16i32mm`).
@@ -429,10 +429,10 @@ The LLVM RISC-V backend adds Zvt v0.4 support via
 - **VSETVLI Awareness** (`RISCVInsertVSETVLI.cpp`,
   `RISCVVSETVLIInfoAnalysis.cpp`): Teaches the VSETVLI passes the SEW/VL
   demands of Zvt intrinsic pseudos (inline assembly emitted by
-  `CoralNPUMatrixCodegen` remains opaque to them).
+  `CoreIntNPUMatrixCodegen` remains opaque to them).
 - **Intrinsics & ISel** (`IntrinsicsRISCVZvt.td`, `RISCVISelDAGToDAG.cpp`):
   Defines the `llvm.riscv.zvt.*` intrinsic surface (unused by
-  `CoralNPUMatrixCodegen` today; see the note in §2.3).
+  `CoreIntNPUMatrixCodegen` today; see the note in §2.3).
 
 ---
 
@@ -461,21 +461,21 @@ rather than falling back. RTL gates `SEW=16` `vtmms.tvv` on `ZVTI16I32MM_ON`
 An operation compiles through IREE's standard RVV pipeline unless the target has
 `+zvtbase`, `isZvtMatrixContraction` and `isZvtReadableInputs` accept the op
 (§2.1), and `setZvtVectorSizes` finds a register tile that fits in DTCM (§2.1).
-Any Zvt-shaped `vector.contract` that `CoralNPUMatrixCodegen` still leaves
+Any Zvt-shaped `vector.contract` that `CoreIntNPUMatrixCodegen` still leaves
 unlowered (§2.3 item 5) falls back to MLIR's generic contract lowering at the
 end of that pass.
 
-When a Zvt candidate stays on RVV in `CoralNPUTileSizeSelectionDTCM` or (at most
+When a Zvt candidate stays on RVV in `CoreIntNPUTileSizeSelectionDTCM` or (at most
 once per function, when no contraction in the function lowers to Zvt) the first
 `vector.contract` or strided 1D conv outer-product loop with Zvt element types
 (`hasZvtElementTypes`) is rejected by shape, accumulator/use-chain, or address
-checks in `CoralNPUMatrixCodegen` (non-Zvt element types stay silent), both
+checks in `CoreIntNPUMatrixCodegen` (non-Zvt element types stay silent), both
 passes emit opt-in missed-optimization remarks via `remarkZvtMissed`
-(`compiler/Transforms/CoralNPUTileSizeSelectionUtils.h`, surfaced with
-`--remarks-filter=coralnpu-zvt` under subcategories `dtcm-tiling` and
+(`compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.h`, surfaced with
+`--remarks-filter=coreintnpu-zvt` under subcategories `dtcm-tiling` and
 `matrix-codegen`). When compiler metrics are enabled, `RecordZvtLoweringPass`
 (`metrics/compiler/RecordZvtLoweringPass.cpp`) runs immediately after
-`CoralNPUMatrixCodegen` to record `zvt = {candidate, lowered}` (and prune
+`CoreIntNPUMatrixCodegen` to record `zvt = {candidate, lowered}` (and prune
 `tile_grid.zvt_grid` when `lowered` is `false`) in the per-executable metrics
 bundle (see [metrics.md](metrics.md)).
 
@@ -487,7 +487,7 @@ bundle (see [metrics.md](metrics.md)).
 
 Unit tests for the Zvt passes live in `tests/transforms/`:
 
-- `matrix_codegen.mlir`: Verifies `CoralNPUMatrixCodegen` pattern matching,
+- `matrix_codegen.mlir`: Verifies `CoreIntNPUMatrixCodegen` pattern matching,
   per-block CSR setup (`msetmtype`, `msettn`), and generated assembly:
   - **Tile Shapes & Precisions**: Covers $1 \times 1$ (FP32, BF16, INT16, INT8,
     plus chained `i8 -> i16 -> i32` `extsi` through `shape_cast`), $1 \times 2$
@@ -508,7 +508,7 @@ Unit tests for the Zvt passes live in `tests/transforms/`:
     loop (including `arith.index_cast`), or via `transfer_read` when two chains
     share a scratch tile or transpose an FP32-converted INT8 result.
   - **Negative & Fallback Cases**: Verifies that targets without `+zvtbase` or
-    non-CoralNPU backends remain untouched, unsupported $8 \times 4$ shapes,
+    non-CoreIntNPU backends remain untouched, unsupported $8 \times 4$ shapes,
     non-widening `i16 -> i16`, mixed signed/unsigned `i16 x ui16 -> i32`,
     data-replicating `vector.broadcast`, or computed `i16` producers fall back
     to generic contract lowering, and `vecmat` loops without a broadcast scalar
@@ -524,7 +524,7 @@ Unit tests for the Zvt passes live in `tests/transforms/`:
     data-replicating `vector.broadcast` contractions.
 - `convolution_to_igemm.mlir`: Tests affinity-aware `im2col` conversion in
   `ConvolutionToIGEMM`.
-- `zvt_i16_assembler.mlir`: Verifies that `CoralNPUTargetBackend` enables
+- `zvt_i16_assembler.mlir`: Verifies that `CoreIntNPUTargetBackend` enables
   `+zvti16i32mm` by default, compiles an `i16 -> i32` matmul to `vtmms.tvv`
   with `+zvti16i32mm` alone (without `+zvti8i32mm`), and rejects `vtmms.tvv`
   when `+zvtbase` is enabled without either integer multiply sub-extension.
@@ -542,7 +542,7 @@ ctest -L ci -R transforms
 ### 4.2. End-to-End Model & Operator Integration Tests
 
 Integration tests for StableHLO and Linalg models (matmuls, batched matmuls, and
-2D convolutions) execute compiled modules on the CoralNPU simulator:
+2D convolutions) execute compiled modules on the CoreIntNPU simulator:
 
 ```bash
 # Run all CI test targets:
@@ -574,12 +574,12 @@ bazel test --config=dev \
 ### 4.3. AOT Matmul Harness (MPACT / Verilator)
 
 The harness in `examples/matmul-aot/` exports a JAX matmul to StableHLO,
-compiles it for the host plus CoralNPU, and runs it via the IREE Python runtime
+compiles it for the host plus CoreIntNPU, and runs it via the IREE Python runtime
 on **MPACT** (functional simulator, default) or **Verilator** (cycle-accurate
 RTL, `--use-verilator`). Each `test_matmul.sh` invocation compiles and runs with
 and without Zvt, printing simulated cycle counts to `stderr`. It passes
-`--coralnpu-roofline-speedup-threshold=0` so the matmul always dispatches to
-CoralNPU; otherwise the default roofline threshold keeps small INT8 matmuls
+`--coreintnpu-roofline-speedup-threshold=0` so the matmul always dispatches to
+CoreIntNPU; otherwise the default roofline threshold keeps small INT8 matmuls
 (such as $N = 32$) on the host unless Zvt is enabled.
 
 ```bash
@@ -617,7 +617,7 @@ python3 test_mmt4d.py --bazel
   of MPACT (default: `false`).
 - `-n`, `--size <N>`: Sets the square matrix dimension $N \times N$ (default:
   `32`). `test_matmul_highmem.sh` builds with the 1 MB ITCM/DTCM linker script
-  and `--coralnpu-dtcm-size-kb=1024`, enabling larger tiles and $N$.
+  and `--coreintnpu-dtcm-size-kb=1024`, enabling larger tiles and $N$.
 - `--transpose-lhs`: Exercises the contiguous unit-stride LHS load path
   (`vle32.v` / `vle16.v` / `vle8.v`) for $A^T B$.
 - `--int8`: Exercises INT8 $\times$ INT8 $\to$ INT32 matmul via `vtmms.tvv`.
@@ -629,26 +629,26 @@ python3 test_mmt4d.py --bazel
 ## 5. Limits & `TODO`s
 
 - **Split-Reduction (`cache_reduction`) Lowering & DTCM Operand Promotion
-  (`TODO(zvt)`)**: `CoralNPUMatrixCodegen` currently rejects split-$K$ loops
+  (`TODO(zvt)`)**: `CoreIntNPUMatrixCodegen` currently rejects split-$K$ loops
   when an outer `cache_reduction` loop contains DTCM copy stores (leaving the
   inner loop's accumulator as a `BlockArgument` rejected by Pass 2) or folds
   `memref.subview` offsets into `k_outer + k_inner` indices. Enabling
   `promote_operands` on Zvt contractions (`TODO(zvt)` in
-  `CoralNPUTileSizeSelectionDTCM`) and updating `CoralNPUMatrixCodegen` to
+  `CoreIntNPUTileSizeSelectionDTCM`) and updating `CoreIntNPUMatrixCodegen` to
   accept outer split-$K$ loops will let large-$K$ contractions stage $A$ and $B$
   chunks in DTCM without falling back to RVV.
 - **Shared Zvt Eligibility & Scratch Footprint (`TODO(zvt)`)**:
-  `CoralNPUTileSizeSelectionFootprint` duplicates part of
-  `CoralNPUMatrixCodegen`'s eligibility checks to count DTCM scratch tiles and
+  `CoreIntNPUTileSizeSelectionFootprint` duplicates part of
+  `CoreIntNPUMatrixCodegen`'s eligibility checks to count DTCM scratch tiles and
   does not count the $16 \times 32$ FP32 scratch tile of the BF16 `vecmat` path
   (see [DTCM Tiling](tiling_and_promotion.md#84-todos)).
 - **`ConvolutionToIGEMM` Placement & Allowlist (§2.0)**: `ConvolutionToIGEMMPass`
-  currently runs in global `Preprocessing` with an inactive `"coralnpu"`
+  currently runs in global `Preprocessing` with an inactive `"coreintnpu"`
   affinity filter. Enabling implicit GEMM requires moving it after placement (or
   into target configuration) with an allowlist that excludes depthwise and
   dilated convolutions.
 - **Per-Precision Zvt Sub-Extension Gating (`TODO(zvt)`)**: Pre-HAL placement,
-  DTCM tiling/footprint estimation, `CoralNPUMatrixCodegen`, and `iree-0006`
+  DTCM tiling/footprint estimation, `CoreIntNPUMatrixCodegen`, and `iree-0006`
   currently gate only on `+zvtbase` (§3). Checking per-precision flags
   (`+zvtf32f32mm`, `+zvtf16f32mm`, `+zvti16i32mm`, `+zvti8i32mm`) will let
   partial-precision Zvt targets fall back to RVV in the compiler instead of

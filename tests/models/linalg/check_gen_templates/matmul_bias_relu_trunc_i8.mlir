@@ -1,5 +1,5 @@
 // An i8 x i8 -> i32 matmul with a fused bias add, relu and truncation to i8.
-// On CoralNPU, it covers the DTCM promotion of the bias tile, the output
+// On CoreIntNPU, it covers the DTCM promotion of the bias tile, the output
 // staging of a fused consumer, and (with a large K) the split-K accumulator.
 #map = affine_map<(d0, d1) -> (d0, d1)>
 #bias_map = affine_map<(d0, d1) -> (d1)>

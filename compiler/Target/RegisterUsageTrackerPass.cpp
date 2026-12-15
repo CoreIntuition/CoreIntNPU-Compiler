@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -31,7 +32,7 @@
 
 using namespace llvm;
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 namespace {
 
 bool isVectorRegister(StringRef regName) {
@@ -86,7 +87,7 @@ class RegisterUsageTracker : public MachineFunctionPass {
       : MachineFunctionPass(ID), collector_(collector) {}
 
   StringRef getPassName() const override {
-    return "CoralNPU Register Usage Tracker Pass";
+    return "CoreIntNPU Register Usage Tracker Pass";
   }
 
   void getAnalysisUsage(AnalysisUsage &analysisUsage) const override {
@@ -195,4 +196,4 @@ MachineFunctionPass *createRegisterUsageTrackerPass(
   return new RegisterUsageTracker(collector);
 }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

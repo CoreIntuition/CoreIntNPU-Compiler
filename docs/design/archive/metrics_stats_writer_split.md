@@ -2,7 +2,7 @@
 
 - **Author(s)**: Shaked Flur
 - **Component Doc(s)**: [metrics.md](../metrics.md) *(updated in chained CL 2)*
-- **Roadmap**: [CoralNPU Metrics Roadmap][metrics-roadmap] *(Track 1, item 2 —
+- **Roadmap**: [CoreIntNPU Metrics Roadmap][metrics-roadmap] *(Track 1, item 2 —
   Runtime Stats Writer Modularization)*
 - **Bug(s)**: None *(searched component 2161972; no open runtime stats-writer or
   CMake unit-test issues found)*
@@ -22,7 +22,7 @@ multi-run rollups, partial-counter suppression, JSON escaping, and column
 alignment unverified. Meanwhile, `metrics/tests/CMakeLists.txt` skips `runtime/`
 entirely, so host C tests like `metrics/tests/runtime/stack_peak_test.c` never
 run under CMake `ctest -L "ci"`. This change implements Track 1, item 2 of the
-[CoralNPU Metrics Roadmap][metrics-roadmap], keeping `metrics/runtime/`
+[CoreIntNPU Metrics Roadmap][metrics-roadmap], keeping `metrics/runtime/`
 `stack_peak.*`, compiler passes, and `runtime/sim/fpga/` untouched.
 
 We split the writer into a thin thread-safe coordinator and two single-threaded,
@@ -35,7 +35,7 @@ CMake.
 
 - **Goals**:
   - Separate JSON serialization and `pretty` aggregation/rendering into focused
-    C libraries with byte-for-byte identical `coralnpu.stats.v1` JSON and
+    C libraries with byte-for-byte identical `coreintnpu.stats.v1` JSON and
     `pretty` output, ready for simulator telemetry (Track 1 #3) and FPGA
     profiling (Track 4 #10).
   - Unify per-export and grand-total rollup logic via one private monoidal merge
@@ -56,7 +56,7 @@ CMake.
     `metrics/runtime/firmware_memory.{h,c}` (single caller sharing
     `stats->mutex`).
   - Adopting GoogleTest (`iree::testing::gtest`) for runtime C tests (zero
-    CoralNPU tests use GTest, and plain C `main(void)` checks C header
+    CoreIntNPU tests use GTest, and plain C `main(void)` checks C header
     compatibility).
 
 ---
@@ -67,7 +67,7 @@ Consider a device running two dispatches of an export on `mpact`. Before each
 dispatch, the HAL device calls `stats_writer.c`'s `begin_dispatch`, which reads
 the cached ELF layout under `stats->mutex` and allocates a dispatch collector.
 After execution, `end_dispatch` acquires `stats->mutex`. In `json` mode, it
-resets a reusable `iree_string_builder_t`, formats one `coralnpu.stats.v1` line
+resets a reusable `iree_string_builder_t`, formats one `coreintnpu.stats.v1` line
 via `stats_json`, and emits the buffer with one `fwrite` and `fflush`. In
 `pretty` mode, it records the dispatch into `stats_pretty`. On `destroy` in
 `pretty` mode, `stats_writer.c` formats the table via `stats_pretty` (which
@@ -76,7 +76,7 @@ and cleans up.
 
 - **Pure JSON Formatter & Schema Ownership ([metrics.md §1.4](../metrics.md),
   `metrics/runtime/stats_{json,writer}.h`)**: Moving
-  `IREE_HAL_CORALNPU_STATS_SCHEMA` and its schema contract from `stats_writer.h`
+  `IREE_HAL_COREINTNPU_STATS_SCHEMA` and its schema contract from `stats_writer.h`
   to `stats_json.h` keeps the JSON contract beside its serializer and avoids a
   Bazel target dependency cycle without adding transitive includes. Internally,
   `metrics/runtime/stats_json.c` appends fixed-order fields directly into
@@ -85,7 +85,7 @@ and cleans up.
   inside `cycles` inline.
 - **Private Aggregation & Pretty Table Formatting
   ([metrics.md §1.4](../metrics.md), `metrics/runtime/stats_pretty.h`)**:
-  `stats_pretty.{h,c}` keeps `iree_hal_coralnpu_stats_entry_t` opaque and owns
+  `stats_pretty.{h,c}` keeps `iree_hal_coreintnpu_stats_entry_t` opaque and owns
   first-seen per-export grouping, a single private monoidal `entry_merge` helper
   shared by `record` and `(total)` rollup (deleting the 15 inline total
   variables so Track 1 #3 and Track 4 #10 add reductions in one place), and a
@@ -131,7 +131,7 @@ and cleans up.
   diff with `void` formatters, but couples formatters to `<stdio.h>`, requires
   `tmpfile()` in unit tests, and loses single-`fwrite` atomicity on unbuffered
   `stderr`.
-- **Keep `IREE_HAL_CORALNPU_STATS_SCHEMA` in `stats_writer.h` (passing `schema`
+- **Keep `IREE_HAL_COREINTNPU_STATS_SCHEMA` in `stats_writer.h` (passing `schema`
   or `#include`ing `stats_json.h`)**: Passing `schema` splits the schema spec
   from `stats_json.c` with a redundant argument; including `stats_json.h` leaks
   transitive headers when zero callers outside `stats_json.c` use the macro.
@@ -152,8 +152,8 @@ and cleans up.
 ## 3. Implementation & Verification Plan
 
 - [x] **Step 1 (`metrics/runtime/stats_{json,pretty}.{h,c}`)**: Implement
-  `iree_hal_coralnpu_stats_format_json_record` (`\u%04x` escaping, optional-key
-  omission) and `iree_hal_coralnpu_stats_pretty_{initialize,deinitialize,record,format}`
+  `iree_hal_coreintnpu_stats_format_json_record` (`\u%04x` escaping, optional-key
+  omission) and `iree_hal_coreintnpu_stats_pretty_{initialize,deinitialize,record,format}`
   (opaque `stats_entry_t`, single private monoidal `entry_merge`, shared
   column-width table), guarding empty string views.
 - [x] **Step 2 (`metrics/runtime/stats_writer.{h,c}`,
@@ -198,7 +198,7 @@ and cleans up.
 
 - **3-module consolidation (`stats_pretty` owns private aggregation)**: After
   Minimalist and Skeptical lens review against the
-  [CoralNPU Metrics Roadmap][metrics-roadmap], folded
+  [CoreIntNPU Metrics Roadmap][metrics-roadmap], folded
   `stats_aggregate.{h,c}` privately into `stats_pretty.{h,c}` with a single
   `entry_merge` helper and opaque `stats_entry_t`, removing the 120-line
   `stats_aggregate.h`, `stats_aggregate_test.c`, and impossible synthetic-state
@@ -220,6 +220,6 @@ and cleans up.
 
 - *(None — upcoming runtime telemetry and FPGA timing extensions are tracked in
   [metrics.md](../metrics.md) `## TODOs` and the
-  [CoralNPU Metrics Roadmap][metrics-roadmap].)*
+  [CoreIntNPU Metrics Roadmap][metrics-roadmap].)*
 
 [metrics-roadmap]: https://docs.google.com/document/d/1rsSJH-8OgeOK8DVD-aNpmV_5VUq-Fgae-OMTGllg06o/edit?usp=sharing&resourcekey=0-U1bbtWMxLDkVScXejQ-wjA

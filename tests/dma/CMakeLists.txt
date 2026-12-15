@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-if(NOT IREE_BUILD_TESTS OR NOT TARGET coralnpu_runtime::sim::simulator_mpact)
+if(NOT IREE_BUILD_TESTS OR NOT TARGET coreintnpu_runtime::sim::simulator_mpact)
   return()
 endif()
 
@@ -20,7 +20,7 @@ include("${CMAKE_SOURCE_DIR}/crt/rv32.cmake")
 
 set(_DMA_COMMON_HDRS
   "${CMAKE_CURRENT_SOURCE_DIR}/dma_test_common.h"
-  "${CMAKE_SOURCE_DIR}/crt/coralnpu_dma.h"
+  "${CMAKE_SOURCE_DIR}/crt/coreintnpu_dma.h"
 )
 
 # Standalone CRT-only guest ELFs
@@ -39,7 +39,7 @@ coreintnpu_add_rv32_elf(
   OUT dma_runtime_highmem_test.elf
   HDRS ${_DMA_COMMON_HDRS}
   COPTS "-DEXPECTED_DMA_BASE=0x00202000u"
-  LINKER_SCRIPT "${CMAKE_BINARY_DIR}/crt/coralnpu_tcm_highmem.ld"
+  LINKER_SCRIPT "${CMAKE_BINARY_DIR}/crt/coreintnpu_tcm_highmem.ld"
   OUT_PATH_VAR _DMA_RUNTIME_HIGHMEM_ELF
 )
 
@@ -81,7 +81,7 @@ coreintnpu_add_rv32_elf(
   NAME tests_dma_dispatch_test_elf
   SRC dma_dispatch_test.c
   OUT dma_dispatch_test.elf
-  HDRS "${CMAKE_SOURCE_DIR}/crt/coralnpu_dma.h"
+  HDRS "${CMAKE_SOURCE_DIR}/crt/coreintnpu_dma.h"
   DISPATCH
   OUT_PATH_VAR _DMA_DISPATCH_ELF
 )
@@ -90,14 +90,14 @@ coreintnpu_add_rv32_elf(
   NAME tests_dma_dispatch_highmem_test_elf
   SRC dma_dispatch_test.c
   OUT dma_dispatch_highmem_test.elf
-  HDRS "${CMAKE_SOURCE_DIR}/crt/coralnpu_dma.h"
+  HDRS "${CMAKE_SOURCE_DIR}/crt/coreintnpu_dma.h"
   DISPATCH
-  LINKER_SCRIPT "${CMAKE_BINARY_DIR}/crt/coralnpu_tcm_highmem.ld"
+  LINKER_SCRIPT "${CMAKE_BINARY_DIR}/crt/coreintnpu_tcm_highmem.ld"
   OUT_PATH_VAR _DMA_DISPATCH_HIGHMEM_ELF
 )
 
 set(_SIM_LD_PATH
-  "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coralnpu_runtime/sim"
+  "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coreintnpu_runtime/sim"
 )
 
 # Shared standalone DMA host runner
@@ -114,11 +114,11 @@ target_include_directories(tests_dma_sim_runner PRIVATE
   "${CMAKE_SOURCE_DIR}"
 )
 target_link_libraries(tests_dma_sim_runner PRIVATE
-  coralnpu_runtime::sim::simulator
-  coralnpu_runtime::sim::simulator_mpact
+  coreintnpu_runtime::sim::simulator
+  coreintnpu_runtime::sim::simulator_mpact
 )
 add_dependencies(tests_dma_sim_runner
-  coralnpu_simulator_mpact_staged
+  coreintnpu_simulator_mpact_staged
   tests_dma_runtime_test_elf
   tests_dma_runtime_highmem_test_elf
   tests_dma_runtime_nowait_test_elf
@@ -137,7 +137,7 @@ function(_add_dma_sim_ctest name elf_path expect_hex)
     COMMAND $<TARGET_FILE:tests_dma_sim_runner> "${elf_path}" --expect "${expect_hex}"
   )
   set_tests_properties("${_TEST_NAME}" PROPERTIES
-    LABELS "ci;driver=coralnpu;simulator=mpact;target=coralnpu;tests/dma"
+    LABELS "ci;driver=coreintnpu;simulator=mpact;target=coreintnpu;tests/dma"
     ENVIRONMENT "LD_LIBRARY_PATH=${_SIM_LD_PATH}"
     TIMEOUT 120
   )
@@ -163,14 +163,14 @@ target_include_directories(tests_dma_dispatch_test PRIVATE
   "${CMAKE_SOURCE_DIR}"
 )
 target_link_libraries(tests_dma_dispatch_test PRIVATE
-  coralnpu_runtime::sim::simulation
-  coralnpu_runtime::sim::simulator
-  coralnpu_runtime::sim::simulator_mpact
+  coreintnpu_runtime::sim::simulation
+  coreintnpu_runtime::sim::simulator
+  coreintnpu_runtime::sim::simulator_mpact
   iree::base
   iree::hal::local::executable_library
 )
 add_dependencies(tests_dma_dispatch_test
-  coralnpu_simulator_mpact_staged
+  coreintnpu_simulator_mpact_staged
   tests_dma_dispatch_test_elf
   tests_dma_dispatch_highmem_test_elf
 )
@@ -185,7 +185,7 @@ add_test(
     "${_DMA_DISPATCH_HIGHMEM_ELF}"
 )
 set_tests_properties("tests/dma/dma_dispatch_test" PROPERTIES
-  LABELS "ci;driver=coralnpu;simulator=mpact;target=coralnpu;tests/dma"
+  LABELS "ci;driver=coreintnpu;simulator=mpact;target=coreintnpu;tests/dma"
   ENVIRONMENT "LD_LIBRARY_PATH=${_SIM_LD_PATH}"
   TIMEOUT 120
 )

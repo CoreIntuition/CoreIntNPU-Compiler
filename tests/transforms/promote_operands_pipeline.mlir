@@ -1,26 +1,26 @@
 // RUN: %iree_compile --compile-to=executable-targets \
-// RUN:   --coralnpu-roofline-speedup-threshold=0 \
-// RUN:   --coralnpu-target-cpu-features=+m,+f,+zvl128b,+zve32f %s | FileCheck %s
+// RUN:   --coreintnpu-roofline-speedup-threshold=0 \
+// RUN:   --coreintnpu-target-cpu-features=+m,+f,+zvl128b,+zve32f %s | FileCheck %s
 // RUN: %iree_compile --compile-to=executable-targets \
-// RUN:   --coralnpu-roofline-speedup-threshold=0 --coralnpu-dtcm-size-kb=12 \
-// RUN:   --coralnpu-target-cpu-features=+m,+f,+zvl128b,+zve32f %s 2>/dev/null \
+// RUN:   --coreintnpu-roofline-speedup-threshold=0 --coreintnpu-dtcm-size-kb=12 \
+// RUN:   --coreintnpu-target-cpu-features=+m,+f,+zvl128b,+zve32f %s 2>/dev/null \
 // RUN:   | FileCheck %s --check-prefix=SMALL
 // RUN: %iree_compile --compile-to=executable-targets \
-// RUN:   --coralnpu-roofline-speedup-threshold=0 \
-// RUN:   --coralnpu-target-cpu-features=+m,+f,+zvl128b,+zve32f \
-// RUN:   --mlir-print-ir-after=coralnpu-lower-dtcm-copies %s -o /dev/null 2> %t
+// RUN:   --coreintnpu-roofline-speedup-threshold=0 \
+// RUN:   --coreintnpu-target-cpu-features=+m,+f,+zvl128b,+zve32f \
+// RUN:   --mlir-print-ir-after=coreintnpu-lower-dtcm-copies %s -o /dev/null 2> %t
 // RUN: FileCheck %s --check-prefix=COPIES < %t
 // RUN: FileCheck %s --check-prefix=NOGENERIC < %t
 
-// The DTCM promotion (CoralNPUPromoteOperands) through the whole codegen
+// The DTCM promotion (CoreIntNPUPromoteOperands) through the whole codegen
 // pipeline: iree-llvmcpu-assign-workgroup-local-memory packs the DTCM buffers,
 // and the export gets their size (workgroup_local_memory). The size must fit in
 // the DTCM tile budget: 24 KB for the default 32 KB DTCM (CHECK), and 4 KB for a
 // 12 KB DTCM (SMALL). The buffers are the buffers of the footprint model of
-// CoralNPUTileSizeSelectionDTCM (see tile_size_selection_dtcm.mlir). The target
+// CoreIntNPUTileSizeSelectionDTCM (see tile_size_selection_dtcm.mlir). The target
 // has no Zvt: on a target with Zvt, most of these contractions are Zvt roots,
 // which get no promotion.
-// CoralNPULowerDTCMCopies lowers the copies between memory and DTCM to loops of
+// CoreIntNPULowerDTCMCopies lowers the copies between memory and DTCM to loops of
 // vector loads and stores (COPIES), and no linalg copy stays (NOGENERIC).
 
 // NOGENERIC-NOT: linalg.generic
@@ -106,7 +106,7 @@ func.func @matmul_narrow_lhs(%a: tensor<64x128xi8>, %b: tensor<128x8xf32>) -> te
 }
 
 // bf16 matmul with an f32 accumulator and a fused truncation to bf16 (as after
-// CoralNPUPromoteBF16Accumulator): A 2x224 bf16 + B 224x32 bf16 + output 2x32
+// CoreIntNPUPromoteBF16Accumulator): A 2x224 bf16 + B 224x32 bf16 + output 2x32
 // bf16 = 15360 B. The f32 accumulator stays in registers.
 // CHECK-LABEL: hal.executable.export public @matmul_bf16_trunc_dispatch_0
 //       CHECK:   <workgroup_size = [1 : index, 1 : index, 1 : index], workgroup_local_memory = 15360>

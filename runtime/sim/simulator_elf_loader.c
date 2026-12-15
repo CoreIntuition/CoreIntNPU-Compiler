@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,10 +20,10 @@
 #include <inttypes.h>
 
 #include "iree/hal/local/elf/elf_types.h"
-#include "runtime/driver/coralnpu_executable.h"
+#include "runtime/driver/coreintnpu_executable.h"
 #include "runtime/sim/simulator_api.h"
 
-static bool iree_hal_coralnpu_range_fits(uint32_t base, uint32_t size,
+static bool iree_hal_coreintnpu_range_fits(uint32_t base, uint32_t size,
                                          uint32_t address, size_t length) {
   uint64_t begin = address;
   uint64_t end = begin + length;
@@ -32,19 +33,19 @@ static bool iree_hal_coralnpu_range_fits(uint32_t base, uint32_t size,
   return begin >= region_begin && end >= begin && end <= region_end;
 }
 
-void iree_hal_coralnpu_simulator_zero_mem(coralnpu_simulator_t *sim,
+void iree_hal_coreintnpu_simulator_zero_mem(coreintnpu_simulator_t *sim,
                                           uint32_t address, size_t size) {
   static const uint8_t zeros[16384] = {0};
   while (size != 0) {
     size_t chunk = size < sizeof(zeros) ? size : sizeof(zeros);
-    coralnpu_simulator_write_mem(sim, address, zeros, chunk);
+    coreintnpu_simulator_write_mem(sim, address, zeros, chunk);
     address += (uint32_t)chunk;
     size -= chunk;
   }
 }
 
 // FNV-1a hash over the whole ELF image.
-static uint64_t iree_hal_coralnpu_hash_elf(iree_const_byte_span_t elf_image) {
+static uint64_t iree_hal_coreintnpu_hash_elf(iree_const_byte_span_t elf_image) {
   uint64_t h = 14695981039346656037ull;
   for (size_t i = 0; i < elf_image.data_length; ++i) {
     h = (h ^ elf_image.data[i]) * 1099511628211ull;
@@ -54,12 +55,12 @@ static uint64_t iree_hal_coralnpu_hash_elf(iree_const_byte_span_t elf_image) {
 
 // Writes |phdr|'s data and zeroes the rest, stopping at |heap_start| if it is
 // in the zeroed part.
-static void iree_hal_coralnpu_load_segment(coralnpu_simulator_t *sim,
+static void iree_hal_coreintnpu_load_segment(coreintnpu_simulator_t *sim,
                                            const uint8_t *data,
                                            const iree_elf32_phdr_t *phdr,
                                            uint32_t heap_start) {
   if (phdr->p_filesz != 0) {
-    coralnpu_simulator_write_mem(sim, phdr->p_paddr, data + phdr->p_offset,
+    coreintnpu_simulator_write_mem(sim, phdr->p_paddr, data + phdr->p_offset,
                                  phdr->p_filesz);
   }
   uint32_t zero_begin = phdr->p_paddr + phdr->p_filesz;
@@ -67,34 +68,34 @@ static void iree_hal_coralnpu_load_segment(coralnpu_simulator_t *sim,
   // The runtime writes the heap data it uses, and the stack (after the heap)
   // is the firmware's own.
   if (heap_start >= zero_begin && heap_start < zero_end) zero_end = heap_start;
-  iree_hal_coralnpu_simulator_zero_mem(sim, zero_begin, zero_end - zero_begin);
+  iree_hal_coreintnpu_simulator_zero_mem(sim, zero_begin, zero_end - zero_begin);
 }
 
 // Reads an optional |symbol_name|, leaving |*out_value| untouched if absent.
-static void iree_hal_coralnpu_read_optional_symbol(
+static void iree_hal_coreintnpu_read_optional_symbol(
     iree_const_byte_span_t elf_image, const char *symbol_name,
     uint32_t *out_value) {
-  iree_status_ignore(iree_hal_coralnpu_executable_find_symbol(
+  iree_status_ignore(iree_hal_coreintnpu_executable_find_symbol(
       elf_image, symbol_name, out_value, NULL));
 }
 
-iree_status_t iree_hal_coralnpu_simulator_load_elf_with_layout(
-    coralnpu_simulator_t *sim, iree_const_byte_span_t elf_image,
-    iree_hal_coralnpu_simulator_elf_layout_t *out_layout) {
+iree_status_t iree_hal_coreintnpu_simulator_load_elf_with_layout(
+    coreintnpu_simulator_t *sim, iree_const_byte_span_t elf_image,
+    iree_hal_coreintnpu_simulator_elf_layout_t *out_layout) {
   IREE_ASSERT_ARGUMENT(out_layout);
 
-  // Guarded by |iree_hal_coralnpu_simulator_mutex| in simulator_backend.c.
+  // Guarded by |iree_hal_coreintnpu_simulator_mutex| in simulator_backend.c.
   static struct {
     const uint8_t *data;
     iree_host_size_t len;
     uint64_t hash;
-    iree_hal_coralnpu_simulator_elf_layout_t layout;
+    iree_hal_coreintnpu_simulator_elf_layout_t layout;
   } elf_meta_cache[256];
   static uint32_t elf_meta_count = 0;
 
   const uint8_t *data = elf_image.data;
   const iree_elf32_ehdr_t *ehdr = (const iree_elf32_ehdr_t *)data;
-  const uint64_t elf_hash = iree_hal_coralnpu_hash_elf(elf_image);
+  const uint64_t elf_hash = iree_hal_coreintnpu_hash_elf(elf_image);
   for (uint32_t c = 0; c < elf_meta_count; ++c) {
     if (elf_meta_cache[c].data == data &&
         elf_meta_cache[c].len == elf_image.data_length &&
@@ -104,7 +105,7 @@ iree_status_t iree_hal_coralnpu_simulator_load_elf_with_layout(
             (const iree_elf32_phdr_t *)(data + ehdr->e_phoff +
                                         i * sizeof(iree_elf32_phdr_t));
         if (phdr->p_type == IREE_ELF_PT_LOAD && phdr->p_memsz != 0) {
-          iree_hal_coralnpu_load_segment(
+          iree_hal_coreintnpu_load_segment(
               sim, data, phdr, elf_meta_cache[c].layout.heap_start_addr);
         }
       }
@@ -118,13 +119,13 @@ iree_status_t iree_hal_coralnpu_simulator_load_elf_with_layout(
   uint32_t itcm_size = 8 * 1024;
   uint32_t dtcm_start = 0x00010000u;
   uint32_t dtcm_size = 32 * 1024;
-  iree_hal_coralnpu_read_optional_symbol(elf_image, "__itcm_start",
+  iree_hal_coreintnpu_read_optional_symbol(elf_image, "__itcm_start",
                                          &itcm_start);
-  iree_hal_coralnpu_read_optional_symbol(elf_image, "__itcm_size", &itcm_size);
-  iree_hal_coralnpu_read_optional_symbol(elf_image, "__dtcm_start",
+  iree_hal_coreintnpu_read_optional_symbol(elf_image, "__itcm_size", &itcm_size);
+  iree_hal_coreintnpu_read_optional_symbol(elf_image, "__dtcm_start",
                                          &dtcm_start);
-  iree_hal_coralnpu_read_optional_symbol(elf_image, "__dtcm_size", &dtcm_size);
-  IREE_RETURN_IF_ERROR(iree_hal_coralnpu_executable_find_symbol(
+  iree_hal_coreintnpu_read_optional_symbol(elf_image, "__dtcm_size", &dtcm_size);
+  IREE_RETURN_IF_ERROR(iree_hal_coreintnpu_executable_find_symbol(
       elf_image, "__heap_start", &out_layout->heap_start_addr, NULL));
 
   bool entry_is_executable = false;
@@ -138,9 +139,9 @@ iree_status_t iree_hal_coralnpu_simulator_load_elf_with_layout(
       continue;
     }
 
-    if (!iree_hal_coralnpu_range_fits(itcm_start, itcm_size, phdr->p_paddr,
+    if (!iree_hal_coreintnpu_range_fits(itcm_start, itcm_size, phdr->p_paddr,
                                       phdr->p_memsz) &&
-        !iree_hal_coralnpu_range_fits(dtcm_start, dtcm_size, phdr->p_paddr,
+        !iree_hal_coreintnpu_range_fits(dtcm_start, dtcm_size, phdr->p_paddr,
                                       phdr->p_memsz)) {
       return iree_make_status(IREE_STATUS_OUT_OF_RANGE,
                               "ELF PT_LOAD segment at 0x%08" PRIx32
@@ -154,7 +155,7 @@ iree_status_t iree_hal_coralnpu_simulator_load_elf_with_layout(
       entry_is_executable = true;
     }
 
-    iree_hal_coralnpu_load_segment(sim, data, phdr,
+    iree_hal_coreintnpu_load_segment(sim, data, phdr,
                                    out_layout->heap_start_addr);
   }
 
@@ -167,22 +168,22 @@ iree_status_t iree_hal_coralnpu_simulator_load_elf_with_layout(
 
   out_layout->start_pc = ehdr->e_entry;
 
-  IREE_RETURN_IF_ERROR(iree_hal_coralnpu_executable_find_symbol(
-      elf_image, "coralnpu_dispatch_request",
+  IREE_RETURN_IF_ERROR(iree_hal_coreintnpu_executable_find_symbol(
+      elf_image, "coreintnpu_dispatch_request",
       &out_layout->dispatch_request_addr, &out_layout->dispatch_request_size));
 
-  IREE_RETURN_IF_ERROR(iree_hal_coralnpu_executable_find_symbol(
+  IREE_RETURN_IF_ERROR(iree_hal_coreintnpu_executable_find_symbol(
       elf_image, "__heap_end", &out_layout->heap_end_addr, NULL));
 
-  if (!iree_hal_coralnpu_range_fits(dtcm_start, dtcm_size,
+  if (!iree_hal_coreintnpu_range_fits(dtcm_start, dtcm_size,
                                     out_layout->dispatch_request_addr,
                                     out_layout->dispatch_request_size)) {
     return iree_make_status(IREE_STATUS_OUT_OF_RANGE,
-                            "CoralNPU dispatch request is outside DTCM");
+                            "CoreIntNPU dispatch request is outside DTCM");
   }
 
   if (out_layout->heap_end_addr < out_layout->heap_start_addr ||
-      !iree_hal_coralnpu_range_fits(
+      !iree_hal_coreintnpu_range_fits(
           dtcm_start, dtcm_size, out_layout->heap_start_addr,
           out_layout->heap_end_addr - out_layout->heap_start_addr)) {
     return iree_make_status(IREE_STATUS_OUT_OF_RANGE,
