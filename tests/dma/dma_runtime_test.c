@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -15,12 +16,12 @@
 // Positive DmaCore test: live CSR aperture check, DDR<->DTCM transfers, partial
 // tail-beat masking, single-flight busy guard, alignment/length validation,
 // sticky hardware error blocking + recovery, invalid-offset/width CSR access
-// faults, and idle wait_done(). Linked under both coralnpu_tcm.ld and
-// coralnpu_tcm_highmem.ld with explicit -DEXPECTED_DMA_BASE.
+// faults, and idle wait_done(). Linked under both coreintnpu_tcm.ld and
+// coreintnpu_tcm_highmem.ld with explicit -DEXPECTED_DMA_BASE.
 
 #include <stdint.h>
 
-#include "crt/coralnpu_dma.h"
+#include "crt/coreintnpu_dma.h"
 #include "tests/dma/dma_test_common.h"
 
 #ifndef EXPECTED_DMA_BASE
@@ -160,10 +161,10 @@ static int expect_store_fault_vs2r(uint32_t addr) {
 // Spins briefly so an erroneously started async 1-beat transfer would show up
 // in STATUS or destination memory on asynchronous hardware as well as MPACT.
 static void spin_for_async_check(void) {
-  coralnpu_dma_fence();
+  coreintnpu_dma_fence();
   for (volatile uint32_t i = 0; i < ASYNC_SPIN_ITERS; ++i) {
   }
-  coralnpu_dma_fence();
+  coreintnpu_dma_fence();
 }
 
 // Runs all DmaCore runtime checks; returns 0 on success or the failed step.
@@ -171,18 +172,18 @@ static int run(void) {
   // Verify __dma_base against the explicit build-supplied address and confirm
   // the aperture behaves as a live DmaCore CSR block rather than plain RAM
   // (XFER_CFG resets to 1, CTRL masks write-only CLEAR_ERROR on readback, and
-  // coralnpu_dma_clear_error() preserves CTRL.ENABLE == 0 when disabled).
-  if (coralnpu_dma_base() != EXPECTED_DMA_BASE) return 1;
-  if (REG32(CORALNPU_DMA_CTRL) != 0u || REG32(CORALNPU_DMA_XFER_CFG) != 1u) {
+  // coreintnpu_dma_clear_error() preserves CTRL.ENABLE == 0 when disabled).
+  if (coreintnpu_dma_base() != EXPECTED_DMA_BASE) return 1;
+  if (REG32(COREINTNPU_DMA_CTRL) != 0u || REG32(COREINTNPU_DMA_XFER_CFG) != 1u) {
     return 1;
   }
-  coralnpu_dma_clear_error();
-  if (REG32(CORALNPU_DMA_CTRL) != 0u) return 1;
-  REG32(CORALNPU_DMA_CTRL) =
-      CORALNPU_DMA_CTRL_ENABLE | CORALNPU_DMA_CTRL_CLEAR_ERROR;
-  if (REG32(CORALNPU_DMA_CTRL) != CORALNPU_DMA_CTRL_ENABLE) return 1;
-  REG32(CORALNPU_DMA_CTRL) = 0u;
-  if (REG32(CORALNPU_DMA_CTRL) != 0u) return 1;
+  coreintnpu_dma_clear_error();
+  if (REG32(COREINTNPU_DMA_CTRL) != 0u) return 1;
+  REG32(COREINTNPU_DMA_CTRL) =
+      COREINTNPU_DMA_CTRL_ENABLE | COREINTNPU_DMA_CTRL_CLEAR_ERROR;
+  if (REG32(COREINTNPU_DMA_CTRL) != COREINTNPU_DMA_CTRL_ENABLE) return 1;
+  REG32(COREINTNPU_DMA_CTRL) = 0u;
+  if (REG32(COREINTNPU_DMA_CTRL) != 0u) return 1;
 
   for (int i = 0; i < TEST_SIZE; ++i) {
     ddr_src[i] = 0xA5A50000u + (uint32_t)i;
@@ -191,22 +192,22 @@ static int run(void) {
   }
 
   // DDR -> DTCM.
-  if (coralnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf, DDR_SRC,
-                              sizeof(dtcm_buf)) != CORALNPU_DMA_OK) {
+  if (coreintnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf, DDR_SRC,
+                              sizeof(dtcm_buf)) != COREINTNPU_DMA_OK) {
     return 2;
   }
-  if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) return 3;
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) return 3;
   for (int i = 0; i < TEST_SIZE; ++i) {
     if (dtcm_buf[i] != 0xA5A50000u + (uint32_t)i) return 4;
     dtcm_buf[i] += 1;
   }
 
   // DTCM -> DDR.
-  if (coralnpu_dma_copy_async(DDR_DST, (uint32_t)(uintptr_t)dtcm_buf,
-                              sizeof(dtcm_buf)) != CORALNPU_DMA_OK) {
+  if (coreintnpu_dma_copy_async(DDR_DST, (uint32_t)(uintptr_t)dtcm_buf,
+                              sizeof(dtcm_buf)) != COREINTNPU_DMA_OK) {
     return 5;
   }
-  if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) return 6;
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) return 6;
   for (int i = 0; i < TEST_SIZE; ++i) {
     if (ddr_dst[i] != 0xA5A50001u + (uint32_t)i) return 7;
   }
@@ -217,11 +218,11 @@ static int run(void) {
     ddr_src_bytes[b] = (uint8_t)(0x80u + b);
     ddr_dst_bytes[b] = TAIL_CANARY;
   }
-  if (coralnpu_dma_copy_async(DDR_DST, DDR_SRC, TAIL_BYTES) !=
-      CORALNPU_DMA_OK) {
+  if (coreintnpu_dma_copy_async(DDR_DST, DDR_SRC, TAIL_BYTES) !=
+      COREINTNPU_DMA_OK) {
     return 8;
   }
-  if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) return 9;
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) return 9;
   for (uint32_t b = 0; b < TAIL_BYTES; ++b) {
     if (ddr_dst_bytes[b] != (uint8_t)(0x80u + b)) return 10;
   }
@@ -230,124 +231,124 @@ static int run(void) {
   }
 
   // A start issued while a transfer is outstanding must be refused.
-  if (coralnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf, DDR_SRC,
-                              sizeof(dtcm_buf)) != CORALNPU_DMA_OK) {
+  if (coreintnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf, DDR_SRC,
+                              sizeof(dtcm_buf)) != COREINTNPU_DMA_OK) {
     return 12;
   }
-  if (!coralnpu_dma_busy()) return 13;
-  if (coralnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf, DDR_SRC,
-                              sizeof(dtcm_buf)) != CORALNPU_DMA_EBUSY) {
+  if (!coreintnpu_dma_busy()) return 13;
+  if (coreintnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf, DDR_SRC,
+                              sizeof(dtcm_buf)) != COREINTNPU_DMA_EBUSY) {
     return 14;
   }
-  if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) return 15;
-  if (coralnpu_dma_busy()) return 16;
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) return 15;
+  if (coreintnpu_dma_busy()) return 16;
 
   // Length bounds: 0 and > 24-bit max (using +17 so 24-bit truncation would be
   // non-zero if unchecked).
-  if (coralnpu_dma_copy_async(DDR_DST, DDR_SRC, 0u) != CORALNPU_DMA_EINVAL) {
+  if (coreintnpu_dma_copy_async(DDR_DST, DDR_SRC, 0u) != COREINTNPU_DMA_EINVAL) {
     return 17;
   }
-  if (coralnpu_dma_copy_async(DDR_DST, DDR_SRC, CORALNPU_DMA_LEN_MASK + 17u) !=
-      CORALNPU_DMA_EINVAL) {
+  if (coreintnpu_dma_copy_async(DDR_DST, DDR_SRC, COREINTNPU_DMA_LEN_MASK + 17u) !=
+      COREINTNPU_DMA_EINVAL) {
     return 18;
   }
 
   // Independent 16-byte alignment checks on dst and src (including 4B/8B
   // offsets that only fail the full 16B mask).
-  if (coralnpu_dma_copy_async(DDR_DST + 4u, DDR_SRC, 64u) !=
-      CORALNPU_DMA_EINVAL) {
+  if (coreintnpu_dma_copy_async(DDR_DST + 4u, DDR_SRC, 64u) !=
+      COREINTNPU_DMA_EINVAL) {
     return 19;
   }
-  if (coralnpu_dma_copy_async(DDR_DST, DDR_SRC + 8u, 64u) !=
-      CORALNPU_DMA_EINVAL) {
+  if (coreintnpu_dma_copy_async(DDR_DST, DDR_SRC + 8u, 64u) !=
+      COREINTNPU_DMA_EINVAL) {
     return 20;
   }
 
   // Unreachable tl_host targets (ITCM, Core CSR, DMA CSR, 32-bit address wrap,
   // and strided ITCM source) must report EHARDWARE with sticky XFER_ERROR.
   uint32_t buf_addr = (uint32_t)(uintptr_t)dtcm_buf;
-  uint32_t csr_base = (EXPECTED_DMA_BASE == CORALNPU_DMA_HIGHMEM_BASE)
+  uint32_t csr_base = (EXPECTED_DMA_BASE == COREINTNPU_DMA_HIGHMEM_BASE)
                           ? 0x00200000u
                           : 0x00030000u;
   uint32_t bad_addrs[4] = {
       0x00000000u,
       csr_base,
       EXPECTED_DMA_BASE,
-      (EXPECTED_DMA_BASE == CORALNPU_DMA_HIGHMEM_BASE) ? 0x00002000u
+      (EXPECTED_DMA_BASE == COREINTNPU_DMA_HIGHMEM_BASE) ? 0x00002000u
                                                        : 0x00001FF0u,
   };
   for (uint32_t k = 0; k < 4u; ++k) {
-    if (coralnpu_dma_copy_async(buf_addr, bad_addrs[k], 16u) !=
-        CORALNPU_DMA_OK) {
+    if (coreintnpu_dma_copy_async(buf_addr, bad_addrs[k], 16u) !=
+        COREINTNPU_DMA_OK) {
       return 21;
     }
-    if (coralnpu_dma_wait_done() != CORALNPU_DMA_EHARDWARE) return 22;
-    if (coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_XFER_ERROR) return 23;
-    coralnpu_dma_clear_error();
-    if (coralnpu_dma_error_flags() != 0u ||
-        REG32(CORALNPU_DMA_CTRL) != CORALNPU_DMA_CTRL_ENABLE) {
+    if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_EHARDWARE) return 22;
+    if (coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_XFER_ERROR) return 23;
+    coreintnpu_dma_clear_error();
+    if (coreintnpu_dma_error_flags() != 0u ||
+        REG32(COREINTNPU_DMA_CTRL) != COREINTNPU_DMA_CTRL_ENABLE) {
       return 24;
     }
   }
 
-  if (coralnpu_dma_copy_async(0x00000000u, DDR_SRC, 64u) != CORALNPU_DMA_OK ||
-      coralnpu_dma_wait_done() != CORALNPU_DMA_EHARDWARE ||
-      coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_XFER_ERROR) {
+  if (coreintnpu_dma_copy_async(0x00000000u, DDR_SRC, 64u) != COREINTNPU_DMA_OK ||
+      coreintnpu_dma_wait_done() != COREINTNPU_DMA_EHARDWARE ||
+      coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_XFER_ERROR) {
     return 25;
   }
-  coralnpu_dma_clear_error();
+  coreintnpu_dma_clear_error();
 
   // Two-beat transfer across 0xFFFFFFF0 -> 0x100000000 wraps 32-bit space.
-  if (coralnpu_dma_copy_async(buf_addr, 0xFFFFFFF0u, 32u) != CORALNPU_DMA_OK ||
-      coralnpu_dma_wait_done() != CORALNPU_DMA_EHARDWARE ||
-      coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_XFER_ERROR) {
+  if (coreintnpu_dma_copy_async(buf_addr, 0xFFFFFFF0u, 32u) != COREINTNPU_DMA_OK ||
+      coreintnpu_dma_wait_done() != COREINTNPU_DMA_EHARDWARE ||
+      coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_XFER_ERROR) {
     return 26;
   }
-  coralnpu_dma_clear_error();
+  coreintnpu_dma_clear_error();
 
   // Strided de-interleave xfer_error (both src and dst), plus sticky
   // XFER_ERROR blocking a valid START and single-store CTRL = ENABLE | START |
   // CLEAR_ERROR clearing the error and running a 16B copy.
-  if (coralnpu_dma_deinterleave_async(buf_addr, 0x00000000u, /*size_bytes=*/32u,
+  if (coreintnpu_dma_deinterleave_async(buf_addr, 0x00000000u, /*size_bytes=*/32u,
                                       /*elem_width_log2=*/0u,
-                                      /*n_areas=*/2u) != CORALNPU_DMA_OK ||
-      coralnpu_dma_wait_done() != CORALNPU_DMA_EHARDWARE ||
-      coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_XFER_ERROR) {
+                                      /*n_areas=*/2u) != COREINTNPU_DMA_OK ||
+      coreintnpu_dma_wait_done() != COREINTNPU_DMA_EHARDWARE ||
+      coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_XFER_ERROR) {
     return 27;
   }
-  coralnpu_dma_clear_error();
-  if (coralnpu_dma_deinterleave_async(0x00000000u, DDR_SRC, /*size_bytes=*/32u,
+  coreintnpu_dma_clear_error();
+  if (coreintnpu_dma_deinterleave_async(0x00000000u, DDR_SRC, /*size_bytes=*/32u,
                                       /*elem_width_log2=*/0u,
-                                      /*n_areas=*/2u) != CORALNPU_DMA_OK ||
-      coralnpu_dma_wait_done() != CORALNPU_DMA_EHARDWARE ||
-      coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_XFER_ERROR) {
+                                      /*n_areas=*/2u) != COREINTNPU_DMA_OK ||
+      coreintnpu_dma_wait_done() != COREINTNPU_DMA_EHARDWARE ||
+      coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_XFER_ERROR) {
     return 28;
   }
   ddr_src[0] = 0x55667788u;
   ddr_dst[0] = 0x99AABBCCu;
-  REG32(CORALNPU_DMA_SRC_ADDR) = DDR_SRC;
-  REG32(CORALNPU_DMA_DST_ADDR) = DDR_DST;
-  REG32(CORALNPU_DMA_LEN_FLAGS) = 16u;
-  REG32(CORALNPU_DMA_XFER_CFG) = 1u;
-  REG32(CORALNPU_DMA_CTRL) = CORALNPU_DMA_CTRL_ENABLE | CORALNPU_DMA_CTRL_START;
-  if ((REG32(CORALNPU_DMA_STATUS) &
-       (CORALNPU_DMA_STATUS_BUSY | CORALNPU_DMA_STATUS_DONE)) != 0u) {
+  REG32(COREINTNPU_DMA_SRC_ADDR) = DDR_SRC;
+  REG32(COREINTNPU_DMA_DST_ADDR) = DDR_DST;
+  REG32(COREINTNPU_DMA_LEN_FLAGS) = 16u;
+  REG32(COREINTNPU_DMA_XFER_CFG) = 1u;
+  REG32(COREINTNPU_DMA_CTRL) = COREINTNPU_DMA_CTRL_ENABLE | COREINTNPU_DMA_CTRL_START;
+  if ((REG32(COREINTNPU_DMA_STATUS) &
+       (COREINTNPU_DMA_STATUS_BUSY | COREINTNPU_DMA_STATUS_DONE)) != 0u) {
     return 28;
   }
   spin_for_async_check();
-  if (coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_XFER_ERROR ||
+  if (coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_XFER_ERROR ||
       ddr_dst[0] != 0x99AABBCCu) {
     return 28;
   }
-  REG32(CORALNPU_DMA_CTRL) = CORALNPU_DMA_CTRL_ENABLE |
-                             CORALNPU_DMA_CTRL_START |
-                             CORALNPU_DMA_CTRL_CLEAR_ERROR;
-  while ((REG32(CORALNPU_DMA_STATUS) & CORALNPU_DMA_STATUS_BUSY) != 0u ||
-         (REG32(CORALNPU_DMA_STATUS) &
-          (CORALNPU_DMA_STATUS_DONE | CORALNPU_DMA_STATUS_ERROR)) == 0u) {
+  REG32(COREINTNPU_DMA_CTRL) = COREINTNPU_DMA_CTRL_ENABLE |
+                             COREINTNPU_DMA_CTRL_START |
+                             COREINTNPU_DMA_CTRL_CLEAR_ERROR;
+  while ((REG32(COREINTNPU_DMA_STATUS) & COREINTNPU_DMA_STATUS_BUSY) != 0u ||
+         (REG32(COREINTNPU_DMA_STATUS) &
+          (COREINTNPU_DMA_STATUS_DONE | COREINTNPU_DMA_STATUS_ERROR)) == 0u) {
   }
-  coralnpu_dma_fence();
-  if (REG32(CORALNPU_DMA_STATUS) != CORALNPU_DMA_STATUS_DONE ||
+  coreintnpu_dma_fence();
+  if (REG32(COREINTNPU_DMA_STATUS) != COREINTNPU_DMA_STATUS_DONE ||
       ddr_dst[0] != 0x55667788u) {
     return 28;
   }
@@ -357,55 +358,55 @@ static int run(void) {
   // blocking a valid START without CLEAR_ERROR, and each cfg_error clause.
   ddr_src[0] = 0x778899AAu;
   ddr_dst[0] = 0x11223344u;
-  REG32(CORALNPU_DMA_SRC_ADDR) = DDR_SRC;
-  REG32(CORALNPU_DMA_DST_ADDR) = DDR_DST;
-  REG32(CORALNPU_DMA_LEN_FLAGS) = 16u;
-  REG32(CORALNPU_DMA_XFER_CFG) = 1u;
-  REG32(CORALNPU_DMA_CTRL) = CORALNPU_DMA_CTRL_START;
-  if ((REG32(CORALNPU_DMA_STATUS) & CORALNPU_DMA_STATUS_BUSY) != 0u) return 29;
+  REG32(COREINTNPU_DMA_SRC_ADDR) = DDR_SRC;
+  REG32(COREINTNPU_DMA_DST_ADDR) = DDR_DST;
+  REG32(COREINTNPU_DMA_LEN_FLAGS) = 16u;
+  REG32(COREINTNPU_DMA_XFER_CFG) = 1u;
+  REG32(COREINTNPU_DMA_CTRL) = COREINTNPU_DMA_CTRL_START;
+  if ((REG32(COREINTNPU_DMA_STATUS) & COREINTNPU_DMA_STATUS_BUSY) != 0u) return 29;
   spin_for_async_check();
-  REG32(CORALNPU_DMA_CTRL) = CORALNPU_DMA_CTRL_ENABLE;
+  REG32(COREINTNPU_DMA_CTRL) = COREINTNPU_DMA_CTRL_ENABLE;
   spin_for_async_check();
-  if (REG32(CORALNPU_DMA_STATUS) != CORALNPU_DMA_STATUS_DONE ||
+  if (REG32(COREINTNPU_DMA_STATUS) != COREINTNPU_DMA_STATUS_DONE ||
       ddr_dst[0] != 0x11223344u) {
     return 29;
   }
 
-  REG32(CORALNPU_DMA_SRC_ADDR) = DDR_SRC + 4u;
-  REG32(CORALNPU_DMA_DST_ADDR) = DDR_DST;
-  REG32(CORALNPU_DMA_CTRL) = CORALNPU_DMA_CTRL_ENABLE | CORALNPU_DMA_CTRL_START;
-  if (coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_ALIGN_ERROR) return 30;
-  coralnpu_dma_clear_error();
+  REG32(COREINTNPU_DMA_SRC_ADDR) = DDR_SRC + 4u;
+  REG32(COREINTNPU_DMA_DST_ADDR) = DDR_DST;
+  REG32(COREINTNPU_DMA_CTRL) = COREINTNPU_DMA_CTRL_ENABLE | COREINTNPU_DMA_CTRL_START;
+  if (coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_ALIGN_ERROR) return 30;
+  coreintnpu_dma_clear_error();
 
-  REG32(CORALNPU_DMA_SRC_ADDR) = DDR_SRC;
-  REG32(CORALNPU_DMA_DST_ADDR) = DDR_DST + 4u;
-  REG32(CORALNPU_DMA_CTRL) = CORALNPU_DMA_CTRL_ENABLE | CORALNPU_DMA_CTRL_START;
-  if (coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_ALIGN_ERROR) return 31;
+  REG32(COREINTNPU_DMA_SRC_ADDR) = DDR_SRC;
+  REG32(COREINTNPU_DMA_DST_ADDR) = DDR_DST + 4u;
+  REG32(COREINTNPU_DMA_CTRL) = COREINTNPU_DMA_CTRL_ENABLE | COREINTNPU_DMA_CTRL_START;
+  if (coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_ALIGN_ERROR) return 31;
 
   // Without CLEAR_ERROR, a valid START must be ignored, keep BUSY/DONE low on
   // both synchronous and asynchronous hardware, and retain ALIGN_ERROR.
   ddr_dst[0] = 0x11223344u;
-  REG32(CORALNPU_DMA_DST_ADDR) = DDR_DST;
-  REG32(CORALNPU_DMA_CTRL) = CORALNPU_DMA_CTRL_ENABLE | CORALNPU_DMA_CTRL_START;
-  if ((REG32(CORALNPU_DMA_STATUS) &
-       (CORALNPU_DMA_STATUS_BUSY | CORALNPU_DMA_STATUS_DONE)) != 0u) {
+  REG32(COREINTNPU_DMA_DST_ADDR) = DDR_DST;
+  REG32(COREINTNPU_DMA_CTRL) = COREINTNPU_DMA_CTRL_ENABLE | COREINTNPU_DMA_CTRL_START;
+  if ((REG32(COREINTNPU_DMA_STATUS) &
+       (COREINTNPU_DMA_STATUS_BUSY | COREINTNPU_DMA_STATUS_DONE)) != 0u) {
     return 32;
   }
   spin_for_async_check();
-  if ((REG32(CORALNPU_DMA_STATUS) &
-       (CORALNPU_DMA_STATUS_BUSY | CORALNPU_DMA_STATUS_DONE)) != 0u ||
+  if ((REG32(COREINTNPU_DMA_STATUS) &
+       (COREINTNPU_DMA_STATUS_BUSY | COREINTNPU_DMA_STATUS_DONE)) != 0u ||
       ddr_dst[0] != 0x11223344u ||
-      coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_ALIGN_ERROR) {
+      coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_ALIGN_ERROR) {
     return 32;
   }
-  coralnpu_dma_clear_error();
+  coreintnpu_dma_clear_error();
 
   // Independent cfg_error clauses: bad_mode, bad_elem_size, len==0,
   // (strided && area_size==0 via 24-bit AREA_SIZE mask), n_areas==0, and
   // n_areas==17, plus CSR readbacks on DST_ADDR, LEN_FLAGS, and AREA_SIZE.
-  REG32(CORALNPU_DMA_AREA_SIZE) = 0x01ABCDEFu;
-  if (REG32(CORALNPU_DMA_AREA_SIZE) != 0x00ABCDEFu ||
-      REG32(CORALNPU_DMA_DST_ADDR) != DDR_DST) {
+  REG32(COREINTNPU_DMA_AREA_SIZE) = 0x01ABCDEFu;
+  if (REG32(COREINTNPU_DMA_AREA_SIZE) != 0x00ABCDEFu ||
+      REG32(COREINTNPU_DMA_DST_ADDR) != DDR_DST) {
     return 33;
   }
   const struct {
@@ -421,37 +422,37 @@ static int run(void) {
       {32u, 17u, 16u},
   };
   for (uint32_t k = 0; k < 6u; ++k) {
-    REG32(CORALNPU_DMA_LEN_FLAGS) = bad_cfgs[k].len_flags;
-    REG32(CORALNPU_DMA_XFER_CFG) = bad_cfgs[k].n_areas;
-    REG32(CORALNPU_DMA_AREA_SIZE) = bad_cfgs[k].area_size;
-    if (REG32(CORALNPU_DMA_LEN_FLAGS) != bad_cfgs[k].len_flags ||
-        REG32(CORALNPU_DMA_AREA_SIZE) !=
-            (bad_cfgs[k].area_size & CORALNPU_DMA_LEN_MASK)) {
+    REG32(COREINTNPU_DMA_LEN_FLAGS) = bad_cfgs[k].len_flags;
+    REG32(COREINTNPU_DMA_XFER_CFG) = bad_cfgs[k].n_areas;
+    REG32(COREINTNPU_DMA_AREA_SIZE) = bad_cfgs[k].area_size;
+    if (REG32(COREINTNPU_DMA_LEN_FLAGS) != bad_cfgs[k].len_flags ||
+        REG32(COREINTNPU_DMA_AREA_SIZE) !=
+            (bad_cfgs[k].area_size & COREINTNPU_DMA_LEN_MASK)) {
       return 33;
     }
-    REG32(CORALNPU_DMA_CTRL) =
-        CORALNPU_DMA_CTRL_ENABLE | CORALNPU_DMA_CTRL_START;
-    if (coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_CFG_ERROR) return 33;
-    if (k + 1u < 6u) coralnpu_dma_clear_error();
+    REG32(COREINTNPU_DMA_CTRL) =
+        COREINTNPU_DMA_CTRL_ENABLE | COREINTNPU_DMA_CTRL_START;
+    if (coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_CFG_ERROR) return 33;
+    if (k + 1u < 6u) coreintnpu_dma_clear_error();
   }
-  REG32(CORALNPU_DMA_AREA_SIZE) = 0u;
+  REG32(COREINTNPU_DMA_AREA_SIZE) = 0u;
 
   // Leaving CFG_ERROR latched from k=5: next driver transfer must NOT silently
   // clear it (RTL Requirement 8); wait_done() must report EHARDWARE with
   // CFG_ERROR preserved and destination untouched until explicit clear_error().
   ddr_dst[0] = 0xCAFEBABEu;
-  if (coralnpu_dma_copy_async(DDR_DST, DDR_SRC, 64u) != CORALNPU_DMA_OK) {
+  if (coreintnpu_dma_copy_async(DDR_DST, DDR_SRC, 64u) != COREINTNPU_DMA_OK) {
     return 34;
   }
-  if (coralnpu_dma_wait_done() != CORALNPU_DMA_EHARDWARE ||
-      coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_CFG_ERROR ||
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_EHARDWARE ||
+      coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_CFG_ERROR ||
       ddr_dst[0] != 0xCAFEBABEu) {
     return 35;
   }
-  coralnpu_dma_clear_error();
-  if (coralnpu_dma_copy_async(DDR_DST, DDR_SRC, 64u) != CORALNPU_DMA_OK ||
-      coralnpu_dma_wait_done() != CORALNPU_DMA_OK ||
-      coralnpu_dma_error_flags() != 0u || ddr_dst[0] != ddr_src[0]) {
+  coreintnpu_dma_clear_error();
+  if (coreintnpu_dma_copy_async(DDR_DST, DDR_SRC, 64u) != COREINTNPU_DMA_OK ||
+      coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK ||
+      coreintnpu_dma_error_flags() != 0u || ddr_dst[0] != ddr_src[0]) {
     return 36;
   }
 
@@ -465,34 +466,34 @@ static int run(void) {
                    : "=r"(saved_mtvec)
                    : "r"((uintptr_t)dma_test_trap_handler)
                    : "memory");
-  uint32_t saved_ctrl = REG32(CORALNPU_DMA_CTRL);
-  uint32_t saved_src = REG32(CORALNPU_DMA_SRC_ADDR);
+  uint32_t saved_ctrl = REG32(COREINTNPU_DMA_CTRL);
+  uint32_t saved_src = REG32(COREINTNPU_DMA_SRC_ADDR);
   int fault_ok =
       expect_load_fault_u32(EXPECTED_DMA_BASE + 0x20u) &&
       expect_load_fault_u32(EXPECTED_DMA_BASE + 0xFFCu) &&
       expect_load_fault_u8(EXPECTED_DMA_BASE + 0x01u) &&
       expect_store_fault_u32(EXPECTED_DMA_BASE + 0x20u, 0x12345678u) &&
-      expect_store_fault_u8(CORALNPU_DMA_SRC_ADDR + 0x01u, 0xFFu) &&
+      expect_store_fault_u8(COREINTNPU_DMA_SRC_ADDR + 0x01u, 0xFFu) &&
       expect_load_fault_vl2r(EXPECTED_DMA_BASE + 0x20u) &&
       expect_store_fault_vs2r(EXPECTED_DMA_BASE + 0x20u);
-#if CORALNPU_DMA_ISSUE_MODE == CORALNPU_DMA_ISSUE_DEFERRED
+#if COREINTNPU_DMA_ISSUE_MODE == COREINTNPU_DMA_ISSUE_DEFERRED
   fault_ok = fault_ok && expect_load_fault_u32(EXPECTED_DMA_BASE + 0x02u) &&
-             expect_load_fault_u8(CORALNPU_DMA_STATUS) &&
+             expect_load_fault_u8(COREINTNPU_DMA_STATUS) &&
              expect_store_fault_u32(EXPECTED_DMA_BASE + 0x02u, 0x12345678u) &&
-             expect_store_fault_u8(CORALNPU_DMA_SRC_ADDR, 0xFFu);
-#endif  // CORALNPU_DMA_ISSUE_MODE
-  fault_ok = fault_ok && REG32(CORALNPU_DMA_CTRL) == saved_ctrl &&
-             REG32(CORALNPU_DMA_SRC_ADDR) == saved_src;
+             expect_store_fault_u8(COREINTNPU_DMA_SRC_ADDR, 0xFFu);
+#endif  // COREINTNPU_DMA_ISSUE_MODE
+  fault_ok = fault_ok && REG32(COREINTNPU_DMA_CTRL) == saved_ctrl &&
+             REG32(COREINTNPU_DMA_SRC_ADDR) == saved_src;
   g_trap_count = 0u;
-  REG32(CORALNPU_DMA_STATUS) = 0xFFFFFFFFu;
-  REG32(CORALNPU_DMA_PASS_REM) = 0xFFFFFFFFu;
+  REG32(COREINTNPU_DMA_STATUS) = 0xFFFFFFFFu;
+  REG32(COREINTNPU_DMA_PASS_REM) = 0xFFFFFFFFu;
   fault_ok = fault_ok && (g_trap_count == 0u) &&
-             REG32(CORALNPU_DMA_STATUS) == CORALNPU_DMA_STATUS_DONE &&
-             REG32(CORALNPU_DMA_PASS_REM) == 0u;
-  if (EXPECTED_DMA_BASE == CORALNPU_DMA_HIGHMEM_BASE) {
+             REG32(COREINTNPU_DMA_STATUS) == COREINTNPU_DMA_STATUS_DONE &&
+             REG32(COREINTNPU_DMA_PASS_REM) == 0u;
+  if (EXPECTED_DMA_BASE == COREINTNPU_DMA_HIGHMEM_BASE) {
     // On highmem builds 0x00032000 is ITCM, not DmaCore: a 32-bit read at
     // 0x00032020 must not trap as an undefined DmaCore offset.
-    volatile uint32_t itcm_word = REG32(CORALNPU_DMA_DEFAULT_BASE + 0x20u);
+    volatile uint32_t itcm_word = REG32(COREINTNPU_DMA_DEFAULT_BASE + 0x20u);
     (void)itcm_word;
     fault_ok = fault_ok && (g_trap_count == 0u);
   }
@@ -500,7 +501,7 @@ static int run(void) {
   if (!fault_ok) return 37;
 
   // A wait with nothing outstanding is a no-op, not an error.
-  if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) return 38;
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) return 38;
 
   return 0;
 }

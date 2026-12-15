@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -29,8 +30,8 @@ function(parse_instance_to_suffix INSTANCE_STR OUT_VAR)
   set(${OUT_VAR} "${TEMP}" PARENT_SCOPE)
 endfunction()
 
-# coralnpu_check_test()
-function(coralnpu_check_test)
+# coreintnpu_check_test()
+function(coreintnpu_check_test)
   if(NOT IREE_BUILD_TESTS)
     return()
   endif()
@@ -59,10 +60,10 @@ function(coralnpu_check_test)
     SRC
       "${_RULE_SRC}"
     FLAGS
-      "--iree-hal-target-backends=coralnpu"
+      "--iree-hal-target-backends=coreintnpu"
       ${_RULE_COMPILER_FLAGS}
     DEPENDS
-      coralnpu_crt_project
+      coreintnpu_crt_project
       ${_RULE_DEPENDS}
     COMPILE_TOOL
       "iree-compile"
@@ -83,8 +84,8 @@ function(coralnpu_check_test)
       "--module=${_MODULE_FILE_NAME}"
       ${_RULE_RUNNER_ARGS}
     LABELS
-      "driver=coralnpu"
-      "target=coralnpu"
+      "driver=coreintnpu"
+      "target=coreintnpu"
       "ci"
       ${_RULE_LABELS}
     TIMEOUT
@@ -95,7 +96,7 @@ function(coralnpu_check_test)
   set_property(
     TEST "${_PACKAGE_PATH}/${_RULE_NAME}"
     APPEND PROPERTY ENVIRONMENT
-      "LD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coralnpu_runtime/sim"
+      "LD_LIBRARY_PATH=${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coreintnpu_runtime/sim"
   )
 endfunction()
 
@@ -185,7 +186,7 @@ function(check_gen_tests)
 
     set(TEST_NAME "${_RULE_NAME}_${SUFFIX}")
 
-    coralnpu_check_test(
+    coreintnpu_check_test(
       NAME
         "${TEST_NAME}"
       SRC

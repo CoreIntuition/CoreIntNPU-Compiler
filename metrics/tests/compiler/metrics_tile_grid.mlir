@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -15,25 +16,25 @@
 // Tile grid of the root op of each dispatch: its loop ranges, and its
 // workgroup, DTCM and vector tile sizes.
 
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu --coralnpu-dump-metrics-format=pretty --coralnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu --coralnpu-dump-metrics-format=json --coralnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s --check-prefix=CHECK-JSON
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu --coreintnpu-dump-metrics-format=pretty --coreintnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu --coreintnpu-dump-metrics-format=json --coreintnpu-dump-metrics-dir=- %s -o /dev/null | FileCheck %s --check-prefix=CHECK-JSON
 
 // The whole matmul fits DTCM, and its vector tile is the 32x32 Zvt tile, a
 // 2x2 grid of 16x16 Zvt tiles.
-// CHECK-LABEL: CoralNPU Metrics: matmul_dispatch_0
+// CHECK-LABEL: CoreIntNPU Metrics: matmul_dispatch_0
 // CHECK:         tile_grid: {"dtcm":[64,64,128],"loops":[64,64,128],"op":"linalg.matmul","vector":[32,32,1],"workgroup":[64,64,128],"zvt_grid":[2,2]}
 
 // The large matmul is split into 32x128 DTCM tiles, which are also the
 // workgroup tiles; K is streamed one step at a time.
-// CHECK-LABEL: CoralNPU Metrics: matmul_large_dispatch_0
+// CHECK-LABEL: CoreIntNPU Metrics: matmul_large_dispatch_0
 // CHECK:         tile_grid: {"dtcm":[32,128,512],"loops":[256,256,512],"op":"linalg.matmul","vector":[32,32,1],"workgroup":[32,128,512],"zvt_grid":[2,2]}
 
 // The elementwise add is collapsed to one loop.
-// CHECK-LABEL: CoralNPU Metrics: add_dispatch_0
+// CHECK-LABEL: CoreIntNPU Metrics: add_dispatch_0
 // CHECK:         tile_grid: {"dtcm":[1536],"loops":[6144],"op":"linalg.generic","vector":[32],"workgroup":[1536]}
 
 // Dynamic loop ranges have no compile-time tile grid.
-// CHECK-LABEL: CoralNPU Metrics: matmul_dynamic_dispatch_0
+// CHECK-LABEL: CoreIntNPU Metrics: matmul_dynamic_dispatch_0
 // CHECK-NOT:     tile_grid:
 
 // CHECK-JSON:      "name": "matmul_dispatch_0_matmul_64x64x128_f32",

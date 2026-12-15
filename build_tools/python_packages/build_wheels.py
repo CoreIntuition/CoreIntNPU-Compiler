@@ -12,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Pure-CMake packaging script for CoralNPU dist tarball and Python wheels.
+"""Pure-CMake packaging script for CoreIntNPU dist tarball and Python wheels.
 
 Replaces build_tools/bazel/{BUILD.bazel,create_wheel.py,python_packages/*}.
 """
@@ -102,7 +102,7 @@ def _copy_real(src: str, dst: str, executable: bool = False) -> None:
 
 def build_compiler_wheel(args) -> None:
   with tempfile.TemporaryDirectory(prefix="coreintnpu_compiler_whl_") as stage:
-    pkg_root = os.path.join(stage, "coralnpu")
+    pkg_root = os.path.join(stage, "coreintnpu")
     comp_dir = os.path.join(pkg_root, "compiler")
     libs_dir = os.path.join(comp_dir, "_mlir_libs")
     crt_dir = os.path.join(pkg_root, "crt")
@@ -124,7 +124,7 @@ def build_compiler_wheel(args) -> None:
         dst_path = os.path.join(comp_dir, rel)
         _copy_real(src_path, dst_path)
 
-    # Rewrite iree.compiler -> coralnpu.compiler
+    # Rewrite iree.compiler -> coreintnpu.compiler
     core_py = os.path.join(comp_dir, "tools", "core.py")
     if os.path.isfile(core_py):
       with open(core_py, "r", encoding="utf-8") as f:
@@ -140,21 +140,21 @@ def build_compiler_wheel(args) -> None:
         p = os.path.join(root, fname)
         with open(p, "r", encoding="utf-8") as f:
           text = f.read()
-        new_text = re.sub(r"iree\.compiler", "coralnpu.compiler", text)
+        new_text = re.sub(r"iree\.compiler", "coreintnpu.compiler", text)
         if new_text != text:
           with open(p, "w", encoding="utf-8") as f:
             f.write(new_text)
 
     with open(os.path.join(comp_dir, "__init__.py"), "w", encoding="utf-8") as f:
       f.write(
-          '"""CoralNPU Compiler Package."""\n'
-          "from coralnpu.compiler import _mlir_libs\n"
+          '"""CoreIntNPU Compiler Package."""\n'
+          "from coreintnpu.compiler import _mlir_libs\n"
           "try:\n"
-          "    from coralnpu.compiler._mlir_libs._site_initialize_0 import *\n"
+          "    from coreintnpu.compiler._mlir_libs._site_initialize_0 import *\n"
           "except Exception:\n"
           "    pass\n"
-          "from coralnpu.compiler.tools.core import compile_str, compile_file\n"
-          "from coralnpu.compiler.tools.binaries import CompilerToolError\n"
+          "from coreintnpu.compiler.tools.core import compile_str, compile_file\n"
+          "from coreintnpu.compiler.tools.binaries import CompilerToolError\n"
       )
 
     # Shared objects and compiler binaries from _mlir_libs
@@ -174,16 +174,16 @@ def build_compiler_wheel(args) -> None:
         os.path.join(tc_bin_dir, "riscv32-unknown-elf-ld"),
         executable=True,
     )
-    for crt_file in ("coralnpu_tcm.ld", "coralnpu_tcm_highmem.ld", "libcoralnpu_crt.a", "libcoralnpu_iree.a"):
+    for crt_file in ("coreintnpu_tcm.ld", "coreintnpu_tcm_highmem.ld", "libcoreintnpu_crt.a", "libcoreintnpu_iree.a"):
       p = os.path.join(args.crt_dir, crt_file)
       if os.path.exists(p):
         _copy_real(p, os.path.join(crt_dir, crt_file))
 
     _create_wheel(
         package_dir=stage,
-        dist_name="coralnpu_compiler",
+        dist_name="coreintnpu_compiler",
         version=args.version,
-        summary="CoralNPU Compiler for IREE",
+        summary="CoreIntNPU Compiler for IREE",
         requires_dist=["numpy", "ml_dtypes"],
         py_tag=args.py_tag,
         output_path=args.output,
@@ -192,7 +192,7 @@ def build_compiler_wheel(args) -> None:
 
 def build_runtime_wheel(args) -> None:
   with tempfile.TemporaryDirectory(prefix="coreintnpu_runtime_whl_") as stage:
-    pkg_root = os.path.join(stage, "coralnpu")
+    pkg_root = os.path.join(stage, "coreintnpu")
     rt_dir = os.path.join(pkg_root, "runtime")
     libs_dir = os.path.join(rt_dir, "_runtime_libs")
     for d in (pkg_root, rt_dir, libs_dir):
@@ -218,21 +218,21 @@ def build_runtime_wheel(args) -> None:
         p = os.path.join(root, fname)
         with open(p, "r", encoding="utf-8") as f:
           text = f.read()
-        text = re.sub(r"iree\.runtime", "coralnpu.runtime", text)
-        text = re.sub(r"iree\._runtime_libs", "coralnpu.runtime._runtime_libs", text)
-        text = re.sub(r"iree\._runtime", "coralnpu.runtime._runtime_libs", text)
-        text = re.sub(r"\.\._runtime\.libs", "coralnpu.runtime._runtime_libs", text)
-        text = re.sub(r"\.\._runtime_libs", "coralnpu.runtime._runtime_libs", text)
+        text = re.sub(r"iree\.runtime", "coreintnpu.runtime", text)
+        text = re.sub(r"iree\._runtime_libs", "coreintnpu.runtime._runtime_libs", text)
+        text = re.sub(r"iree\._runtime", "coreintnpu.runtime._runtime_libs", text)
+        text = re.sub(r"\.\._runtime\.libs", "coreintnpu.runtime._runtime_libs", text)
+        text = re.sub(r"\.\._runtime_libs", "coreintnpu.runtime._runtime_libs", text)
         with open(p, "w", encoding="utf-8") as f:
           f.write(text)
 
     with open(os.path.join(rt_dir, "__init__.py"), "w", encoding="utf-8") as f:
       f.write(
-          '"""CoralNPU Runtime Package."""\n'
+          '"""CoreIntNPU Runtime Package."""\n'
           "import os, sys, types\n"
-          "from coralnpu.runtime.system_api import SystemContext, Config, load_vm_flatbuffer, load_vm_module\n"
-          "from coralnpu.runtime._binding import *\n"
-          "from coralnpu.runtime import array_interop\n"
+          "from coreintnpu.runtime.system_api import SystemContext, Config, load_vm_flatbuffer, load_vm_module\n"
+          "from coreintnpu.runtime._binding import *\n"
+          "from coreintnpu.runtime import array_interop\n"
           'if "iree" not in sys.modules:\n'
           '    sys.modules["iree"] = types.ModuleType("iree")\n'
           'sys.modules["iree"].runtime = sys.modules[__name__]\n'
@@ -245,7 +245,7 @@ def build_runtime_wheel(args) -> None:
       _copy_real(path, os.path.join(libs_dir, os.path.basename(path)), executable=True)
     _copy_real(
         args.mpact_so,
-        os.path.join(libs_dir, "libcoralnpu_simulator_mpact.so"),
+        os.path.join(libs_dir, "libcoreintnpu_simulator_mpact.so"),
         executable=True,
     )
     for exe in (args.iree_run_module, args.iree_benchmark_module):
@@ -254,9 +254,9 @@ def build_runtime_wheel(args) -> None:
 
     _create_wheel(
         package_dir=stage,
-        dist_name="coralnpu_runtime",
+        dist_name="coreintnpu_runtime",
         version=args.version,
-        summary="CoralNPU Runtime for IREE",
+        summary="CoreIntNPU Runtime for IREE",
         requires_dist=["numpy", "ml_dtypes"],
         py_tag=args.py_tag,
         output_path=args.output,
@@ -271,11 +271,11 @@ def build_dist_tar(args) -> None:
       ("bin/iree-run-module", args.iree_run_module, 0o755),
       ("bin/iree-benchmark-module", args.iree_benchmark_module, 0o755),
       ("lib/libIREECompiler.so", args.lib_iree_compiler, 0o755),
-      ("lib/libcoralnpu_simulator_mpact.so", args.mpact_so, 0o755),
+      ("lib/libcoreintnpu_simulator_mpact.so", args.mpact_so, 0o755),
       ("toolchain_rv32/bin/riscv32-unknown-elf-ld",
        os.path.join(args.rv32_toolchain_root, "bin", "riscv32-unknown-elf-ld"), 0o755),
   ]
-  for crt_file in ("coralnpu_tcm.ld", "coralnpu_tcm_highmem.ld", "libcoralnpu_crt.a", "libcoralnpu_iree.a"):
+  for crt_file in ("coreintnpu_tcm.ld", "coreintnpu_tcm_highmem.ld", "libcoreintnpu_crt.a", "libcoreintnpu_iree.a"):
     p = os.path.join(args.crt_dir, crt_file)
     if os.path.exists(p):
       entries.append((f"crt/{crt_file}", p, 0o644))

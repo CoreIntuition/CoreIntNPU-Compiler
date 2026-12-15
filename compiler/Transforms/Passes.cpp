@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,13 +17,13 @@
 
 #include "mlir/Pass/Pass.h"
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 namespace {
 #define GEN_PASS_REGISTRATION
 #include "compiler/Transforms/Passes.h.inc"
 }  // namespace
 
-void registerCoralNPUPasses() { registerPasses(); }
+void registerCoreIntNPUPasses() { registerPasses(); }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

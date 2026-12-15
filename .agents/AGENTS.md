@@ -2,16 +2,16 @@
 
 ## Project Overview & Repository Layout
 
-- **CoralNPU Compiler**: An IREE compiler plugin and HAL runtime driver for
+- **CoreIntNPU Compiler**: An IREE compiler plugin and HAL runtime driver for
   compiling and running ML models (JAX/StableHLO, TFLite/TOSA, Linalg) targeting
-  CoralNPU RISC-V32 (`rv32` + RVV / `zvt` matrix extension).
+  CoreIntNPU RISC-V32 (`rv32` + RVV / `zvt` matrix extension).
 - **Key Directories**:
-  - `compiler/`: IREE compiler target backend (`CoralNPUTarget`), MLIR dialects,
+  - `compiler/`: IREE compiler target backend (`CoreIntNPUTarget`), MLIR dialects,
     passes, tiling, and codegen.
   - `runtime/`: IREE HAL driver and simulator backends (`mpact`, `spike`,
     `verilator`, `fpga`).
   - `crt/`: Bare-metal C runtime and linker scripts for RISC-V32 dispatches.
-  - `pjrt_plugin/`: Multi-device (CPU + CoralNPU) PJRT plugin for JAX JIT
+  - `pjrt_plugin/`: Multi-device (CPU + CoreIntNPU) PJRT plugin for JAX JIT
     execution.
   - `tests/`: Compiler, runtime, and model check tests (`tests/models/linalg/`,
     `tests/models/stablehlo/`).
@@ -19,7 +19,7 @@
     `format-code.sh`, `patch-third_party.sh`).
   - `build_tools/`: Bazel and CMake build rules, packaging, and Python wheel
     definitions.
-  - `third_party/`: Submodules (`iree`, `llvm-project`, `coralnpu`), patched via
+  - `third_party/`: Submodules (`iree`, `llvm-project`, `coreintnpu`), patched via
     root-level `*.patch` files.
 - Refer to `README.md` for full build, simulator, packaging, and test-generation
   workflows.
@@ -225,7 +225,7 @@
 ## Code Formatting & Repository Hygiene
 
 - Update `README.md` whenever you add, rename, or remove user-facing
-  `--coralnpu-*` compiler flags or runtime options.
+  `--coreintnpu-*` compiler flags or runtime options.
 - When adding new top-level C/C++ targets in Bazel, add them to
   `refresh_compile_commands` in `BUILD.bazel`.
 - Format modified code using `./scripts/format-code.sh`.

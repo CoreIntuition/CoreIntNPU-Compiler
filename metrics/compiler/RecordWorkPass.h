@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -25,9 +26,9 @@
 // Standard library:
 #include <memory>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
-// Returns a pass that records, in the `coralnpu.metrics` attribute of each
+// Returns a pass that records, in the `coreintnpu.metrics` attribute of each
 // dispatch function (MetricsAttr.h), the static algorithmic work and logical
 // boundary I/O as `work {read_bytes, write_bytes, gemms?, vector_ops?}`:
 // - `read_bytes` and `write_bytes` sum logical boundary tensor bytes across
@@ -55,6 +56,6 @@ std::unique_ptr<InterfacePass<FunctionOpInterface>> createRecordWorkPass();
 // Registers `RecordWorkPass` with the MLIR pass registry.
 void registerRecordWorkPass();
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 
 #endif  // METRICS_COMPILER_RECORDWORKPASS_H_

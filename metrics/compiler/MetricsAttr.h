@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The `coralnpu.metrics` attribute, through which the metrics passes attach
+// The `coreintnpu.metrics` attribute, through which the metrics passes attach
 // per-dispatch facts to the dispatch functions for the metrics bundle.
 
 #ifndef METRICS_COMPILER_METRICSATTR_H_
@@ -25,14 +26,14 @@
 // LLVM:
 #include "llvm/ADT/StringRef.h"
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 // Name of the discardable attribute through which the metrics passes attach
 // per-dispatch metrics to the dispatch function. The value is a
 // DictionaryAttr; the metrics bundle copies its entries into the entry of the
 // dispatch (MetricsBundle.h). Supported values: integers, floats, strings,
 // booleans, unit, and arrays and dictionaries of those.
-inline constexpr llvm::StringLiteral kMetricsAttrName = "coralnpu.metrics";
+inline constexpr llvm::StringLiteral kMetricsAttrName = "coreintnpu.metrics";
 
 // Returns the entry |key| of the kMetricsAttrName attribute of |funcOp|, or
 // null if there is none.
@@ -42,6 +43,6 @@ Attribute getMetricsEntry(Operation *funcOp, llvm::StringRef key);
 // |value|, keeping the other entries.
 void setMetricsEntry(Operation *funcOp, llvm::StringRef key, Attribute value);
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 
 #endif  // METRICS_COMPILER_METRICSATTR_H_

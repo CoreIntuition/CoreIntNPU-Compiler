@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,7 +19,7 @@
 // (or DONE on highmem) at exit so the next dispatch on the reused simulator
 // verifies per-run CSR reset.
 
-#include "crt/coralnpu_dma.h"
+#include "crt/coreintnpu_dma.h"
 
 // IREE:
 #include "iree/hal/local/executable_library.h"
@@ -44,45 +45,45 @@ static int dma_copy_dispatch(
 
   // Reused simulator must start every dispatch with all DmaCore CSRs in their
   // hardware reset state regardless of what the previous dispatch left behind.
-  if (REG32(CORALNPU_DMA_CTRL) != 0u || REG32(CORALNPU_DMA_STATUS) != 0u ||
-      REG32(CORALNPU_DMA_SRC_ADDR) != 0u ||
-      REG32(CORALNPU_DMA_DST_ADDR) != 0u ||
-      REG32(CORALNPU_DMA_LEN_FLAGS) != 0u ||
-      REG32(CORALNPU_DMA_XFER_CFG) != 1u ||
-      REG32(CORALNPU_DMA_AREA_SIZE) != 0u) {
+  if (REG32(COREINTNPU_DMA_CTRL) != 0u || REG32(COREINTNPU_DMA_STATUS) != 0u ||
+      REG32(COREINTNPU_DMA_SRC_ADDR) != 0u ||
+      REG32(COREINTNPU_DMA_DST_ADDR) != 0u ||
+      REG32(COREINTNPU_DMA_LEN_FLAGS) != 0u ||
+      REG32(COREINTNPU_DMA_XFER_CFG) != 1u ||
+      REG32(COREINTNPU_DMA_AREA_SIZE) != 0u) {
     return 5;
   }
 
   // On highmem dispatches, 0x00032000 is ITCM rather than DmaCore CSR space.
-  if (coralnpu_dma_base() == CORALNPU_DMA_HIGHMEM_BASE &&
-      REG32(CORALNPU_DMA_DEFAULT_BASE) != HIGHMEM_ITCM_SENTINEL) {
+  if (coreintnpu_dma_base() == COREINTNPU_DMA_HIGHMEM_BASE &&
+      REG32(COREINTNPU_DMA_DEFAULT_BASE) != HIGHMEM_ITCM_SENTINEL) {
     return 6;
   }
 
   const uint32_t src = (uint32_t)(uintptr_t)dispatch_state->binding_ptrs[0];
   const uint32_t dst = (uint32_t)(uintptr_t)dispatch_state->binding_ptrs[1];
-  if (coralnpu_dma_copy_async(dst, src, size) != CORALNPU_DMA_OK) {
+  if (coreintnpu_dma_copy_async(dst, src, size) != COREINTNPU_DMA_OK) {
     return 3;
   }
-  if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) return 4;
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) return 4;
 
   // On default dispatches, latch all three sticky error flags plus non-default
   // XFER_CFG and AREA_SIZE; on highmem, leave DONE and address CSRs set from
   // the completed copy so the next dispatch verifies Reset() clears every CSR.
-  if (coralnpu_dma_base() != CORALNPU_DMA_HIGHMEM_BASE) {
-    REG32(CORALNPU_DMA_SRC_ADDR) = 0u;
-    REG32(CORALNPU_DMA_DST_ADDR) = dst;
-    REG32(CORALNPU_DMA_LEN_FLAGS) = 16u;
-    REG32(CORALNPU_DMA_XFER_CFG) = 1u;
-    REG32(CORALNPU_DMA_CTRL) =
-        CORALNPU_DMA_CTRL_ENABLE | CORALNPU_DMA_CTRL_START;
-    REG32(CORALNPU_DMA_SRC_ADDR) = src + 4u;
-    REG32(CORALNPU_DMA_XFER_CFG) = 3u;
-    REG32(CORALNPU_DMA_AREA_SIZE) = 0u;
-    REG32(CORALNPU_DMA_CTRL) =
-        CORALNPU_DMA_CTRL_ENABLE | CORALNPU_DMA_CTRL_START;
-    REG32(CORALNPU_DMA_AREA_SIZE) = 16u;
-    if (coralnpu_dma_error_flags() != CORALNPU_DMA_STATUS_ERROR_FLAGS_MASK) {
+  if (coreintnpu_dma_base() != COREINTNPU_DMA_HIGHMEM_BASE) {
+    REG32(COREINTNPU_DMA_SRC_ADDR) = 0u;
+    REG32(COREINTNPU_DMA_DST_ADDR) = dst;
+    REG32(COREINTNPU_DMA_LEN_FLAGS) = 16u;
+    REG32(COREINTNPU_DMA_XFER_CFG) = 1u;
+    REG32(COREINTNPU_DMA_CTRL) =
+        COREINTNPU_DMA_CTRL_ENABLE | COREINTNPU_DMA_CTRL_START;
+    REG32(COREINTNPU_DMA_SRC_ADDR) = src + 4u;
+    REG32(COREINTNPU_DMA_XFER_CFG) = 3u;
+    REG32(COREINTNPU_DMA_AREA_SIZE) = 0u;
+    REG32(COREINTNPU_DMA_CTRL) =
+        COREINTNPU_DMA_CTRL_ENABLE | COREINTNPU_DMA_CTRL_START;
+    REG32(COREINTNPU_DMA_AREA_SIZE) = 16u;
+    if (coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_ERROR_FLAGS_MASK) {
       return 7;
     }
   }
@@ -110,7 +111,7 @@ static const iree_hal_executable_library_v0_t library = {
         },
 };
 
-// Called by coralnpu_main.c in libcoralnpu_iree.a.
+// Called by coreintnpu_main.c in libcoreintnpu_iree.a.
 const iree_hal_executable_library_header_t* iree_hal_executable_library_query(
     iree_hal_executable_library_version_t max_version,
     const iree_hal_executable_environment_v0_t* environment) {

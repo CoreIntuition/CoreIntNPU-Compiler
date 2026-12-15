@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,8 +19,8 @@
 
 #include "runtime/sim/fpga/simulator.h"
 
-// CoralNPU hardware:
-#include "hw_sim/coralnpu_simulator.h"
+// CoreIntNPU hardware:
+#include "hw_sim/coreintnpu_simulator.h"
 #include "sw/utils/nexus_loader/spi_master.h"
 
 // Standard library:
@@ -188,11 +189,11 @@ class MockFtdi final : public FtdiInterface {
 };
 
 // Returns fast, deterministic options for host unit tests.
-coralnpu::FpgaSimulatorOptions FastOptions(
+coreintnpu::FpgaSimulatorOptions FastOptions(
     std::chrono::milliseconds poll_timeout = std::chrono::milliseconds(5000),
     std::chrono::milliseconds retry_delay = std::chrono::milliseconds(0),
     std::chrono::milliseconds reset_pulse = std::chrono::milliseconds(0)) {
-  coralnpu::FpgaSimulatorOptions options;
+  coreintnpu::FpgaSimulatorOptions options;
   options.poll_timeout = poll_timeout;
   options.retry_delay = retry_delay;
   options.reset_pulse = reset_pulse;
@@ -225,21 +226,21 @@ bool ExpectWriteBeat(const char* test_name, const SpiWriteRecord& record,
 // Pairs a mock FTDI transport with its owning FpgaSimulator instance.
 struct TestHarness {
   MockFtdi* mock = nullptr;
-  std::unique_ptr<CoralNPUSimulator> sim;
+  std::unique_ptr<CoreIntNPUSimulator> sim;
 };
 
 // Creates an FpgaSimulator backed by a fresh MockFtdi with |options|.
 TestHarness MakeHarness(
-    coralnpu::FpgaSimulatorOptions options = FastOptions()) {
+    coreintnpu::FpgaSimulatorOptions options = FastOptions()) {
   auto mock = std::make_unique<MockFtdi>();
   MockFtdi* raw_mock = mock.get();
   return TestHarness{raw_mock,
-                     coralnpu::CreateFpgaSimulator(std::move(mock), options)};
+                     coreintnpu::CreateFpgaSimulator(std::move(mock), options)};
 }
 
 // Checks CreateFpgaSimulator(nullptr) and ReadCoreState(nullptr).
 bool TestNullArguments() {
-  if (coralnpu::CreateFpgaSimulator(/*ftdi=*/nullptr, FastOptions()) !=
+  if (coreintnpu::CreateFpgaSimulator(/*ftdi=*/nullptr, FastOptions()) !=
       nullptr) {
     std::fprintf(stderr,
                  "FAIL TestNullArguments: expected nullptr for null FTDI\n");
@@ -367,7 +368,7 @@ bool TestReadCoreStateCoalescedAndStateless() {
                             0x11111111u, 0x22222222u, 0x87654321u,
                             0x00000003u});
 
-  CoralNPUCoreState state{};
+  CoreIntNPUCoreState state{};
   if (!h.sim->ReadCoreState(&state)) {
     std::fprintf(stderr,
                  "FAIL TestReadCoreStateCoalescedAndStateless: first call "
@@ -568,7 +569,7 @@ bool TestWaitForTerminationTimeoutIdleAndFailing() {
 
 // Checks that ReadCoreState leaves *state unchanged on 1st or 2nd read error.
 bool TestReadCoreStateFailureLeavesStateUnchanged() {
-  CoralNPUCoreState sentinel{};
+  CoreIntNPUCoreState sentinel{};
   sentinel.halted = true;
   sentinel.fault = false;
   sentinel.pc = 0xCAFEBABEu;
@@ -577,7 +578,7 @@ bool TestReadCoreStateFailureLeavesStateUnchanged() {
   sentinel.mcause = 0x0000000Bu;
   sentinel.minstret = 0x00000009ABCDEF01ULL;
 
-  auto matches_sentinel = [&](const CoralNPUCoreState& s) {
+  auto matches_sentinel = [&](const CoreIntNPUCoreState& s) {
     return s.halted == sentinel.halted && s.fault == sentinel.fault &&
            s.pc == sentinel.pc && s.mepc == sentinel.mepc &&
            s.mtval == sentinel.mtval && s.mcause == sentinel.mcause &&
@@ -591,7 +592,7 @@ bool TestReadCoreStateFailureLeavesStateUnchanged() {
     }
     h.mock->EnqueueReadError();
 
-    CoralNPUCoreState state = sentinel;
+    CoreIntNPUCoreState state = sentinel;
     if (h.sim->ReadCoreState(&state) || !matches_sentinel(state) ||
         h.mock->reads.size() != fail_on_call) {
       std::fprintf(stderr,

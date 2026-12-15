@@ -1,6 +1,6 @@
-# CoralNPU Metrics Architecture (`metrics/`)
+# CoreIntNPU Metrics Architecture (`metrics/`)
 
-This document describes the architecture of the CoralNPU telemetry, compiler
+This document describes the architecture of the CoreIntNPU telemetry, compiler
 metrics, and workload reporting subsystem under `metrics/`. For CLI flag and
 environment variable usage, see [metrics/README.md](../../metrics/README.md) and
 [README.md](../../README.md).
@@ -14,19 +14,19 @@ environment variable usage, see [metrics/README.md](../../metrics/README.md) and
 Runtime dispatch telemetry is decoupled from the HAL driver (`runtime/driver/`)
 and simulator backends (`runtime/sim/`) across two narrow C boundaries:
 
-1. **Device-Level Dispatch Observer (`iree_hal_coralnpu_dispatch_observer_t` in
-   `runtime/driver/coralnpu_dispatch_observer.h`)**:
-   - Configured on `iree_hal_coralnpu_device_params_t.dispatch_observer`. Driver
+1. **Device-Level Dispatch Observer (`iree_hal_coreintnpu_dispatch_observer_t` in
+   `runtime/driver/coreintnpu_dispatch_observer.h`)**:
+   - Configured on `iree_hal_coreintnpu_device_params_t.dispatch_observer`. Driver
      registration (`runtime/driver/registration/driver_module.c`) installs the
      default flag-driven observer from `metrics/runtime/stats_flags.h`.
-   - `iree_hal_coralnpu_device_dispatch` (`runtime/driver/coralnpu_device.c`)
+   - `iree_hal_coreintnpu_device_dispatch` (`runtime/driver/coreintnpu_device.c`)
      calls `begin_dispatch` before invoking `exec_backend.dispatch`
-     (`runtime/driver/coralnpu_exec_backend.h`). In `stats_writer.c`,
+     (`runtime/driver/coreintnpu_exec_backend.h`). In `stats_writer.c`,
      `begin_dispatch` looks up or parses and caches the static ELF memory layout
      for `info->dispatch_image` under `stats->mutex` (`firmware_memory.h`) and
      heap-allocates a per-dispatch collector (`hooks.self`) so concurrent
      callers are thread-safe before the backend acquires
-     `iree_hal_coralnpu_simulator_mutex`.
+     `iree_hal_coreintnpu_simulator_mutex`.
    - When `begin_dispatch` succeeds and the backend returns, the device calls
      `end_dispatch` with the dispatch status code (including failed runs) and
      frees the collector. If `begin_dispatch` fails, its error is logged as a
@@ -35,27 +35,27 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
      `end_dispatch` is `NULL`. Any error from `begin_dispatch` or `end_dispatch`
      is logged as a warning to `stderr` and ignored, and the device passes
      `NULL` hooks to the backend whenever no observer is active.
-2. **Simulator-Level Run Hooks (`iree_hal_coralnpu_run_hooks_t` in
-   `runtime/driver/coralnpu_run_hooks.h`)**:
+2. **Simulator-Level Run Hooks (`iree_hal_coreintnpu_run_hooks_t` in
+   `runtime/driver/coreintnpu_run_hooks.h`)**:
    - `iree_hal_simulator_issue_dispatch_inline`
      (`runtime/sim/simulator_inline.c`) invokes `before_run` and `after_run`
-     immediately around `coralnpu_simulator_run`. Hooks are not called if ELF
+     immediately around `coreintnpu_simulator_run`. Hooks are not called if ELF
      loading or `.heap` staging fails before the core runs.
-   - Each hook receives `iree_hal_coralnpu_run_t`, which provides core
+   - Each hook receives `iree_hal_coreintnpu_run_t`, which provides core
      callbacks (`read_mem`, `write_mem`, and optional `set_trace_callback` and
      `set_memory_access_callback`), the `.heap` bump-allocator end address
      (`heap_cursor`), the backend HAL-binding DDR window (`ddr_start`,
-     `ddr_size`, starting at `IREE_HAL_CORALNPU_DDR_START` above any reserved
+     `ddr_size`, starting at `IREE_HAL_COREINTNPU_DDR_START` above any reserved
      guest DMA trace region), and post-run results populated before
      `after_run`: whether the core stopped (`halted`, covering both clean
      `mpause` and hardware fault halt), the backend-captured host cycle delta
      (`cycles`, `0` when unsupported), and a read-only pointer to the single
      post-run mailbox snapshot (`dispatch_request`, `NULL` when `!halted`).
    - `simulator_inline.c` clears both trace and memory-access callbacks right
-     after `coralnpu_simulator_run` (before reading the mailbox or invoking
+     after `coreintnpu_simulator_run` (before reading the mailbox or invoking
      `after_run`), so collector pointers never outlive a dispatch on reused
      simulators. At the start of `MpactSimulator::WaitForTermination()`
-     (upstreamed in `coralnpu_mpact` `0b9e64a0`), MPACT checks
+     (upstreamed in `coreintnpu_mpact` `0b9e64a0`), MPACT checks
      `ObservingDecoder::NeedsCacheInvalidation()` against `has_unwrapped_` and
      `has_wrapped_`. On a mismatch, it calls
      `RiscVTop::InvalidateDecodeCache()` (upstreamed in `mpact-riscv`
@@ -67,13 +67,13 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
    - **Backend-Enforced Cycle Ordering & Beat-Aligned Staging**: On Verilator,
      `read_mem` and `write_mem` advance the simulator cycle counter.
      `simulator_inline.c` enforces this invariant structurally by sampling
-     `coralnpu_simulator_get_cycle_count` immediately before and after
-     `coralnpu_simulator_run`. Sampling runs strictly after `before_run` and
+     `coreintnpu_simulator_get_cycle_count` immediately before and after
+     `coreintnpu_simulator_run`. Sampling runs strictly after `before_run` and
      strictly before the post-run mailbox read and `after_run`. The runner
      passes `run.cycles` and `run.dispatch_request` to `after_run` and reuses
      that single mailbox snapshot for status checks, avoiding a duplicate 96 B
      SPI read per dispatch. Forward-declaring `struct
-     coralnpu_dispatch_request_t` keeps `//runtime/driver:run_hooks` free of
+     coreintnpu_dispatch_request_t` keeps `//runtime/driver:run_hooks` free of
      `crt/` dependencies. Before execution, `simulator_inline.c` validates
      `constant_count` and `binding_count` against IREE's max limits and packs
      `.heap` metadata (`push_constants`, `binding_ptrs`, `binding_lengths`)
@@ -82,12 +82,12 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
      `heap_end_addr` (and any `local_memory_addr`), it zero-pads the wire
      length up to a 16-byte beat without advancing `heap_cursor` (preserving
      exact `memory.heap.used`). It also zeroes 16 bytes at
-     `CORALNPU_DMA_TRACE_ADDR` (statically asserting 16-byte alignment and
+     `COREINTNPU_DMA_TRACE_ADDR` (statically asserting 16-byte alignment and
      size) to avoid trailing read-modify-write SPI reads.
    - **Abnormal Failure Diagnostics**: On timeout (`!halted`), dispatch request
      corruption, or unexpected dispatch status (excluding clean software
-     `CORALNPU_DISPATCH_STATUS_ERROR`), `simulator_inline.c` reads core
-     execution and trap CSRs via `coralnpu_simulator_read_core_state`
+     `COREINTNPU_DISPATCH_STATUS_ERROR`), `simulator_inline.c` reads core
+     execution and trap CSRs via `coreintnpu_simulator_read_core_state`
      (`runtime/sim/simulator_api.h`) and annotates `iree_status_t` with
      `iree_status_annotate_f` (§1.6).
 
@@ -100,7 +100,7 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
                           v                          v
 +----------------------------------+   :   +----------------------------------+
 | HAL DRIVER (runtime/driver/)     |   :   | METRICS (metrics/runtime/)       |
-|  [coralnpu_device.c]             |  [B1] |  [stats_writer.c]                |
+|  [coreintnpu_device.c]             |  [B1] |  [stats_writer.c]                |
 |   1. begin_dispatch(&info) ------+===:==>|   - caches ELF memory layout     |
 |   2. exec_backend.dispatch()     |   :   |   - creates dispatch collector   |
 |   7. end_dispatch(status) -------+===:==>|   - delegates to stats_json      |
@@ -117,10 +117,10 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
 |   6. after_run(&run) ------------+===:==>|     optional stack scan          |
 +-----------------+----------------+   :   +----------------------------------+
                   | 4. run             :
-                  v                    :   [B1] coralnpu_dispatch_observer.h
-+----------------------------------+   :   [B2] coralnpu_run_hooks.h
+                  v                    :   [B1] coreintnpu_dispatch_observer.h
++----------------------------------+   :   [B2] coreintnpu_run_hooks.h
 | FIRMWARE (crt/)                  |   :
-|  [coralnpu_main.c]               |   :
+|  [coreintnpu_main.c]               |   :
 |   5. kernel mcycle/minstret +    |   :
 |      total_cycles -> mailbox     |   :
 +----------------------------------+   :
@@ -128,15 +128,15 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
 
 ### 1.2 Firmware-Measured Counters (`crt/`)
 
-- **64-bit RV32 CSR Reads (`crt/coralnpu_main.c`)**:
-  `coralnpu_read_mcycle()` and `coralnpu_read_minstret()` use the standard
+- **64-bit RV32 CSR Reads (`crt/coreintnpu_main.c`)**:
+  `coreintnpu_read_mcycle()` and `coreintnpu_read_minstret()` use the standard
   RISC-V RV32 `mcycleh` / `mcycle` / `mcycleh` (and `minstreth` / `minstret` /
   `minstreth`) retry loop to guard against 32-bit low-word rollover. Before the
   3D workgroup loop, `main()` samples `mcycle` first and `minstret` second;
   after the loop, it samples `minstret` first and `mcycle` second so the
   `minstret` read sequence does not inflate `instret.kernel`.
-- **Mailbox Layout (`crt/coralnpu_dispatch.h`)**:
-  `coralnpu_dispatch_request_t` is 96 bytes (enforced by `static_assert` and an
+- **Mailbox Layout (`crt/coreintnpu_dispatch.h`)**:
+  `coreintnpu_dispatch_request_t` is 96 bytes (enforced by `static_assert` and an
   ELF symbol-size check in `simulator_inline.c`). It reserves 32 output bytes
   starting at offset 64: `valid_mask`, `kernel_cycles_{lo,hi}`,
   `kernel_instret_{lo,hi}`, `total_cycles_{lo,hi}`, and 4 bytes of
@@ -146,11 +146,11 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
   read-modify-write SPI read on every host dispatch write. After the 3D
   workgroup loop completes, `main()` reuses its post-loop `cycles_end` `mcycle`
   read for `total_cycles_{lo,hi}` and sets
-  `CORALNPU_DISPATCH_VALID_KERNEL_CYCLES` (`1u << 0`),
-  `CORALNPU_DISPATCH_VALID_KERNEL_INSTRET` (`1u << 1`), and
-  `CORALNPU_DISPATCH_VALID_TOTAL_CYCLES` (`1u << 2`). It then writes
-  `CORALNPU_DISPATCH_STATUS_COMPLETE` and halts via 1-instruction `mpause`.
-  Early validation or workgroup failures call `coralnpu_dispatch_fail`, leaving
+  `COREINTNPU_DISPATCH_VALID_KERNEL_CYCLES` (`1u << 0`),
+  `COREINTNPU_DISPATCH_VALID_KERNEL_INSTRET` (`1u << 1`), and
+  `COREINTNPU_DISPATCH_VALID_TOTAL_CYCLES` (`1u << 2`). It then writes
+  `COREINTNPU_DISPATCH_STATUS_COMPLETE` and halts via 1-instruction `mpause`.
+  Early validation or workgroup failures call `coreintnpu_dispatch_fail`, leaving
   `valid_mask = 0`; hardware exceptions likewise leave `valid_mask = 0`.
 - **Host-Precedence Fallback for `cycles.total` (`stats_collector.c`)**:
   `stats_collector.c` prefers backend-captured `run->cycles` whenever
@@ -158,17 +158,17 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
   protects MPACT, where a reused simulator instance does not reset `mcycle`
   between dispatches. On FPGA, `CoreAxi` does not clock-gate on `halted` and
   `mcycle` keeps incrementing during USB-SPI polling after `mpause`, so
-  `coralnpu_simulator_get_cycle_count` returns `0` (`run->cycles == 0`). When
+  `coreintnpu_simulator_get_cycle_count` returns `0` (`run->cycles == 0`). When
   `run->cycles == 0` and `run->dispatch_request` sets
-  `CORALNPU_DISPATCH_VALID_TOTAL_CYCLES`, `stats_collector.c` falls back to
+  `COREINTNPU_DISPATCH_VALID_TOTAL_CYCLES`, `stats_collector.c` falls back to
   firmware `total_cycles_{lo,hi}`.
-- **ITCM Footprint Guardrails in `crt/coralnpu_main.c`**:
-  `crt/coralnpu_main.o` is linked into every dispatch ELF against an 8 KiB
-  default ITCM budget. To stay within that budget, `coralnpu_dispatch_fail` is
+- **ITCM Footprint Guardrails in `crt/coreintnpu_main.c`**:
+  `crt/coreintnpu_main.o` is linked into every dispatch ELF against an 8 KiB
+  default ITCM budget. To stay within that budget, `coreintnpu_dispatch_fail` is
   marked `__attribute__((noinline))` and writes directly to
-  `coralnpu_dispatch_request`, and `total_cycles_{lo,hi}` reuses the post-loop
+  `coreintnpu_dispatch_request`, and `total_cycles_{lo,hi}` reuses the post-loop
   `cycles_end` read without adding extra CSR reads or retirement-buffer stalls.
-  In addition, `coralnpu_read_{mcycle,minstret}` are marked
+  In addition, `coreintnpu_read_{mcycle,minstret}` are marked
   `__attribute__((always_inline))` with a `"memory"` clobber to prevent
   out-of-line emission under `-Os` and memory reordering across CSR reads, and
   the zero-initialized 80-byte `environment` struct is placed in `.bss`
@@ -177,13 +177,13 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
 ### 1.3 ELF Memory Footprint & Stack High-Water Mark (`metrics/runtime/`)
 
 - **ELF Linker Symbol & `PT_LOAD` Parsing (`firmware_memory.{c,h}`)**:
-  `iree_hal_coralnpu_firmware_memory_read` looks up 8 CRT linker symbols via
-  `iree_hal_coralnpu_executable_find_symbol`
-  (`runtime/driver/coralnpu_executable.h`): `__itcm_start`, `__itcm_size`,
+  `iree_hal_coreintnpu_firmware_memory_read` looks up 8 CRT linker symbols via
+  `iree_hal_coreintnpu_executable_find_symbol`
+  (`runtime/driver/coreintnpu_executable.h`): `__itcm_start`, `__itcm_size`,
   `__dtcm_start`, `__dtcm_size`, `__heap_start`, `__heap_end`, `__stack_start`,
-  and `__stack_size` (generated from `@coralnpu_hw//toolchain:coralnpu_tcm.ld.tpl`
+  and `__stack_size` (generated from `@coreintnpu_hw//toolchain:coreintnpu_tcm.ld.tpl`
   in `crt/BUILD.bazel`, with `--defsym=__stack_size__` set from
-  `--coralnpu-stack-size-kb`). It then sums the `p_memsz` overlap
+  `--coreintnpu-stack-size-kb`). It then sums the `p_memsz` overlap
   of `PT_LOAD` segments with ITCM and DTCM. Because the linker script places
   `.heap` and `.stack` inside a DTCM `PT_LOAD` segment without `(NOLOAD)`, their
   byte overlaps are subtracted so `memory.dtcm.used` measures static DTCM
@@ -195,11 +195,11 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
   pages allocated in DTCM for promoted RVV contraction tiles or Zvt scratch
   tiles.
 - **Opt-In Stack Painting & Scanning (`stack_peak.{c,h}`)**:
-  Enabled via `--coralnpu_stats_collect=stack` (`CORALNPU_STATS_COLLECT=stack`,
-  parsed by `iree_hal_coralnpu_stats_collect_parse` in `stats_writer.h`). Before
-  execution, `iree_hal_coralnpu_stack_paint` writes `0xDEADBEEF` over the
+  Enabled via `--coreintnpu_stats_collect=stack` (`COREINTNPU_STATS_COLLECT=stack`,
+  parsed by `iree_hal_coreintnpu_stats_collect_parse` in `stats_writer.h`). Before
+  execution, `iree_hal_coreintnpu_stack_paint` writes `0xDEADBEEF` over the
   word-aligned stack `[start, end)` using a 16 KiB stack-allocated chunk buffer
-  (`IREE_HAL_CORALNPU_STACK_CHUNK_WORDS = 4096u`, matching
+  (`IREE_HAL_COREINTNPU_STACK_CHUNK_WORDS = 4096u`, matching
   `simulator_elf_loader.c`), filling only the words needed for `[start, end)`.
   Empty or sub-word stacks (where the word-aligned range is empty) skip guard
   extension and exit early with zero memory transfers. Otherwise, painting
@@ -209,9 +209,9 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
   USB-SPI latency padding (`2,048 B` / ~1 ms per read) and extra round trips on
   Nexus FPGA. When the heap ends at `__stack_start` and `heap_cursor` leaves
   unallocated space below `__stack_start`, painting extends up to 256 bytes
-  (`IREE_HAL_CORALNPU_STACK_GUARD_SIZE`) into that unused heap guard region.
+  (`IREE_HAL_COREINTNPU_STACK_GUARD_SIZE`) into that unused heap guard region.
   After execution (even if the core did not halt),
-  `iree_hal_coralnpu_stack_scan` reads `[start, end)` in 16 KiB chunks (one
+  `iree_hal_coreintnpu_stack_scan` reads `[start, end)` in 16 KiB chunks (one
   contiguous `read_mem` on standard stacks) and scans upward from the bottom of
   the painted region to the first modified word to compute peak stack usage. It
   sets `overflow` to `true` if any guard word was overwritten, or if no guard
@@ -219,9 +219,9 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
 
 ### 1.4 Simulator Instruction-Mix & Core Memory Traffic (`metrics/runtime/`)
 
-Opt-in simulator telemetry is enabled via `--coralnpu_stats_collect` (`inst` and
-`mem`, parsed alongside `stack` by `iree_hal_coralnpu_stats_collect_parse`) and
-wired through `CoralNPUSimulator::SetTraceCallback(..., /*disasm=*/false)` and
+Opt-in simulator telemetry is enabled via `--coreintnpu_stats_collect` (`inst` and
+`mem`, parsed alongside `stack` by `iree_hal_coreintnpu_stats_collect_parse`) and
+wired through `CoreIntNPUSimulator::SetTraceCallback(..., /*disasm=*/false)` and
 `SetMemoryAccessCallback(...)` (`runtime/sim/simulator_api.h`,
 `runtime/sim/simulator.cpp`). On backends that do not support these callbacks
 (Verilator, Spike, FPGA), `set_*_callback` returns `false` and the collector
@@ -229,9 +229,9 @@ silently leaves `FIELD_INST_MIX` and `FIELD_MEM_TRAFFIC` unset. Both collectors
 cover the full dispatch run (`_start` to `mpause`, including failed runs):
 
 - **Pure-C Instruction Encoding Classifier (`inst_decode.h`)**:
-  `iree_hal_coralnpu_inst_classify` is a header-only `static inline` classifier
+  `iree_hal_coreintnpu_inst_classify` is a header-only `static inline` classifier
   depending only on `dispatch_stats.h` (which stays header-only with zero
-  dependencies and defines `iree_hal_coralnpu_inst_class_t`) so
+  dependencies and defines `iree_hal_coreintnpu_inst_class_t`) so
   `stats_collector.c` inlines classification on the per-instruction hot path.
   It decodes raw 32-bit (and 16-bit compressed) encodings into 11 mutually
   exclusive, collectively exhaustive buckets summing to total executed
@@ -265,7 +265,7 @@ cover the full dispatch run (`_start` to `mpause`, including failed runs):
   regions (`itcm`, `dtcm`, `ddr`, `other`) using a fast non-straddling DTCM/DDR
   check backed by 64-bit interval partitioning. The collector compares accesses
   against ELF TCM bounds (`stats.memory.{itcm,dtcm}`) and the HAL-binding DDR
-  window (`[IREE_HAL_CORALNPU_DDR_START, IREE_HAL_CORALNPU_DDR_END)`). Any
+  window (`[IREE_HAL_COREINTNPU_DDR_START, IREE_HAL_COREINTNPU_DDR_END)`). Any
   straddling access splits across its overlapping regions, and only the
   uncovered bytes—including DMA CSR MMIO (`0x32000` / `0x202000`) and the
   temporary guest DMA trace (`0x80003000`)—bill to `other` so
@@ -288,9 +288,9 @@ The dispatch statistics writer is split into a thin thread-safe coordinator and
 two single-threaded, `<stdio.h>`-free formatting modules:
 
 - **Observer Coordinator (`stats_writer.{h,c}`)**: Implements
-  `iree_hal_coralnpu_dispatch_observer_t`, option parsing
-  (`iree_hal_coralnpu_stats_format_parse`,
-  `iree_hal_coralnpu_stats_collect_parse`), output stream management (`""` ->
+  `iree_hal_coreintnpu_dispatch_observer_t`, option parsing
+  (`iree_hal_coreintnpu_stats_format_parse`,
+  `iree_hal_coreintnpu_stats_collect_parse`), output stream management (`""` ->
   `stderr`, `"-"` -> `stdout`, else `fopen(..., "a")`), the per-device
   `iree_slim_mutex_t`, and the per-image ELF layout cache. In JSON mode, it
   holds a reusable `iree_string_builder_t` under `stats->mutex`, checks the
@@ -301,7 +301,7 @@ two single-threaded, `<stdio.h>`-free formatting modules:
   `iree_status_fprint` before `iree_status_ignore` if formatting or writing
   fails.
 - **JSON Lines Formatting (`stats_json.{h,c}`)**: Owns
-  `IREE_HAL_CORALNPU_STATS_SCHEMA` (`"coralnpu.stats.v1"`) and appends one
+  `IREE_HAL_COREINTNPU_STATS_SCHEMA` (`"coreintnpu.stats.v1"`) and appends one
   single-line JSON record (`cycles.{total,kernel}`, `instret.kernel`,
   `memory.{itcm,dtcm,heap,stack}`, and optional `inst_mix` and `mem_traffic`)
   into a caller-provided `iree_string_builder_t`, omitting unset optional
@@ -309,12 +309,12 @@ two single-threaded, `<stdio.h>`-free formatting modules:
   fast-pathing empty `iree_string_view_t` values before pointer arithmetic or
   `memcpy` to remain UBSan-clean.
 - **Pretty Summary Aggregation & Table Formatting (`stats_pretty.{h,c}`)**:
-  `iree_hal_coralnpu_stats_pretty_t` keeps `iree_hal_coralnpu_stats_entry_t`
+  `iree_hal_coreintnpu_stats_pretty_t` keeps `iree_hal_coreintnpu_stats_entry_t`
   opaque (since JSON mode streams directly without aggregating) and groups
   dispatches by `(executable_name, export_name, export_ordinal)` in first-seen
   order using zero-initializable monoidal accumulators and one internal merge
   helper shared between per-dispatch recording and the `(total)` row.
-  `iree_hal_coralnpu_stats_pretty_format` guards empty string views and renders
+  `iree_hal_coreintnpu_stats_pretty_format` guards empty string views and renders
   space-aligned tables with **dynamic data-driven column widths** and **two-row
   grouped headers** (or `"  (no dispatches)\n"` when empty). Pass 1 computes
   `(total)` and measures leaf widths across sub-headers and all cells (including
@@ -368,11 +368,11 @@ two single-threaded, `<stdio.h>`-free formatting modules:
   To keep LGPL-2.1 `@libftdi1`/`@libusb` out of `//tests:ci` and
   `refresh_compile_commands`, `runtime/sim/fpga/` splits into two Bazel targets.
   `:fpga_simulator` (`simulator.h`, `fpga_simulator.cpp`, Apache-2.0 only,
-  `linkstatic = True`) exposes `coralnpu::CreateFpgaSimulator`, which takes an
+  `linkstatic = True`) exposes `coreintnpu::CreateFpgaSimulator`, which takes an
   already-connected `std::unique_ptr<FtdiInterface>` so every `FpgaSimulator`
   owns a live transport for its lifetime. `:simulator` (`ftdi_simulator.cpp`,
   `linkstatic = True`, `alwayslink = True`) owns `FtdiImpl` and
-  `coralnpu_simulator_fpga_create`.
+  `coreintnpu_simulator_fpga_create`.
 - **Fault Termination & Stateless Coalesced `ReadCoreState`**:
   `FpgaSimulator`'s constructor writes `resetReg = 3` (`cg=1, reset=1`) once
   per instance to quiesce any prior runaway core before staging memory. Reused
@@ -392,28 +392,28 @@ two single-threaded, `<stdio.h>`-free formatting modules:
   `FpgaSimulator::ReadCoreState` is completely stateless (matching Verilator
   and MPACT). It returns `false` if `state` is null, reads beat `+0x000` (1
   beat) and `+0x100` (2 contiguous beats, 32 bytes) into a local
-  `CoralNPUCoreState`, and writes `*state` only on full success.
+  `CoreIntNPUCoreState`, and writes `*state` only on full success.
 - **Uniform Failure Diagnostics & RTL `ebreak` Behavior**:
   After `hooks->after_run` (preserving §1.1's RTL cycle-counter invariant
   unconditionally), `runtime/sim/simulator_inline.c` checks for timeout
   (`!halted`), dispatch request corruption, or unexpected dispatch status. Clean
-  software `CORALNPU_DISPATCH_STATUS_ERROR` skips `ReadCoreState` to avoid
+  software `COREINTNPU_DISPATCH_STATUS_ERROR` skips `ReadCoreState` to avoid
   cold-path SPI or AXI reads. Under
   `#if (IREE_STATUS_FEATURES & IREE_STATUS_FEATURE_ANNOTATIONS) != 0`, other
-  failures call `coralnpu_simulator_read_core_state`
+  failures call `coreintnpu_simulator_read_core_state`
   (`runtime/sim/simulator_api.h`) and annotate `iree_status_t` via
   `iree_status_annotate_f` with `halted`, `fault`, `pc`, `mepc`, `mcause`,
   `mtval`, and `minstret`. Backends without `ReadCoreState` (such as Spike)
   return `false` and keep the base error message; passing dispatches never call
   `ReadCoreState`. Upstream
-  `third_party/coralnpu/toolchain/crt/coralnpu_exceptions.cc` executes `ebreak`
+  `third_party/coreintnpu/toolchain/crt/coreintnpu_exceptions.cc` executes `ebreak`
   on trapped exceptions. That preserves the faulting `mepc` and sets
   `statusReg = 0x3` (`fault=1, halted=1`), while overwriting `mcause` to `0x19`
   (`usageFault`). RTL (`Bru.scala`/`Csr.scala`) sets `mtval` to `0`, whereas
   MPACT sets `mtval` to the `ebreak` instruction PC (`inst->address()`).
 - **Host Unit Tests & Bazel FPGA Targets (`runtime/sim/fpga/simulator.h`,
   `tests/fpga/BUILD.bazel`, `tests/runtime/BUILD.bazel`)**:
-  `coralnpu::CreateFpgaSimulator` takes an injected `FtdiInterface` and
+  `coreintnpu::CreateFpgaSimulator` takes an injected `FtdiInterface` and
   `FpgaSimulatorOptions` (`poll_timeout`, `retry_delay`, `reset_pulse`).
   `//tests/fpga:fpga_simulator_test` (plain `main()`, `linkstatic = True`,
   `tags = ["ci"]`, linking only `:fpga_simulator`) verifies constructor
@@ -423,8 +423,8 @@ two single-threaded, `<stdio.h>`-free formatting modules:
   `//tests/runtime:simulator_inline_test` and
   `//tests/runtime:dispatch_counters_test`. `tests/fpga/BUILD.bazel` builds
   high-memory check modules in `//tests/fpga:ci` (`npu_compile_tests`) and tags
-  hardware targets with `driver=coralnpu`, `simulator=fpga`, and
-  `target=coralnpu`.
+  hardware targets with `driver=coreintnpu`, `simulator=fpga`, and
+  `target=coreintnpu`.
 
 ---
 
@@ -433,35 +433,35 @@ two single-threaded, `<stdio.h>`-free formatting modules:
 ### 2.1 Overview & Backend Hook Architecture
 
 The compiler metrics library (`metrics/compiler/`) is decoupled from
-`compiler/Target/` through `CoralNPUTargetHooks`
-(`compiler/Target/CoralNPUTargetHooks.h`), with its passes registered in
-`CoralNPUSession::registerPasses` via `registerMetricsPasses()`. Enabling
-`--coralnpu-dump-metrics-format` obeys a **zero-codegen-impact invariant**: the
-hooks only attach discardable `coralnpu.metrics` attributes on dispatch
+`compiler/Target/` through `CoreIntNPUTargetHooks`
+(`compiler/Target/CoreIntNPUTargetHooks.h`), with its passes registered in
+`CoreIntNPUSession::registerPasses` via `registerMetricsPasses()`. Enabling
+`--coreintnpu-dump-metrics-format` obeys a **zero-codegen-impact invariant**: the
+hooks only attach discardable `coreintnpu.metrics` attributes on dispatch
 functions and serialize the sideband report, never altering tile selection, pass
 pipelines, or generated code:
 
 1. **`addConfigurationPasses(OpPassManager &funcPassManager)`**:
-   Called at the end of `CoralNPUTargetBackend::buildConfigurationPassPipeline`
+   Called at the end of `CoreIntNPUTargetBackend::buildConfigurationPassPipeline`
    after `createLLVMCPUSelectLoweringStrategyPass()` and
-   `createCoralNPUTileSizeSelectionDTCMPass(dtcmOptions)`. Schedules
+   `createCoreIntNPUTileSizeSelectionDTCMPass(dtcmOptions)`. Schedules
    `RecordTileGridPass` and `RecordWorkPass` on `FunctionOpInterface`.
 2. **`addPostMatrixCodegenPasses(OpPassManager &funcPassManager)`**:
-   Called in `CoralNPUTargetBackend::buildTranslationPassPipeline` inside
-   `beforeLowerToLLVMHook` right after `createCoralNPUMatrixCodegenPass()`.
+   Called in `CoreIntNPUTargetBackend::buildTranslationPassPipeline` inside
+   `beforeLowerToLLVMHook` right after `createCoreIntNPUMatrixCodegenPass()`.
    Schedules `RecordZvtLoweringPass`.
 3. **`onExecutableSerialized(variantOp, target, linkedElf)`**:
-   Called at the end of `CoralNPUTargetBackend::serializeExecutable` after
+   Called at the end of `CoreIntNPUTargetBackend::serializeExecutable` after
    translating the inner module to LLVM IR and linking the executable.
    `MetricsTargetHooks::onExecutableSerialized` (`MetricsTargetHooks.cpp`)
    collects target metadata (`MetricsTargetInfo`), export metadata
-   (`MetricsDispatchInfo`), and any `coralnpu.metrics` dictionary entries on
+   (`MetricsDispatchInfo`), and any `coreintnpu.metrics` dictionary entries on
    each dispatch function (`MetricsAttr.{h,cpp}`). When
    `serializeDynamicLibraryExecutable` links an embedded firmware ELF
    (`target.getLinkEmbedded()`, so `linkedElf` is non-empty), it parses the ELF
    via `parseMetricsElf` (`MetricsElf.{h,cpp}`); any ELF parse failure logs via
    `LDBG()` and omits the `"elf"` section without failing compilation. Finally,
-   it writes the `coralnpu.metrics.v1` JSON or `pretty` bundle
+   it writes the `coreintnpu.metrics.v1` JSON or `pretty` bundle
    (`MetricsBundle.{h,cpp}`) to `<executable>.metrics.{json,txt}`, `stdout`
    (`-`), or `stderr` via `writeReport` (`compiler/Target/Utils.h`). Any file
    I/O error emits a warning on `variantOp` without failing compilation.
@@ -469,12 +469,12 @@ pipelines, or generated code:
 ```mermaid
 flowchart LR
     subgraph Config["buildConfigurationPassPipeline"]
-      Strat["MaterializeUserConfigs +<br/>LLVMCPUSelectLoweringStrategy"] --> DTCM["CoralNPUTileSizeSelectionDTCM<br/>(+ remarkZvtMissed)"]
-      DTCM --> TilePass["RecordTileGridPass<br/>(coralnpu.metrics: tile_grid, zvt.candidate)"]
-      TilePass --> WorkPass["RecordWorkPass<br/>(coralnpu.metrics: work)"]
+      Strat["MaterializeUserConfigs +<br/>LLVMCPUSelectLoweringStrategy"] --> DTCM["CoreIntNPUTileSizeSelectionDTCM<br/>(+ remarkZvtMissed)"]
+      DTCM --> TilePass["RecordTileGridPass<br/>(coreintnpu.metrics: tile_grid, zvt.candidate)"]
+      TilePass --> WorkPass["RecordWorkPass<br/>(coreintnpu.metrics: work)"]
     end
     subgraph Trans["buildTranslationPassPipeline (beforeLowerToLLVMHook)"]
-      MatCodegen["CoralNPUMatrixCodegen<br/>(+ remarkZvtMissed)"] --> ZvtPass["RecordZvtLoweringPass<br/>(coralnpu.metrics: zvt.lowered, update zvt_grid)"]
+      MatCodegen["CoreIntNPUMatrixCodegen<br/>(+ remarkZvtMissed)"] --> ZvtPass["RecordZvtLoweringPass<br/>(coreintnpu.metrics: zvt.lowered, update zvt_grid)"]
     end
     subgraph Serial["serializeExecutable"]
       Hook["onExecutableSerialized"] --> Elf["parseMetricsElf(linkedElf)"]
@@ -483,13 +483,13 @@ flowchart LR
     Config --> Trans --> Serial
 ```
 
-### 2.2 Per-Dispatch `coralnpu.metrics`, Tile Grid, Static Work, ELF & Zvt
+### 2.2 Per-Dispatch `coreintnpu.metrics`, Tile Grid, Static Work, ELF & Zvt
 
 - **Linked Firmware ELF & Target Metadata (`MetricsElf.{h,cpp}`,
   `MetricsBundle.{h,cpp}`, `MetricsTargetHooks.cpp`)**:
   `makeTargetInfo` extracts `vlen` (largest `+zvl<N>b`), `hasFloat` (`+f`), and
   `hasZvt` (`+zvtbase`) from `variantOp` using the shared
-  `getVlenFromTargetFeatures`, `hasCoralNPUTargetFeature`, and
+  `getVlenFromTargetFeatures`, `hasCoreIntNPUTargetFeature`, and
   `hasZvtTargetFeature` helpers in `compiler/Target/Utils.h`, and reads `abi`
   from `target.llvmTargetOptions.MCOptions.ABIName`. For embedded dynamic
   libraries (`target.getLinkEmbedded()`), `parseMetricsElf` inspects the 32-bit
@@ -505,7 +505,7 @@ flowchart LR
 - **Discardable Function Attribute Channel (`MetricsAttr.{h,cpp}`,
   `MetricsTargetHooks.cpp`)**:
   Passes attach metrics to the enclosing `FunctionOpInterface` under the
-  discardable `DictionaryAttr` key `coralnpu.metrics` (`getMetricsEntry`,
+  discardable `DictionaryAttr` key `coreintnpu.metrics` (`getMetricsEntry`,
   `setMetricsEntry`). During serialization, `MetricsTargetHooks.cpp` converts
   supported MLIR attributes (booleans, unit, `<= 64`-bit integers, floats,
   strings, arrays, and dictionaries) into `MetricsDispatchInfo::extra`, skipping
@@ -515,7 +515,7 @@ flowchart LR
 - **Tile Grid Recording (`RecordTileGridPass.{h,cpp}`)**:
   Finds the dispatch's tiled root compute operation via
   `iree_compiler::getComputeOps` + `getTiledRootOp`
-  (`CoralNPUTileSizeSelectionUtils.h`). When the root op implements
+  (`CoreIntNPUTileSizeSelectionUtils.h`). When the root op implements
   `TilingInterface` with static loop ranges (`getStaticLoopRanges`) and carries
   an `IREE::CPU::LoweringConfigAttr`, it records
   `tile_grid = {op, loops, workgroup, dtcm, vector}` (clamping each level's
@@ -527,7 +527,7 @@ flowchart LR
   `getZvtMNLoops` (including `[1, 1]` for partial $< 16 \times 16$ tiles).
 - **Static Dispatch Work Recording (`RecordWorkPass.{h,cpp}`)**:
   Records target-agnostic algorithmic work and logical boundary I/O in
-  `coralnpu.metrics.work` (`{read_bytes, write_bytes, gemms?, vector_ops?}`)
+  `coreintnpu.metrics.work` (`{read_bytes, write_bytes, gemms?, vector_ops?}`)
   with zero hardware-rate or ISA assumptions. Host tools derive aggregate
   `macs`, `other`, `io_B`, and `ops/B` from these normalized atoms:
   - *Logical Boundary I/O*: Walks post-bufferization
@@ -593,22 +593,22 @@ flowchart LR
     empty functions with neither I/O nor compute ops.
 - **Post-Matrix-Codegen Zvt Lowering Check (`RecordZvtLoweringPass.{h,cpp}`)**:
   Walks `LLVM::InlineAsmOp` operations in the function after
-  `CoralNPUMatrixCodegenPass`, checks `containsZvtMatmulMnemonic`
+  `CoreIntNPUMatrixCodegenPass`, checks `containsZvtMatmulMnemonic`
   (`compiler/Target/Utils.h`: `"vtmms.tvv"`, `"vtfmm.alt.tvv"`, `"vtfmm.tvv"`),
-  and updates `zvt` in `coralnpu.metrics` to `{candidate, lowered}`
+  and updates `zvt` in `coreintnpu.metrics` to `{candidate, lowered}`
   (synthesizing `{candidate: false, lowered: true}` if a function without a
   prior `zvt` entry contains a Zvt matmul). When `lowered` is `false`, it
   removes `tile_grid.zvt_grid`. Workload-level static and MAC-weighted Zvt
   lowering rates and kernel cycle shares are computed by
   `metrics/tools/report.py` and `metrics/tools/roofline.py` (§3).
 - **Missed-Optimization Remarks (`remarkZvtMissed` in
-  `CoralNPUTileSizeSelectionUtils.{h,cpp}`)**:
-  Emits opt-in `mlir::remark::missed` diagnostics (category `"coralnpu-zvt"`,
-  remark name `"ZvtLowering"`), surfaced via `--remarks-filter=coralnpu-zvt`
+  `CoreIntNPUTileSizeSelectionUtils.{h,cpp}`)**:
+  Emits opt-in `mlir::remark::missed` diagnostics (category `"coreintnpu-zvt"`,
+  remark name `"ZvtLowering"`), surfaced via `--remarks-filter=coreintnpu-zvt`
   while keeping normal compilation silent on `stdout` and `stderr`. Subcategory
-  `"dtcm-tiling"` (`CoralNPUTileSizeSelectionDTCM.cpp`) reports when a fused
+  `"dtcm-tiling"` (`CoreIntNPUTileSizeSelectionDTCM.cpp`) reports when a fused
   input producer or the DTCM tile budget prevents Zvt tiling of a candidate, and
-  `"matrix-codegen"` (`CoralNPUMatrixCodegen.cpp`) reports at most once per
+  `"matrix-codegen"` (`CoreIntNPUMatrixCodegen.cpp`) reports at most once per
   function (when no contraction in the function lowered to Zvt) why the first
   contraction or strided 1D conv outer-product loop with Zvt element types
   (`hasZvtElementTypes`) was rejected by shape, accumulator/use-chain, or
@@ -616,7 +616,7 @@ flowchart LR
 
 ### 2.3 Why Not Alternative Compiler Metrics Designs
 
-- **Why `coralnpu.metrics` on `FunctionOpInterface` rather than op attributes or
+- **Why `coreintnpu.metrics` on `FunctionOpInterface` rather than op attributes or
   side tables?** Root Linalg operations are tiled, vectorized, bufferized, and
   erased during translation, whereas the enclosing dispatch `func.func` persists
   through `serializeExecutable` and survives `-compile-to` / `-start-from`
@@ -624,7 +624,7 @@ flowchart LR
 - **Why detect Zvt lowering by scanning `LLVM::InlineAsmOp` in a separate
   pass?**
   Keeping `RecordZvtLoweringPass` in `metrics/compiler/` avoids coupling
-  `compiler/Transforms/CoralNPUMatrixCodegen.cpp` to `metrics/compiler/` and
+  `compiler/Transforms/CoreIntNPUMatrixCodegen.cpp` to `metrics/compiler/` and
   directly verifies that Zvt inline assembly was emitted into the IR.
 - **Why emit target-agnostic work atoms in C++ rather than pre-computed cycle
   lower bounds?**
@@ -633,7 +633,7 @@ flowchart LR
   model in host reporting tools (§3). Offline tuning of ideal hardware rates or
   sustained FPGA DDR4 bandwidth requires zero compiler rebuilds or lit-test
   churn, while `gemms` shape tuples preserve the 2D/3D tile geometry needed for
-  Zvt tile quantization without leaking ISA names into `coralnpu.metrics.v1`.
+  Zvt tile quantization without leaking ISA names into `coreintnpu.metrics.v1`.
 - **Why keep `RecordWorkPass` separate from `RecordTileGridPass`?**
   `RecordTileGridPass` exits early on dispatches without a tiled root op (such
   as pure copies or fills) and inspects only `rootOp`, whereas `RecordWorkPass`
@@ -647,22 +647,22 @@ flowchart LR
 ### 3.1 Overview, Pipeline & Join Key
 
 The workload report tools in `metrics/tools/` join compile-time
-`coralnpu.metrics.v1` bundles with runtime `coralnpu.stats.v1` JSON Lines traces
-into a unified `coralnpu.report.v1` JSON document and space-aligned Markdown
-tables (`# CoralNPU workload report`), derive rough hardware cycle lower bounds
+`coreintnpu.metrics.v1` bundles with runtime `coreintnpu.stats.v1` JSON Lines traces
+into a unified `coreintnpu.report.v1` JSON document and space-aligned Markdown
+tables (`# CoreIntNPU workload report`), derive rough hardware cycle lower bounds
 and roofline efficiency (`roofline.py`), and optionally check reports against
-checked-in `coralnpu.baseline.v1` baselines (`baseline.py`):
+checked-in `coreintnpu.baseline.v1` baselines (`baseline.py`):
 
 ```mermaid
 flowchart LR
-  MLIR["workload.mlir"] -->|"iree-compile<br/>--coralnpu-dump-metrics-format=json<br/>--coralnpu-dump-metrics-dir=-"| VMFB["<name>_module.vmfb"]
-  MLIR -->|"stdout redirect"| BUNDLES["<name>.metrics.json<br/>(coralnpu.metrics.v1)"]
-  VMFB -->|"workload_report.py<br/>iree-run-module --simulator=mpact<br/>--coralnpu_stats_format=json<br/>--coralnpu_stats_collect=stack,inst,mem"| STATS["stats_mpact.jsonl<br/>(coralnpu.stats.v1)"]
+  MLIR["workload.mlir"] -->|"iree-compile<br/>--coreintnpu-dump-metrics-format=json<br/>--coreintnpu-dump-metrics-dir=-"| VMFB["<name>_module.vmfb"]
+  MLIR -->|"stdout redirect"| BUNDLES["<name>.metrics.json<br/>(coreintnpu.metrics.v1)"]
+  VMFB -->|"workload_report.py<br/>iree-run-module --simulator=mpact<br/>--coreintnpu_stats_format=json<br/>--coreintnpu_stats_collect=stack,inst,mem"| STATS["stats_mpact.jsonl<br/>(coreintnpu.stats.v1)"]
   BUNDLES --> REPORT["report.py<br/>(build_report)"]
   STATS --> REPORT
   REPORT --> MD["report.md<br/>(--format=pretty)"]
-  REPORT --> JSON["report.json<br/>(coralnpu.report.v1)"]
-  BASE["<name>.baseline.json<br/>(coralnpu.baseline.v1)"] -.->|"optional"| CHECK["baseline.py<br/>(compare_reports)"]
+  REPORT --> JSON["report.json<br/>(coreintnpu.report.v1)"]
+  BASE["<name>.baseline.json<br/>(coreintnpu.baseline.v1)"] -.->|"optional"| CHECK["baseline.py<br/>(compare_reports)"]
   JSON -.-> CHECK
   CHECK -.-> DIFF["diff.md (if changed); exit 1 on regression"]
 ```
@@ -674,27 +674,27 @@ flowchart LR
   `IREE::HAL::ExecutableExportOp::getName()`. IREE's ELF library generator
   embeds those strings into the ELF executable library header's `name` and
   `exports.names` tables inside the linked firmware ELF. At runtime,
-  `coralnpu_executable.c` reads those exact strings from the ELF library header
+  `coreintnpu_executable.c` reads those exact strings from the ELF library header
   (rather than the `.vmfb` module filename stem), so joining on
   `(executable, name)` correlates multi-executable workloads deterministically.
 
 ### 3.2 Report Schema, Aggregation Rules & Bazel Runner
 
 - **Compile-Time Bundle Capture (`build_tools/bazel/bytecode_module.bzl`)**:
-  `coralnpu_bytecode_module(..., metrics_name = "<name>.metrics.json")` adds
+  `coreintnpu_bytecode_module(..., metrics_name = "<name>.metrics.json")` adds
   `metrics_name` to the genrule `outs`, appends
-  `--coralnpu-dump-metrics-format=json --coralnpu-dump-metrics-dir=-` to
+  `--coreintnpu-dump-metrics-format=json --coreintnpu-dump-metrics-dir=-` to
   `iree-compile`, and redirects `stdout` to `$(execpath <metrics_name>)`.
 - **Bundle & Stats Loading (`metrics/tools/report.py`)**:
   - `load_bundles(paths)` expands directory paths to sorted `*.metrics.json`
     files, decodes one or more concatenated JSON objects per file via
     `json.JSONDecoder.raw_decode`, and keeps dicts with
-    `schema == "coralnpu.metrics.v1"`, raising `ValueError` on duplicate
+    `schema == "coreintnpu.metrics.v1"`, raising `ValueError` on duplicate
     `executable` names.
   - `read_stats(paths)` parses JSON Lines files and keeps dicts with
-    `schema == "coralnpu.stats.v1"`.
+    `schema == "coreintnpu.stats.v1"`.
 - **Merging & Completeness Invariants (`build_report`, `find_problems`)**:
-  - `build_report(bundles, records)` produces a `coralnpu.report.v1` dict with
+  - `build_report(bundles, records)` produces a `coreintnpu.report.v1` dict with
     `target` (from `bundles[0]` when `bundles` is non-empty, adding `itcm_kb`
     from the ELF region size), `simulators` (in first-seen order),
     `executables`, `dispatches`, and `summary` (`{firmware, zvt, simulators}`).
@@ -732,14 +732,14 @@ flowchart LR
 
 #### Hardware Lower Bounds, Slowdown & Weighted Zvt (`roofline.py`, `report.py`)
 
-`coralnpu.report.v1` separates three data tiers: **Measured** (reserving
+`coreintnpu.report.v1` separates three data tiers: **Measured** (reserving
 `cycles` strictly for hardware counters), **IR** (compiler static counts under
 `work`), and **Limits** (ideal cycle lower bounds under `lower_bound` and
 kernel-vs-bound ratios under `slowdown`). Keys mirror the pretty report's
 grouped columns, matching `inst_mix` and `mem_traffic`.
 
 - **Module Boundary & CLI Paths**: `roofline.py`
-  (`//metrics/tools:roofline_lib`, pure stdlib) owns the CoralNPU rate model so
+  (`//metrics/tools:roofline_lib`, pure stdlib) owns the CoreIntNPU rate model so
   `report.py`'s raw reducers (`_merge_runs`, `_static_zvt`,
   `_simulator_summary`) stay untouched:
   1. `summarize_work(raw_work)`: Derives fixed-schema `work = {ops: {macs,
@@ -753,7 +753,7 @@ grouped columns, matching `inst_mix` and `mem_traffic`.
      on unparseable `dtype`, invalid `acc_bits`, negative/`bool` counts, or
      `vector_ops` keys outside `{"8", "16", "32"}`.
   3. `attach_roofline(report)`: Runs once at the end of `build_report` over
-     fixed-schema `coralnpu.report.v1` fields. Using shared
+     fixed-schema `coreintnpu.report.v1` fields. Using shared
      `_weighted_zvt_mac_rate` and `_compute_run_metrics` helpers, it attaches
      `summary.work`, `summary.lower_bound`, `summary.zvt.mac_rate`,
      per-simulator `zvt`, and per-run/per-simulator `cpi`, `macs_per_cycle`,
@@ -765,7 +765,7 @@ grouped columns, matching `inst_mix` and `mem_traffic`.
   CLI paths against `BUILD_WORKING_DIRECTORY` via a shared `resolve_cli_path`
   helper (reused by `baseline.py`).
 - **Ideal Cycle Lower Bounds (All Backends, Including Compile-Only)**:
-  Raw `gemms` and `vector_ops` stay inside `coralnpu.metrics.v1` (like
+  Raw `gemms` and `vector_ops` stay inside `coreintnpu.metrics.v1` (like
   `elf.sections`). Trivial display values (`io_B`, `ops/B`, and `launch` `%`)
   compute directly in `format_pretty` (like `inst_mix` `total`).
   `compute_lower_bound` parses canonical MLIR `i<N>`, `bf16`, and `f<N>`
@@ -785,7 +785,7 @@ The `m_cyc` M-stripmining early-exit rule carries an inline comment citing
 update. Zvt routing checks coarse `target.zvt` and aspirational `acc_bits <= 32`
 (ignoring `zvt.lowered`, zero-point limits, and per-dtype `+zvt*mm`
 sub-extensions) so missed Zvt lowerings and integer widen/truncate rewrites
-surface as higher `slowdown`. Note that custom `--coralnpu-target-cpu-features`
+surface as higher `slowdown`. Note that custom `--coreintnpu-target-cpu-features`
 subsets still score all four dtypes on Zvt. `summary.work` and
 `summary.lower_bound` sum across bundled dispatches when at least one exists
 and every bundled dispatch carries `work` (and `lower_bound`).
@@ -813,7 +813,7 @@ and every bundled dispatch carries `work` (and `lower_bound`).
   - `bytes_per_cycle`: `sum(runs * (work.io.read_bytes + work.io.write_bytes))
     / cycles.kernel` (both `> 0`; clock-independent logical I/O throughput,
     emitted under the same completeness rules as `macs_per_cycle` and directly
-    comparable against CoralNPU's `TE = VLEN / 8 = 16 B/cycle` DBus ceiling).
+    comparable against CoreIntNPU's `TE = VLEN / 8 = 16 B/cycle` DBus ceiling).
   - `slowdown` (omitted if empty; workload level requires every ran dispatch on
     `<sim>` to carry `lower_bound`): `compute = cycles.kernel / sum(runs *
     compute_cycles)` (denominator `> 0`) and `compute_mem = cycles.kernel /
@@ -824,7 +824,7 @@ and every bundled dispatch carries `work` (and `lower_bound`).
 
 #### Pretty Markdown Format (`format_pretty`)
 
-`format_pretty` renders `# CoralNPU workload report` with a bullet summary
+`format_pretty` renders `# CoreIntNPU workload report` with a bullet summary
 followed by space-aligned fenced code tables. Shares render as `:.1f%`
 (`launch`, Zvt rates/shares) and rates/slowdowns as `:.2f` (`ops/B`, `mac/cyc`,
 `B/cyc`, `cpi`, `comp`/`comp+mem` with `x` suffix). Trivial display formulas are
@@ -860,7 +860,7 @@ and `launch = max(0, cycles.total - cycles.kernel) / cycles.total` from exact
 | `## Memory traffic`            | `dispatch`, `simulator`, grouped `itcm` / `dtcm` / `ddr` / `other` (`rd`, `wr`)                                                                               | Same filtering as `## Instruction mix`; each telemetry table includes a 1-sentence caveat.                                                                                  |
 
 ~~~markdown
-# CoralNPU workload report
+# CoreIntNPU workload report
 
 - Target: riscv32-unknown-elf, VLEN 128, Zvt yes, ITCM 8 KB, DTCM 32 KB
 - Firmware: up to 1824 bytes of ITCM and 64 bytes of DTCM, without the heap and the stack, in 1 executables
@@ -932,19 +932,19 @@ matmul_dispatch_0  mpact      0    0    640  512  81920  24576    0    0
 
 #### Bazel Workload Report Macro & Runner (`metrics/tools/defs.bzl`, `workload_report.py`)
 
-- **Macro & Simulator Libraries**: `coralnpu_workload_report` validates that
+- **Macro & Simulator Libraries**: `coreintnpu_workload_report` validates that
   `simulators` is non-empty (default `["mpact"]`), compiles the `.mlir` source
-  via `coralnpu_bytecode_module(..., metrics_name = "<name>.metrics.json")`,
+  via `coreintnpu_bytecode_module(..., metrics_name = "<name>.metrics.json")`,
   and defines a `native_test` running `//metrics/tools:workload_report` on
-  `simulators`. Each test is tagged with `driver=coralnpu`, `simulator=<sim>`,
-  and `target=coralnpu`. When `"fpga" in simulators`, the macro strips
+  `simulators`. Each test is tagged with `driver=coreintnpu`, `simulator=<sim>`,
+  and `target=coreintnpu`. When `"fpga" in simulators`, the macro strips
   `"local"` and `"exclusive"` before forwarding tags to
-  `coralnpu_bytecode_module`, `<name>_workload`, `<name>_lab_tar`, and
+  `coreintnpu_bytecode_module`, `<name>_workload`, `<name>_lab_tar`, and
   `<name>_update_baseline` so compilation and staging stay sandboxed. It
   applies `_manual_tags` (stripping `ci` and adding `manual`) plus `"local"`
   and `"exclusive"` strictly to `native_test`, exposing `/dev/bus/usb`,
   serializing single-board access, and keeping LGPL-2.1
-  `libcoralnpu_simulator_fpga.so` out of wildcard builds. For shared-library
+  `libcoreintnpu_simulator_fpga.so` out of wildcard builds. For shared-library
   simulators (`verilator`, `spike`, `fpga`), the macro passes repeatable
   `--simulator-lib=$(rootpath <lib>.so)` arguments so `workload_report.py`
   scopes `LD_LIBRARY_PATH` to `iree-run-module` only.
@@ -952,30 +952,30 @@ matmul_dispatch_0  mpact      0    0    640  512  81920  24576    0    0
   loads `--compiler-metrics` and (when set) `--baseline` via
   `baseline.load_baseline()`. Before each run, it clears stale
   `stats_<simulator>.jsonl` in `--output-dir` (default
-  `$TEST_UNDECLARED_OUTPUTS_DIR`) and strips ambient `CORALNPU_SIMULATOR` and
-  `CORALNPU_STATS_*` variables. It runs `iree-run-module` with
-  `--coralnpu_stats_format=json --coralnpu_stats_collect=stack,inst,mem`,
+  `$TEST_UNDECLARED_OUTPUTS_DIR`) and strips ambient `COREINTNPU_SIMULATOR` and
+  `COREINTNPU_STATS_*` variables. It runs `iree-run-module` with
+  `--coreintnpu_stats_format=json --coreintnpu_stats_collect=stack,inst,mem`,
   attaches any non-empty runner or report health errors to `report.json` under
   the additive `"problems"` key (omitted when healthy), and writes `report.md`,
   `report.json`, and `diff.md` (when `--baseline` differs). It prints
   `report.md` and the `"Wrote ..."` status line to `stdout`, and prints
   baseline diffs and refresh hints to `stderr`.
-- **Self-Contained FPGA Lab Tarballs (`coralnpu_fpga_lab_tar`,
-  `CoralNPUWorkloadInfo`)**: `coralnpu_workload_report` also emits an
-  Apache-2.0 `<name>_workload` target providing `CoralNPUWorkloadInfo`
+- **Self-Contained FPGA Lab Tarballs (`coreintnpu_fpga_lab_tar`,
+  `CoreIntNPUWorkloadInfo`)**: `coreintnpu_workload_report` also emits an
+  Apache-2.0 `<name>_workload` target providing `CoreIntNPUWorkloadInfo`
   (`name`, `module`, `compiler_metrics`, `function`, `inputs`, and
-  `run_module_flags` storing `effective_flags` with `--device=coralnpu`).
-  High-memory FPGA workloads pass `--coralnpu-dtcm-size-kb=1024`,
-  `//crt:coralnpu_tcm_highmem.ld`, and
+  `run_module_flags` storing `effective_flags` with `--device=coreintnpu`).
+  High-memory FPGA workloads pass `--coreintnpu-dtcm-size-kb=1024`,
+  `//crt:coreintnpu_tcm_highmem.ld`, and
   `--iree-scheduling-optimize-bindings=false` explicitly in `compiler_flags`
-  and `deps`. `coralnpu_fpga_lab_tar(name, workloads, run_module =
+  and `deps`. `coreintnpu_fpga_lab_tar(name, workloads, run_module =
   "//tools:iree-run-module-static", tags = [])` expands to a private
-  analysis-phase staging rule (`_coralnpu_fpga_lab_stage`) feeding `pkg_tar`.
+  analysis-phase staging rule (`_coreintnpu_fpga_lab_stage`) feeding `pkg_tar`.
   Every emitted target carries `_manual_tags(_strip_hw_tags(tags))`, so
   wildcard builds (such as `//metrics/tests/...`) never pull LGPL-2.1
   `@libftdi1`/`@libusb` or the static configuration transition into
   `//tests:ci`, `refresh_compile_commands`, or release packages.
-  `_coralnpu_fpga_lab_stage` validates that `workloads` is non-empty, workload
+  `_coreintnpu_fpga_lab_stage` validates that `workloads` is non-empty, workload
   names are unique, and each `info.name` is a safe single-segment name
   (`[A-Za-z0-9._-]`, rejecting `""`, `"."`, `".."`, `"/"`, whitespace, and
   leading `"-"`). It generates a pure-Bash `run.sh` (staged as
@@ -986,14 +986,14 @@ matmul_dispatch_0  mpact      0    0    640  512  81920  24576    0    0
   `{"mode": "0755"|"0644"}` dicts (not `pkg_attributes()`). The archive
   contains `bin/iree-run-module`, `run.sh`, and
   `workloads/<w>/{<w>_module.vmfb, <w>.metrics.json}`. When `"fpga" in
-  simulators`, `coralnpu_workload_report` auto-emits a `manual` 1-workload
+  simulators`, `coreintnpu_workload_report` auto-emits a `manual` 1-workload
   `<name>_lab_tar` wrapper using the stripped compile tags. On the remote lab
   host, `./run.sh` runs all packaged workloads (or named subsets) with
   `--simulator` (default `fpga`, also `mpact`), `--collect` (default
   `stack,inst,mem`, matching `workload_report.py`; FPGA silently ignores
   `inst,mem`), and `--output-dir` (default `./results`). Before running
-  workloads, `run.sh` clears ambient `CORALNPU_SIMULATOR` and
-  `CORALNPU_STATS_*` variables (preventing `flag_or_env` overrides on
+  workloads, `run.sh` clears ambient `COREINTNPU_SIMULATOR` and
+  `COREINTNPU_STATS_*` variables (preventing `flag_or_env` overrides on
   defaults), and before each `bin/iree-run-module` call it removes stale
   `stats_<sim>.jsonl` (avoiding `fopen("a")` duplication on reruns). It copies
   `<w>.metrics.json` into `results/<w>/` and prints the local
@@ -1019,7 +1019,7 @@ coupling to `iree-run-module`. It reuses `format_table` and `dispatch_names`
 from `report.py`, deduplicating `(executable, name)` across both sides before
 computing display names. A 1-line status count summary precedes the diff tables.
 
-#### Rule-Projected Baseline Schema (`coralnpu.baseline.v1`)
+#### Rule-Projected Baseline Schema (`coreintnpu.baseline.v1`)
 
 A single declarative `METRIC_RULES` allowlist drives both projection
 (`extract_baseline`) and comparison (`compare_reports`). Checked-in baselines
@@ -1035,7 +1035,7 @@ length roughly in half compared to raw `report.json`:
 
 ```json
 {
-  "schema": "coralnpu.baseline.v1",
+  "schema": "coreintnpu.baseline.v1",
   "target": {
     "triple": "riscv32-unknown-unknown-eabi-elf",
     "abi": "ilp32",
@@ -1175,7 +1175,7 @@ symmetrically into a single `runs: 0 -> N` or `runs: N -> 0` structural diff:
 - **Standalone CLI (`//metrics/tools:baseline`)**: Under `bazel run`, relative
   CLI paths resolve against `BUILD_WORKING_DIRECTORY`.
   - `baseline.py diff <before.json> <after.json> [--check]`: Accepts
-    `coralnpu.baseline.v1` or `coralnpu.report.v1` inputs (auto-projecting
+    `coreintnpu.baseline.v1` or `coreintnpu.report.v1` inputs (auto-projecting
     `report.v1`). Writes Markdown diffs to `stdout` and warnings or errors to
     `stderr`. Informational `diff` warns on unhealthy `report.v1` inputs,
     renders the diff, and exits `0` (`2` on unreadable files, bad JSON, or wrong
@@ -1183,7 +1183,7 @@ symmetrically into a single `runs: 0 -> N` or `runs: N -> 0` structural diff:
     comparison and exit `1`; otherwise it exits `1` on any regression or
     structural diff.
   - `baseline.py update <report.json> [--output <baseline.json>]`: Requires
-    `schema == "coralnpu.report.v1"` (`exit 2` otherwise) and validates report
+    `schema == "coreintnpu.report.v1"` (`exit 2` otherwise) and validates report
     health (`exit 1`). Without `--output`, prints baseline JSON to `stdout`.
     With `--output`, skips writing when the existing file text matches the new
     JSON. Otherwise, if an existing baseline loads cleanly it prints the metric
@@ -1193,7 +1193,7 @@ symmetrically into a single `runs: 0 -> N` or `runs: N -> 0` structural diff:
 - **Bazel Macro & Target-Config Updater Suite (`defs.bzl`)**:
   - Setting `baseline = "<file>.baseline.json"` (validated as a safe
     package-local relative filename without leading `/`/`@`, `:`, `..`,
-    whitespace, or shell metacharacters) on `coralnpu_workload_report` wires
+    whitespace, or shell metacharacters) on `coreintnpu_workload_report` wires
     `--baseline=$(rootpath <file>)` and shell-quoted repeatable `--update-hint`
     flags into `native_test`. Every baselined target gets `bazel run
     --config=dev //<pkg>:<name>_update_baseline`; targets including `"fpga"`
@@ -1210,7 +1210,7 @@ symmetrically into a single `runs: 0 -> N` or `runs: N -> 0` structural diff:
     (discarding `stdout`) into a cleaned temp directory, then invokes `baseline
     update` from runfiles with `--output
     "$BUILD_WORKSPACE_DIRECTORY/<pkg>/<baseline>"`.
-  - `coralnpu_update_baselines_suite(name, deps, tags = [])` wraps a private
+  - `coreintnpu_update_baselines_suite(name, deps, tags = [])` wraps a private
     target-config rule (`tags = ["manual"]`, rejecting empty `deps` and
     non-executable targets) without a custom provider. It merges full child
     `default_runfiles` objects via `merge_all` (preserving symlinks and root
@@ -1239,8 +1239,8 @@ symmetrically into a single `runs: 0 -> N` or `runs: N -> 0` structural diff:
   test target keeps compilation cached as a normal build action while only
   executing the simulator during `bazel test`. It also still writes `report.md`
   and `report.json` to `$TEST_UNDECLARED_OUTPUTS_DIR` when a dispatch fails.
-- **Why project `coralnpu.baseline.v1` instead of checking in raw
-  `coralnpu.report.v1` JSON?** Raw `report.json` duplicates static memory and
+- **Why project `coreintnpu.baseline.v1` instead of checking in raw
+  `coreintnpu.report.v1` JSON?** Raw `report.json` duplicates static memory and
   cycle metrics across `executables`, `dispatches`, `*_per_run`, and `summary`,
   and includes churning `target.cpu_features` metadata alongside unratcheted
   telemetry subtrees. Projecting only rule-checked deterministic keys keeps
@@ -1252,11 +1252,11 @@ symmetrically into a single `runs: 0 -> N` or `runs: N -> 0` structural diff:
   per-instruction scalar callbacks, per-16-byte vector-register beats, and
   per-element masked/strided callbacks, so raw callback counts are an unstable
   emulator artifact whereas total bytes are exact. Whole-dispatch scope keeps
-  `inst` and `mem` independent with zero coupling to `crt/coralnpu_main.c`
+  `inst` and `mem` independent with zero coupling to `crt/coreintnpu_main.c`
   (where Zvt, RVV, and DDR traffic are already kernel-pure because `crt/`
   compiles strictly scalar).
 - **Why drop `stall_ratio` and pair MAC-weighted Zvt rate with Zvt kernel cycle
-  share?** CoralNPU is a 4-lane superscalar core (`ISSUE_LANE = 4`) with
+  share?** CoreIntNPU is a 4-lane superscalar core (`ISSUE_LANE = 4`) with
   4-cycle Zvt matrix instructions (`PROCESS_DELAY = 4`) and no hardware stall
   PMU counters. Computing `1 - instret / cycles` produces negative numbers on
   superscalar code (`CPI < 1`) and falsely labels 100%-busy Zvt loops
@@ -1283,7 +1283,7 @@ symmetrically into a single `runs: 0 -> N` or `runs: N -> 0` structural diff:
   dependencies while letting the workstation run `//metrics/tools:report` and
   `//metrics/tools:baseline` on `rsync`ed `results/`. Keeping `bytes_per_cycle`
   clock-free avoids guessing between 30 MHz matrix and 50 MHz vector bitstreams
-  and directly compares measured throughput against CoralNPU's 16 B/cycle DBus.
+  and directly compares measured throughput against CoreIntNPU's 16 B/cycle DBus.
 
 ---
 
@@ -1291,14 +1291,14 @@ symmetrically into a single `runs: 0 -> N` or `runs: N -> 0` structural diff:
 
 - [ ] Record DTCM tile footprint estimate in `RecordTileGridPass` using
   `DTCMFootprintModel` (`metrics/compiler/RecordTileGridPass.cpp`,
-  `compiler/Transforms/CoralNPUTileSizeSelectionFootprint.h`).
+  `compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.h`).
 - [ ] Evaluate unifying standalone $M = 2$ Zvt contraction candidacy and tiling
   without regressing DTCM operand promotion or `subTileM` divisor snapping
-  (`compiler/Transforms/CoralNPUTileSizeSelectionUtils.cpp`,
-  `compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp`).
+  (`compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.cpp`,
+  `compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp`).
 - [ ] Record BF16 `vecmat` K-loop candidate and `vfwmaccbf16.vf` lowering status
-  in `coralnpu.metrics` and emit missed remarks when falling back to generic RVV
-  (`metrics/compiler/*`, `compiler/Transforms/CoralNPUMatrixCodegen.cpp`).
+  in `coreintnpu.metrics` and emit missed remarks when falling back to generic RVV
+  (`metrics/compiler/*`, `compiler/Transforms/CoreIntNPUMatrixCodegen.cpp`).
 - [ ] Bucket `math.*` transcendentals and `div`/`sqrt` separately in
   `work.vector_ops` for optional software-approximation weights without
   rebuilding compiler bundles (`metrics/compiler/RecordWorkPass.cpp`,
@@ -1318,7 +1318,7 @@ symmetrically into a single `runs: 0 -> N` or `runs: N -> 0` structural diff:
 - [ ] Add concurrent execution across suite updaters and optional hash-verified
   `--from-testlogs` harvesting once larger Verilator and AOT benchmark suites
   land (`metrics/tools/defs.bzl`, `metrics/tools/workload_report.py`).
-- [ ] Add an opt-in `--stats-collect` CLI flag and `coralnpu_workload_report`
+- [ ] Add an opt-in `--stats-collect` CLI flag and `coreintnpu_workload_report`
   attribute only if large AOT models hit high MPACT tracing overhead
   (`metrics/tools/workload_report.py`, `metrics/tools/defs.bzl`).
 - [ ] Deduplicate Bazel simulator wiring into one Starlark helper (with
@@ -1331,7 +1331,7 @@ symmetrically into a single `runs: 0 -> N` or `runs: N -> 0` structural diff:
   Verilator's `kMaxDispatchCycles` cycle budget out of `simulator.cpp` so FPGA
   honors millisecond timeouts (`runtime/sim/simulator.cpp`,
   `runtime/sim/simulator_backend.c`).
-- [ ] Implement `CoralNPUSpikeSimulator::ReadCoreState` to expose trap CSRs and
+- [ ] Implement `CoreIntNPUSpikeSimulator::ReadCoreState` to expose trap CSRs and
   `minstret` on Spike for uniform failure reporting
   (`runtime/sim/spike/simulator.cpp`).
 - [ ] Add differential cross-simulator DDR4 stall share (`--ref-simulator`,

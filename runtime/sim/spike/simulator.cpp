@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,15 +15,15 @@
  * limitations under the License.
  */
 
-#include "hw_sim/coralnpu_simulator.h"
-#include "sw/coralnpu_sim/spike_simulator.h"
+#include "hw_sim/coreintnpu_simulator.h"
+#include "sw/coreintnpu_sim/spike_simulator.h"
 
 namespace {
 
-class CoralNPUSpikeSimulator final : public CoralNPUSimulator {
+class CoreIntNPUSpikeSimulator final : public CoreIntNPUSimulator {
  public:
   // TCM (2 MB, fits the highmem layout), EXTMEM (4 MB), and DDR (1 GB).
-  CoralNPUSpikeSimulator()
+  CoreIntNPUSpikeSimulator()
       : sim_({.memory_regions = {
                   {0x00000000, 0x00200000},
                   {0x20000000, 0x00400000},
@@ -33,13 +34,13 @@ class CoralNPUSpikeSimulator final : public CoralNPUSimulator {
     sim_.ReadMemory(addr, data, size);
   }
 
-  const CoralNPUMailbox& ReadMailbox(void) override { return mailbox_; }
+  const CoreIntNPUMailbox& ReadMailbox(void) override { return mailbox_; }
 
   void WriteMem(uint32_t addr, size_t size, const char* data) override {
     sim_.WriteMemory(addr, data, size);
   }
 
-  void WriteMailbox(const CoralNPUMailbox& mailbox) override {
+  void WriteMailbox(const CoreIntNPUMailbox& mailbox) override {
     mailbox_ = mailbox;
   }
 
@@ -61,14 +62,14 @@ class CoralNPUSpikeSimulator final : public CoralNPUSimulator {
   }
 
  private:
-  coralnpu::sim::SpikeSimulator sim_;
-  CoralNPUMailbox mailbox_{};
+  coreintnpu::sim::SpikeSimulator sim_;
+  CoreIntNPUMailbox mailbox_{};
   uint64_t accumulated_cycles_ = 0;
 };
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default"))) CoralNPUSimulator*
-coralnpu_simulator_spike_create(void) {
-  return new CoralNPUSpikeSimulator();
+extern "C" __attribute__((visibility("default"))) CoreIntNPUSimulator*
+coreintnpu_simulator_spike_create(void) {
+  return new CoreIntNPUSpikeSimulator();
 }

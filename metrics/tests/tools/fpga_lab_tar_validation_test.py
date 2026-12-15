@@ -30,14 +30,14 @@ class FpgaLabTarValidationTest(unittest.TestCase):
     with open(vmfb, "w") as f:
       f.write(f"FAKE_VMFB:{name}\n")
     with open(metrics, "w") as f:
-      f.write(f'{{"schema":"coralnpu.metrics.v1","executable":"{name}"}}\n')
+      f.write(f'{{"schema":"coreintnpu.metrics.v1","executable":"{name}"}}\n')
     return {
         "name": name,
         "module": vmfb,
         "compiler_metrics": metrics,
         "function": "main",
         "inputs": [],
-        "run_module_flags": ["--device=coralnpu"],
+        "run_module_flags": ["--device=coreintnpu"],
     }
 
   def test_valid_stage_layout_and_modes(self):

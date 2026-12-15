@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -62,10 +63,10 @@ def main():
   print(sys.version)
   print(f"jax version={jax.__version__}")
 
-  jax.config.update("jax_platforms", "coralnpu_plugin")
+  jax.config.update("jax_platforms", "coreintnpu_plugin")
   jax.config.update("jax_use_shardy_partitioner", False)
 
-  devices = jax.devices("coralnpu_plugin")
+  devices = jax.devices("coreintnpu_plugin")
   print(f"Devices found: {devices}")
   cpu_dev, npu_dev = devices[0], devices[1]
   print(f"Using Device 0: {cpu_dev}")

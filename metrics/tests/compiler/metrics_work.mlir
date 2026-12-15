@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,10 +13,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Unit and end-to-end tests for RecordWorkPass (`coralnpu-metrics-record-work`).
+// Unit and end-to-end tests for RecordWorkPass (`coreintnpu-metrics-record-work`).
 
-// RUN: iree-opt --split-input-file --pass-pipeline='builtin.module(func.func(coralnpu-metrics-record-work))' %s | FileCheck %s
-// RUN: sed -n '/^\/\/ E2E-BEGIN$/,/^\/\/ E2E-END$/p' %s | iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu --coralnpu-dump-metrics-format=pretty --coralnpu-dump-metrics-dir=- - -o /dev/null | FileCheck %s --check-prefix=CHECK-E2E
+// RUN: iree-opt --split-input-file --pass-pipeline='builtin.module(func.func(coreintnpu-metrics-record-work))' %s | FileCheck %s
+// RUN: sed -n '/^\/\/ E2E-BEGIN$/,/^\/\/ E2E-END$/p' %s | iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu --coreintnpu-dump-metrics-format=pretty --coreintnpu-dump-metrics-dir=- - -o /dev/null | FileCheck %s --check-prefix=CHECK-E2E
 
 // === Positive: f32 matmul with fused bias + ReLU epilogue ===
 
@@ -27,7 +28,7 @@
 ]>
 
 // CHECK-LABEL: func.func @matmul_f32_epilogue()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 64 : i64, m = 16 : i64, n = 32 : i64}], read_bytes = 12416 : i64, vector_ops = {"32" = 1024 : i64}, write_bytes = 2048 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 64 : i64, m = 16 : i64, n = 32 : i64}], read_bytes = 12416 : i64, vector_ops = {"32" = 1024 : i64}, write_bytes = 2048 : i64}}
 func.func @matmul_f32_epilogue() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -68,7 +69,7 @@ func.func @matmul_f32_epilogue() {
 ]>
 
 // CHECK-LABEL: func.func @matmul_bf16()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "bf16", k = 64 : i64, m = 16 : i64, n = 32 : i64}], read_bytes = 6144 : i64, write_bytes = 2048 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "bf16", k = 64 : i64, m = 16 : i64, n = 32 : i64}], read_bytes = 6144 : i64, write_bytes = 2048 : i64}}
 func.func @matmul_bf16() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -85,7 +86,7 @@ func.func @matmul_bf16() {
 }
 
 // CHECK-LABEL: func.func @matmul_i8()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "i8", k = 64 : i64, m = 16 : i64, n = 32 : i64}], read_bytes = 3072 : i64, write_bytes = 2048 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "i8", k = 64 : i64, m = 16 : i64, n = 32 : i64}], read_bytes = 3072 : i64, write_bytes = 2048 : i64}}
 func.func @matmul_i8() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0 : i32
@@ -112,7 +113,7 @@ func.func @matmul_i8() {
 ]>
 
 // CHECK-LABEL: func.func @matmul_peel_relayout_widening()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "bf16", k = 64 : i64, m = 16 : i64, n = 32 : i64}], read_bytes = 5888 : i64, write_bytes = 2048 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "bf16", k = 64 : i64, m = 16 : i64, n = 32 : i64}], read_bytes = 5888 : i64, write_bytes = 2048 : i64}}
 func.func @matmul_peel_relayout_widening() {
   %c0 = arith.constant 0 : index
   %zero_bf16 = arith.constant 0.0 : bf16
@@ -148,7 +149,7 @@ func.func @matmul_peel_relayout_widening() {
 
 // sitofp stays unpeeled so the wider input ("f32") wins over peeled "bf16".
 // CHECK-LABEL: func.func @matmul_sitofp_unpeeled()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 16 : i64, m = 16 : i64, n = 16 : i64}], read_bytes = 768 : i64, write_bytes = 1024 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 16 : i64, m = 16 : i64, n = 16 : i64}], read_bytes = 768 : i64, write_bytes = 1024 : i64}}
 func.func @matmul_sitofp_unpeeled() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -184,7 +185,7 @@ func.func @matmul_sitofp_unpeeled() {
 
 // Peeling stops after at most one widening producer (i8 -> i16 -> i32 peels to i16).
 // CHECK-LABEL: func.func @matmul_two_widenings_capped()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "i16", k = 8 : i64, m = 8 : i64, n = 8 : i64}], read_bytes = 128 : i64, write_bytes = 256 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "i16", k = 8 : i64, m = 8 : i64, n = 8 : i64}], read_bytes = 128 : i64, write_bytes = 256 : i64}}
 func.func @matmul_two_widenings_capped() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0 : i32
@@ -216,7 +217,7 @@ func.func @matmul_two_widenings_capped() {
 ]>
 
 // CHECK-LABEL: func.func @quantized_elementwise_i8()
-// CHECK-SAME:  coralnpu.metrics = {work = {read_bytes = 64 : i64, vector_ops = {"32" = 32 : i64}, write_bytes = 32 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {read_bytes = 64 : i64, vector_ops = {"32" = 32 : i64}, write_bytes = 32 : i64}}
 func.func @quantized_elementwise_i8() {
   %c0 = arith.constant 0 : index
   %b0 = hal.interface.binding.subspan layout(#pipeline_layout_3) binding(0) offset(%c0) : memref<32xi8>
@@ -241,7 +242,7 @@ func.func @quantized_elementwise_i8() {
 }
 
 // CHECK-LABEL: func.func @quantized_matmul_4in()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "i8", k = 16 : i64, m = 8 : i64, n = 12 : i64}], read_bytes = 320 : i64, write_bytes = 384 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "i8", k = 16 : i64, m = 8 : i64, n = 12 : i64}], read_bytes = 320 : i64, write_bytes = 384 : i64}}
 func.func @quantized_matmul_4in() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0 : i32
@@ -262,7 +263,7 @@ func.func @quantized_matmul_4in() {
 
 // 3-input quantized matmul with cast extra-input zero-point and constant RHS zero-point.
 // CHECK-LABEL: func.func @quantized_matmul_3in_cast_zp()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 16 : i64, b = 1 : i64, dtype = "i8", k = 16 : i64, m = 8 : i64, n = 12 : i64}], read_bytes = 320 : i64, write_bytes = 192 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 16 : i64, b = 1 : i64, dtype = "i8", k = 16 : i64, m = 8 : i64, n = 12 : i64}], read_bytes = 320 : i64, write_bytes = 192 : i64}}
 func.func @quantized_matmul_3in_cast_zp() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0 : i16
@@ -308,7 +309,7 @@ func.func @quantized_matmul_3in_cast_zp() {
 ]>
 
 // CHECK-LABEL: func.func @dot_named()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 64 : i64, m = 1 : i64, n = 1 : i64}], read_bytes = 512 : i64, write_bytes = 4 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 64 : i64, m = 1 : i64, n = 1 : i64}], read_bytes = 512 : i64, write_bytes = 4 : i64}}
 func.func @dot_named() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -325,7 +326,7 @@ func.func @dot_named() {
 }
 
 // CHECK-LABEL: func.func @dot_generalized_and_batched()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "i16", k = 32 : i64, m = 1 : i64, n = 1 : i64}, {acc_bits = 32 : i64, b = 4 : i64, dtype = "f32", k = 16 : i64, m = 1 : i64, n = 1 : i64}], read_bytes = 640 : i64, write_bytes = 20 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "i16", k = 32 : i64, m = 1 : i64, n = 1 : i64}, {acc_bits = 32 : i64, b = 4 : i64, dtype = "f32", k = 16 : i64, m = 1 : i64, n = 1 : i64}], read_bytes = 640 : i64, write_bytes = 20 : i64}}
 func.func @dot_generalized_and_batched() {
   %c0 = arith.constant 0 : index
   %zero_i32 = arith.constant 0 : i32
@@ -381,7 +382,7 @@ func.func @dot_generalized_and_batched() {
 ]>
 
 // CHECK-LABEL: func.func @conv2d_batched()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 36 : i64, m = 32 : i64, n = 8 : i64}], read_bytes = 2304 : i64, write_bytes = 1024 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 36 : i64, m = 32 : i64, n = 8 : i64}], read_bytes = 2304 : i64, write_bytes = 1024 : i64}}
 func.func @conv2d_batched() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -400,7 +401,7 @@ func.func @conv2d_batched() {
 
 // Strided 1x1 conv (d1*2, d2*2) is partitioned uniformly into (b, m, n, k).
 // CHECK-LABEL: func.func @conv2d_strided_1x1()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 8 : i64, m = 32 : i64, n = 16 : i64}], read_bytes = 4608 : i64, write_bytes = 2048 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 8 : i64, m = 32 : i64, n = 16 : i64}], read_bytes = 4608 : i64, write_bytes = 2048 : i64}}
 func.func @conv2d_strided_1x1() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -428,7 +429,7 @@ func.func @conv2d_strided_1x1() {
 
 // Strided 1xK conv (d1*2, d2*2+d4) is partitioned uniformly into (b, m, n, k).
 // CHECK-LABEL: func.func @conv2d_strided_1xk()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 12 : i64, m = 20 : i64, n = 8 : i64}], read_bytes = 1792 : i64, write_bytes = 640 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 1 : i64, dtype = "f32", k = 12 : i64, m = 20 : i64, n = 8 : i64}], read_bytes = 1792 : i64, write_bytes = 640 : i64}}
 func.func @conv2d_strided_1xk() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -456,7 +457,7 @@ func.func @conv2d_strided_1xk() {
 
 // Grouped conv maps group dim to b = G.
 // CHECK-LABEL: func.func @conv2d_grouped()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 3 : i64, dtype = "f32", k = 36 : i64, m = 18 : i64, n = 6 : i64}], read_bytes = 4992 : i64, write_bytes = 1296 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 3 : i64, dtype = "f32", k = 36 : i64, m = 18 : i64, n = 6 : i64}], read_bytes = 4992 : i64, write_bytes = 1296 : i64}}
 func.func @conv2d_grouped() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -475,7 +476,7 @@ func.func @conv2d_grouped() {
 
 // Quantized i8 -> i32 depthwise conv maps C to b and sets n = 1, acc_bits = 32.
 // CHECK-LABEL: func.func @depthwise_conv2d_i8()
-// CHECK-SAME:  coralnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 16 : i64, dtype = "i8", k = 9 : i64, m = 9 : i64, n = 1 : i64}], read_bytes = 544 : i64, write_bytes = 576 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {gemms = [{acc_bits = 32 : i64, b = 16 : i64, dtype = "i8", k = 9 : i64, m = 9 : i64, n = 1 : i64}], read_bytes = 544 : i64, write_bytes = 576 : i64}}
 func.func @depthwise_conv2d_i8() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0 : i32
@@ -504,7 +505,7 @@ func.func @depthwise_conv2d_i8() {
 
 // Boolean andi/ori contraction-like generic must NOT enter gemms.
 // CHECK-LABEL: func.func @non_mac_i1_and_or()
-// CHECK-SAME:  coralnpu.metrics = {work = {read_bytes = 16 : i64, vector_ops = {"8" = 1024 : i64}, write_bytes = 8 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {read_bytes = 16 : i64, vector_ops = {"8" = 1024 : i64}, write_bytes = 8 : i64}}
 func.func @non_mac_i1_and_or() {
   %c0 = arith.constant 0 : index
   %false = arith.constant false
@@ -532,7 +533,7 @@ func.func @non_mac_i1_and_or() {
 
 // Shifted LHS access (d0 + 1 constant offset) must fall back to vector_ops.
 // CHECK-LABEL: func.func @shifted_access_generic()
-// CHECK-SAME:  coralnpu.metrics = {work = {read_bytes = 144 : i64, vector_ops = {"32" = 128 : i64}, write_bytes = 64 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {read_bytes = 144 : i64, vector_ops = {"32" = 128 : i64}, write_bytes = 64 : i64}}
 func.func @shifted_access_generic() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -560,7 +561,7 @@ func.func @shifted_access_generic() {
 
 // Unpaired reduction (d2 absent from RHS) must stay in vector_ops.
 // CHECK-LABEL: func.func @unpaired_reduction_generic()
-// CHECK-SAME:  coralnpu.metrics = {work = {read_bytes = 80 : i64, vector_ops = {"32" = 128 : i64}, write_bytes = 64 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {read_bytes = 80 : i64, vector_ops = {"32" = 128 : i64}, write_bytes = 64 : i64}}
 func.func @unpaired_reduction_generic() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -589,7 +590,7 @@ func.func @unpaired_reduction_generic() {
 // Conv-window MAC whose paired filterLoop dim (d2) is absent from RHS (present
 // only in a 3rd zero-point operand for map invertibility) must stay in vector_ops.
 // CHECK-LABEL: func.func @unpaired_conv_filter_generic()
-// CHECK-SAME:  coralnpu.metrics = {work = {read_bytes = 144 : i64, vector_ops = {"32" = 192 : i64}, write_bytes = 64 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {read_bytes = 144 : i64, vector_ops = {"32" = 192 : i64}, write_bytes = 64 : i64}}
 func.func @unpaired_conv_filter_generic() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0 : i32
@@ -620,7 +621,7 @@ func.func @unpaired_conv_filter_generic() {
 
 // Output-broadcast MAC (d3 absent from both inputs) must stay in vector_ops.
 // CHECK-LABEL: func.func @output_broadcast_mac()
-// CHECK-SAME:  coralnpu.metrics = {work = {read_bytes = 128 : i64, vector_ops = {"32" = 256 : i64}, write_bytes = 128 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {read_bytes = 128 : i64, vector_ops = {"32" = 256 : i64}, write_bytes = 128 : i64}}
 func.func @output_broadcast_mac() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -648,7 +649,7 @@ func.func @output_broadcast_mac() {
 
 // Unary non-cast math.exp inside a contraction body must stay in vector_ops.
 // CHECK-LABEL: func.func @math_exp_in_contraction_body()
-// CHECK-SAME:  coralnpu.metrics = {work = {read_bytes = 128 : i64, vector_ops = {"32" = 192 : i64}, write_bytes = 64 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {read_bytes = 128 : i64, vector_ops = {"32" = 192 : i64}, write_bytes = 64 : i64}}
 func.func @math_exp_in_contraction_body() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -686,7 +687,7 @@ func.func @math_exp_in_contraction_body() {
 
 // Fixed 32-bit RV32 width for `index` I/O (8 * 4 bytes = 32 bytes).
 // CHECK-LABEL: func.func @index_io_rv32()
-// CHECK-SAME:  coralnpu.metrics = {work = {read_bytes = 32 : i64, vector_ops = {"32" = 8 : i64}, write_bytes = 32 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {read_bytes = 32 : i64, vector_ops = {"32" = 8 : i64}, write_bytes = 32 : i64}}
 func.func @index_io_rv32() {
   %c0 = arith.constant 0 : index
   %c1 = arith.constant 1 : index
@@ -709,7 +710,7 @@ func.func @index_io_rv32() {
 
 // Sub-byte i1/i4 round up with divideCeil, and bufferized RMW counts on both read and write.
 // CHECK-LABEL: func.func @subbyte_and_bufferized_rmw()
-// CHECK-SAME:  coralnpu.metrics = {work = {read_bytes = 18 : i64, vector_ops = {"16" = 8 : i64}, write_bytes = 18 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {read_bytes = 18 : i64, vector_ops = {"16" = 8 : i64}, write_bytes = 18 : i64}}
 func.func @subbyte_and_bufferized_rmw() {
   %c0 = arith.constant 0 : index
   %c1_i16 = arith.constant 1 : i16
@@ -741,7 +742,7 @@ func.func @subbyte_and_bufferized_rmw() {
 // Inline bufferization.to_buffer exclusion and non-Linalg zero-work relayouts
 // (pack/unpack/map_load/map_store).
 // CHECK-LABEL: func.func @non_linalg_relayouts()
-// CHECK-SAME:  coralnpu.metrics = {work = {read_bytes = 256 : i64, write_bytes = 256 : i64}}
+// CHECK-SAME:  coreintnpu.metrics = {work = {read_bytes = 256 : i64, write_bytes = 256 : i64}}
 func.func @non_linalg_relayouts() {
   %c0 = arith.constant 0 : index
   %zero = arith.constant 0.0 : f32
@@ -784,7 +785,7 @@ func.func @non_linalg_relayouts() {
 ]>
 
 // CHECK-LABEL: func.func @neg_dynamic_shape
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 func.func @neg_dynamic_shape(%dim: index) {
   %c0 = arith.constant 0 : index
   %b0 = hal.interface.binding.subspan layout(#pipeline_layout_2) binding(0) offset(%c0) : memref<?x16xf32>{%dim}
@@ -795,7 +796,7 @@ func.func @neg_dynamic_shape(%dim: index) {
 }
 
 // CHECK-LABEL: func.func @neg_loop_nested_io()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 func.func @neg_loop_nested_io() {
   %c0 = arith.constant 0 : index
   %c1 = arith.constant 1 : index
@@ -810,7 +811,7 @@ func.func @neg_loop_nested_io() {
 }
 
 // CHECK-LABEL: func.func @neg_loop_nested_tensor_compute()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 func.func @neg_loop_nested_tensor_compute() {
   %c0 = arith.constant 0 : index
   %c1 = arith.constant 1 : index
@@ -835,7 +836,7 @@ func.func @neg_loop_nested_tensor_compute() {
 }
 
 // CHECK-LABEL: func.func @neg_loop_nested_buffer_compute()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 func.func @neg_loop_nested_buffer_compute() {
   %c0 = arith.constant 0 : index
   %c1 = arith.constant 1 : index
@@ -849,7 +850,7 @@ func.func @neg_loop_nested_buffer_compute() {
 }
 
 // CHECK-LABEL: func.func @neg_memref_copy()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 func.func @neg_memref_copy() {
   %c0 = arith.constant 0 : index
   %b0 = hal.interface.binding.subspan layout(#pipeline_layout_2) binding(0) offset(%c0) : memref<16xf32>
@@ -859,7 +860,7 @@ func.func @neg_memref_copy() {
 }
 
 // CHECK-LABEL: func.func @neg_non_linalg_compute()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 func.func @neg_non_linalg_compute() {
   %c0 = arith.constant 0 : index
   %b0 = hal.interface.binding.subspan layout(#pipeline_layout_2) binding(0) offset(%c0) : memref<16xf32>
@@ -875,13 +876,13 @@ func.func @neg_non_linalg_compute() {
 }
 
 // CHECK-LABEL: func.func @neg_empty_func()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 func.func @neg_empty_func() {
   return
 }
 
 // CHECK-LABEL: func.func @neg_unused_load_only()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 // CHECK:       return
 func.func @neg_unused_load_only() {
   %c0 = arith.constant 0 : index
@@ -893,7 +894,7 @@ func.func @neg_unused_load_only() {
 // Dynamic compute ops without boundary I/O must omit work and never mutate IR
 // (no dead tensor.dim ops inserted by TilingInterface::getIterationDomain).
 // CHECK-LABEL: func.func @neg_dynamic_compute_no_mutation
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 // CHECK-NOT:   tensor.dim
 // CHECK:       return
 func.func @neg_dynamic_compute_no_mutation(%in: tensor<?xf32>, %high: index) -> tensor<16xf32> {
@@ -916,7 +917,7 @@ func.func @neg_dynamic_compute_no_mutation(%in: tensor<?xf32>, %high: index) -> 
 
 // Dynamic linalg compute op must omit work without mutating IR.
 // CHECK-LABEL: func.func @neg_dynamic_linalg_no_mutation
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 // CHECK-NOT:   tensor.dim
 // CHECK:       return
 func.func @neg_dynamic_linalg_no_mutation(%in: tensor<?xf32>, %out_init: tensor<?xf32>) -> tensor<?xf32> {
@@ -933,7 +934,7 @@ func.func @neg_dynamic_linalg_no_mutation(%in: tensor<?xf32>, %out_init: tensor<
 
 // Nested control-flow region inside a Linalg body must fail closed.
 // CHECK-LABEL: func.func @neg_nested_region_in_linalg_body()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 // CHECK:       return
 func.func @neg_nested_region_in_linalg_body() {
   %c0 = arith.constant 0 : index
@@ -962,7 +963,7 @@ func.func @neg_nested_region_in_linalg_body() {
 
 // Bufferized non-Linalg relayout ops must fail closed rather than emitting 0 I/O.
 // CHECK-LABEL: func.func @neg_bufferized_non_linalg_relayout()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 // CHECK:       return
 func.func @neg_bufferized_non_linalg_relayout() {
   %c0 = arith.constant 0 : index
@@ -974,7 +975,7 @@ func.func @neg_bufferized_non_linalg_relayout() {
 
 // Non-int/float (index) GEMM operands must fail closed and omit work.
 // CHECK-LABEL: func.func @neg_index_gemm_operand()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 // CHECK:       return
 func.func @neg_index_gemm_operand() {
   %c0 = arith.constant 0 : index
@@ -1001,7 +1002,7 @@ func.func @neg_index_gemm_operand() {
 // Live unbufferized dispatch.tensor bindings must fail closed rather than
 // emitting zero/partial boundary I/O bytes.
 // CHECK-LABEL: func.func @neg_unbufferized_dispatch_tensor()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 // CHECK:       return
 func.func @neg_unbufferized_dispatch_tensor() {
   %c0 = arith.constant 0 : index
@@ -1023,7 +1024,7 @@ func.func @neg_unbufferized_dispatch_tensor() {
 
 // Multi-block functions must fail closed and omit work.
 // CHECK-LABEL: func.func @neg_multi_block()
-// CHECK-NOT:   coralnpu.metrics
+// CHECK-NOT:   coreintnpu.metrics
 // CHECK:       return
 func.func @neg_multi_block() {
   %c0 = arith.constant 0 : index
@@ -1040,10 +1041,10 @@ func.func @neg_multi_block() {
 
 // === Positive (end-to-end iree-compile): copy/slice and fill dispatches ===
 
-// CHECK-E2E-LABEL: CoralNPU Metrics: copy_slice_dispatch_0
+// CHECK-E2E-LABEL: CoreIntNPU Metrics: copy_slice_dispatch_0
 // CHECK-E2E:         work: {"read_bytes":1024,"write_bytes":1024}
 
-// CHECK-E2E-LABEL: CoralNPU Metrics: fill_slice_dispatch_0
+// CHECK-E2E-LABEL: CoreIntNPU Metrics: fill_slice_dispatch_0
 // CHECK-E2E:         work: {"read_bytes":0,"write_bytes":1024}
 
 // E2E-BEGIN

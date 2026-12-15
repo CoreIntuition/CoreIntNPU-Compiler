@@ -7,14 +7,14 @@
 
 using namespace mlir::iree_compiler;
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 namespace {
 
 void registerTOSAConversionPassPipeline() {
   PassPipelineRegistration<> tosa(
-      "coralnpu-tosa-input-transformation-pipeline",
+      "coreintnpu-tosa-input-transformation-pipeline",
       "Runs the TOSA IREE flow dialect transformation pipeline, with "
-      "specializations for CoralNPU",
+      "specializations for CoreIntNPU",
       [](OpPassManager &passManager) {
         buildTOSAInputConversionPassPipeline(passManager);
       });
@@ -42,4 +42,4 @@ void registerTOSAConversionPasses() {
   registerTOSAConversionPassPipeline();
 }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,13 +16,13 @@
  */
 
 // Verifies on MPACT that CRT firmware exports total_cycles on normal completion
-// and leaves valid_mask == 0 on coralnpu_dispatch_fail.
+// and leaves valid_mask == 0 on coreintnpu_dispatch_fail.
 //
 // Usage:
 //   dispatch_counters_test <elf>
 
-#include "crt/coralnpu_dispatch.h"
-#include "runtime/driver/coralnpu_run_hooks.h"
+#include "crt/coreintnpu_dispatch.h"
+#include "runtime/driver/coreintnpu_run_hooks.h"
 #include "runtime/sim/simulator_api.h"
 #include "runtime/sim/simulator_inline.h"
 #include "tests/runtime/test_utils.h"
@@ -43,12 +44,12 @@ struct CapturedRequest {
   bool halted = false;
   bool has_request = false;
   uint64_t cycles = 0;
-  coralnpu_dispatch_request_t request{};
+  coreintnpu_dispatch_request_t request{};
 };
 
 // Captures the backend's post-run mailbox snapshot and cycle delta in
 // hooks->after_run without issuing an extra read_mem.
-void CaptureAfterRun(void* self, const iree_hal_coralnpu_run_t* run) {
+void CaptureAfterRun(void* self, const iree_hal_coreintnpu_run_t* run) {
   auto* capture = static_cast<CapturedRequest*>(self);
   capture->seen = true;
   capture->halted = run->halted;
@@ -61,9 +62,9 @@ void CaptureAfterRun(void* self, const iree_hal_coralnpu_run_t* run) {
 
 // Runs export 0 of |image| on |sim| with |binding_count| bindings (1 valid
 // binding for normal completion, or 0 bindings to trigger
-// coralnpu_dispatch_fail in local_memory_size_firmware.c) and captures the
+// coreintnpu_dispatch_fail in local_memory_size_firmware.c) and captures the
 // post-run mailbox.
-iree_status_t RunDispatch(coralnpu_simulator_t* sim,
+iree_status_t RunDispatch(coreintnpu_simulator_t* sim,
                           const std::vector<uint8_t>& image,
                           uint8_t binding_count, CapturedRequest* out_capture) {
   uint32_t out[3] = {0, 0, 0};
@@ -72,10 +73,10 @@ iree_status_t RunDispatch(coralnpu_simulator_t* sim,
   const bool binding_writeable[1] = {true};
 
   const iree_hal_executable_dispatch_state_v0_t dispatch_state =
-      coralnpu::runtime_test::MakeSingleWorkgroupDispatchState(
+      coreintnpu::runtime_test::MakeSingleWorkgroupDispatchState(
           binding_count, binding_ptrs, binding_lengths);
 
-  const iree_hal_coralnpu_run_hooks_t hooks = {
+  const iree_hal_coreintnpu_run_hooks_t hooks = {
       /*self=*/out_capture,
       /*before_run=*/nullptr,
       /*after_run=*/CaptureAfterRun,
@@ -89,7 +90,7 @@ iree_status_t RunDispatch(coralnpu_simulator_t* sim,
 
 // Checks that a completed dispatch exports total_cycles and sets valid_mask.
 bool TestCompletedDispatchReportsTotalCycles(
-    coralnpu_simulator_t* sim, const std::vector<uint8_t>& image) {
+    coreintnpu_simulator_t* sim, const std::vector<uint8_t>& image) {
   CapturedRequest capture;
   iree_status_t status = RunDispatch(sim, image, /*binding_count=*/1, &capture);
   const bool is_ok = iree_status_is_ok(status);
@@ -102,12 +103,12 @@ bool TestCompletedDispatchReportsTotalCycles(
     return false;
   }
 
-  const uint32_t expected_mask = CORALNPU_DISPATCH_VALID_KERNEL_CYCLES |
-                                 CORALNPU_DISPATCH_VALID_KERNEL_INSTRET |
-                                 CORALNPU_DISPATCH_VALID_TOTAL_CYCLES;
+  const uint32_t expected_mask = COREINTNPU_DISPATCH_VALID_KERNEL_CYCLES |
+                                 COREINTNPU_DISPATCH_VALID_KERNEL_INSTRET |
+                                 COREINTNPU_DISPATCH_VALID_TOTAL_CYCLES;
   if (!capture.seen || !capture.halted || !capture.has_request ||
       capture.cycles == 0 ||
-      capture.request.status != CORALNPU_DISPATCH_STATUS_COMPLETE ||
+      capture.request.status != COREINTNPU_DISPATCH_STATUS_COMPLETE ||
       capture.request.valid_mask != expected_mask) {
     std::fprintf(stderr,
                  "FAIL TestCompletedDispatchReportsTotalCycles: seen=%d "
@@ -141,19 +142,19 @@ bool TestCompletedDispatchReportsTotalCycles(
   return true;
 }
 
-// Checks that coralnpu_dispatch_fail leaves valid_mask == 0 and total_cycles 0.
-bool TestFailedDispatchClearsValidMask(coralnpu_simulator_t* sim,
+// Checks that coreintnpu_dispatch_fail leaves valid_mask == 0 and total_cycles 0.
+bool TestFailedDispatchClearsValidMask(coreintnpu_simulator_t* sim,
                                        const std::vector<uint8_t>& image) {
   CapturedRequest capture;
   // local_memory_size_firmware.c returns 1 when binding_count < 1, triggering
-  // coralnpu_dispatch_fail(1) inside crt/coralnpu_main.c.
+  // coreintnpu_dispatch_fail(1) inside crt/coreintnpu_main.c.
   iree_status_t status = RunDispatch(sim, image, /*binding_count=*/0, &capture);
   const iree_status_code_t code = iree_status_code(status);
   iree_status_ignore(status);
 
   if (code != IREE_STATUS_INTERNAL || !capture.seen || !capture.halted ||
       !capture.has_request ||
-      capture.request.status != CORALNPU_DISPATCH_STATUS_ERROR ||
+      capture.request.status != COREINTNPU_DISPATCH_STATUS_ERROR ||
       capture.request.return_code != 1 || capture.request.valid_mask != 0 ||
       capture.request.total_cycles_lo != 0 ||
       capture.request.total_cycles_hi != 0) {
@@ -179,9 +180,9 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "usage: %s <elf>\n", argv[0]);
     return 2;
   }
-  const std::vector<uint8_t> image = coralnpu::runtime_test::ReadFile(argv[1]);
+  const std::vector<uint8_t> image = coreintnpu::runtime_test::ReadFile(argv[1]);
 
-  coralnpu_simulator_t* sim = coralnpu_simulator_mpact_create();
+  coreintnpu_simulator_t* sim = coreintnpu_simulator_mpact_create();
   if (!sim) {
     std::fprintf(stderr, "failed to create MPACT simulator\n");
     return 2;
@@ -192,7 +193,7 @@ int main(int argc, char** argv) {
   ok &= TestFailedDispatchClearsValidMask(sim, image);
 
   iree_hal_simulator_inline_forget(sim);
-  coralnpu_simulator_destroy(sim);
+  coreintnpu_simulator_destroy(sim);
 
   if (!ok) {
     std::fprintf(stderr, "dispatch_counters_test FAILED\n");

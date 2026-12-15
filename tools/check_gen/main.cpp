@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// CoralNPU headers
+// CoreIntNPU headers
 #include "tools/check_gen/CheckTestGenerator.h"
 #include "tools/check_gen/CompileUtils.h"
 #include "tools/check_gen/ParseUtils.h"

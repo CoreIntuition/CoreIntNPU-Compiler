@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -27,7 +28,7 @@
 // Standard library:
 #include <memory>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 namespace {
 
@@ -49,12 +50,12 @@ class RecordZvtLoweringPass final
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(RecordZvtLoweringPass)
 
   StringRef getArgument() const override {
-    return "coralnpu-metrics-record-zvt-lowering";
+    return "coreintnpu-metrics-record-zvt-lowering";
   }
 
   StringRef getDescription() const override {
     return "Records whether the matrix codegen lowered each dispatch to Zvt "
-           "in its coralnpu.metrics attribute";
+           "in its coreintnpu.metrics attribute";
   }
 
   // Records whether the dispatch function has a Zvt matrix multiply.
@@ -100,4 +101,4 @@ void registerRecordZvtLoweringPass() {
   PassRegistration<RecordZvtLoweringPass>();
 }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -36,22 +37,22 @@
 #include <cstdint>
 #include <mutex>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 // The alignment in bytes of DTCM (`#iree_codegen.workgroup_local`)
 // `memref.alloc` buffers, stack `memref.alloca` buffers, and constant `.rodata`
 // global buffers (`memref.global` / `llvm.mlir.global`) on current `VLEN = 128`
-// CoralNPU hardware, matching the 128-bit (16-byte) DTCM/ITCM SRAM
+// CoreIntNPU hardware, matching the 128-bit (16-byte) DTCM/ITCM SRAM
 // (`Sram_Nx128`), `lsuDataBits = 128`, TileLink-UL, and RVV beat width,
 // `kMinWorkgroupLocalAlignment` in `LLVMCPUAssignWorkgroupLocalMemoryPass`, and
 // the 128-bit (`S128`) RISC-V ABI stack alignment. Shared by
-// `DTCMFootprintModel`, `CoralNPUClampBufferAlignmentPass`, and
-// `CoralNPUMatrixCodegenPass`.
+// `DTCMFootprintModel`, `CoreIntNPUClampBufferAlignmentPass`, and
+// `CoreIntNPUMatrixCodegenPass`.
 inline constexpr uint64_t kBufferAlignmentBytes = 16;
 
-// Returns the set of scalar and element types supported by CoralNPU.
+// Returns the set of scalar and element types supported by CoreIntNPU.
 iree_compiler::IREE::HAL::TargetBackend::SupportedTypes
-getCoralNPUSupportedTypes(MLIRContext *context);
+getCoreIntNPUSupportedTypes(MLIRContext *context);
 
 // Returns the lock that keeps apart the reports that executables compiling in
 // parallel write to stdout or stderr (e.g. the register allocation report).
@@ -73,10 +74,10 @@ FailureOr<int64_t> getVlenFromTargetFeatures(DictionaryAttr config);
 // target does not give it.
 int64_t getNativeVectorBytes(Operation *op);
 
-// Returns true if |op| targets CoralNPU with |feature| (e.g. "+zvfbfmin").
-bool hasCoralNPUTargetFeature(Operation *op, StringRef feature);
+// Returns true if |op| targets CoreIntNPU with |feature| (e.g. "+zvfbfmin").
+bool hasCoreIntNPUTargetFeature(Operation *op, StringRef feature);
 
-// Returns true if the enclosing HAL executable targets CoralNPU with +zvtbase.
+// Returns true if the enclosing HAL executable targets CoreIntNPU with +zvtbase.
 bool hasZvtTargetFeature(Operation *op);
 
 // Returns the Zvt matrix-multiply mnemonic for the input element type |elTy|
@@ -87,6 +88,6 @@ StringRef getZvtMatmulMnemonic(Type elTy);
 // matrix-multiply mnemonic emitted by `getZvtMatmulMnemonic`.
 bool containsZvtMatmulMnemonic(StringRef asmStr);
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 
 #endif  // COMPILER_TARGET_UTILS_H_

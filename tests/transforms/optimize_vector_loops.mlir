@@ -1,5 +1,5 @@
-// RUN: iree-opt --pass-pipeline="builtin.module(func.func(coralnpu-optimize-vector-loops))" %s | FileCheck %s
-// RUN: iree-opt --pass-pipeline="builtin.module(func.func(coralnpu-optimize-vector-loops{fast-math=false}))" %s | FileCheck %s --check-prefix=NOFAST
+// RUN: iree-opt --pass-pipeline="builtin.module(func.func(coreintnpu-optimize-vector-loops))" %s | FileCheck %s
+// RUN: iree-opt --pass-pipeline="builtin.module(func.func(coreintnpu-optimize-vector-loops{fast-math=false}))" %s | FileCheck %s --check-prefix=NOFAST
 
 // A K-tiled dot product: the per-iteration horizontal add becomes a vector
 // accumulator and a single reduction after the loop. The reduction's

@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,11 +20,11 @@
 
 #include "iree_pjrt/common/api_impl.h"
 
-namespace iree::pjrt::coralnpu {
+namespace iree::pjrt::coreintnpu {
 
-class CoralNPUClientInstance final : public ClientInstance {
+class CoreIntNPUClientInstance final : public ClientInstance {
  public:
-  explicit CoralNPUClientInstance(std::unique_ptr<Platform> platform);
+  explicit CoreIntNPUClientInstance(std::unique_ptr<Platform> platform);
   iree_status_t CreateDriver(iree_hal_driver_t** out_driver) override;
   iree_status_t PopulateVMModules(
       std::vector<iree::vm::ref<iree_vm_module_t>>& modules,
@@ -38,6 +39,6 @@ class CoralNPUClientInstance final : public ClientInstance {
   iree_hal_driver_t* composite_driver_ = nullptr;
 };
 
-}  // namespace iree::pjrt::coralnpu
+}  // namespace iree::pjrt::coreintnpu
 
 #endif  // PJRT_PLUGIN_CLIENT_H_

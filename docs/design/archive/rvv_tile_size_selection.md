@@ -15,7 +15,7 @@
      IREE's generic `LLVMCPUSelectLoweringStrategyPass` for RISC-V Vector
      (`RVV`) register-level tile sizes (`vector_common_parallel`,
      `vector_reduction`) and CPU lowering pipelines.
-  2. IREE's generic RISC-V strategy heuristics do not model CoralNPU's
+  2. IREE's generic RISC-V strategy heuristics do not model CoreIntNPU's
      32-register `zvl128b` vector file (`LMUL=4` and `LMUL=8` register
      grouping), widening (`i8 -> i32`) accumulator register pressure, `8x8`
      in-register transpose shuffles, or channel-last (`NHWC`) convolution and
@@ -65,12 +65,12 @@
     or convolutions that IREE assigns to `ConvTileAndDecomposeExpert` when the
     RVV rules would not decompose them (such as channel-first `NCHW`
     convolutions and poolings).
-  - Upstreaming CoralNPU's RVV register tile heuristics into
+  - Upstreaming CoreIntNPU's RVV register tile heuristics into
     `third_party/iree`'s `KernelDispatch.cpp` in this iteration (tracked in
     **Part 3: Follow-Up Items**).
 
 ### 1.2 Background & Invariants
-In the CoralNPU configuration pipeline (see [dtcm_tiling.md](../dtcm_tiling.md),
+In the CoreIntNPU configuration pipeline (see [dtcm_tiling.md](../dtcm_tiling.md),
 [tiling_levels_explained.md](../tiling_levels_explained.md), and the companion
 design [dtcm_root_and_non_root_tiling.md](dtcm_root_and_non_root_tiling.md)),
 IREE's `LLVMCPUSelectLoweringStrategyPass` runs first to attach an initial
@@ -78,7 +78,7 @@ IREE's `LLVMCPUSelectLoweringStrategyPass` runs first to attach an initial
 `ConvTileAndDecomposeExpert`, etc.) to the dispatch function and a
 `lowering_config` (`distribution`, `vector_common_parallel`, `vector_reduction`,
 `vector_inner_parallel`) to compute operations. Next,
-`CoralNPUTileSizeSelectionDTCMPass` (`CoralNPUTileSizeSelectionDTCM.cpp`)
+`CoreIntNPUTileSizeSelectionDTCMPass` (`CoreIntNPUTileSizeSelectionDTCM.cpp`)
 identifies the dispatch root (`DTCMRoot`), selects matrix-unit (`Zvt`, see
 [matrix_codegen.md](../matrix_codegen.md)) or RVV vector tile sizes, searches
 for DTCM cache tile sizes (`cache_parallel`, `cache_reduction`) that fit within
@@ -87,7 +87,7 @@ clamps vector tiles that exceed the DTCM tile, and writes `distribution =
 cache_parallel`.
 
 The following hardware and lowering invariants govern RVV vector tile selection:
-- **RVV Register File Capacity (`32 x VLEN`)**: CoralNPU provides 32 vector
+- **RVV Register File Capacity (`32 x VLEN`)**: CoreIntNPU provides 32 vector
   registers (`v0`–`v31`) of bit width `VLEN` (`128` bits on `+zvl128b`, yielding
   `vectorWidth = max(1, (VLEN / 8) / elemBytes)` lanes per register: 4 lanes for
   32-bit types, 8 for 16-bit types, and 16 for 8-bit types). Register grouping
@@ -100,7 +100,7 @@ The following hardware and lowering invariants govern RVV vector tile selection:
   poolings to 1D vector operations via `DecomposeConv2D` /
   `DownscaleSizeOneWindowed2DConvolution`, which requires the non-unrolled
   spatial and filter dimensions to be tiled to `1`. If IREE's strategy pass
-  selected `ConvTileAndDecomposeExpert` for a layout that CoralNPU's RVV rules
+  selected `ConvTileAndDecomposeExpert` for a layout that CoreIntNPU's RVV rules
   do not decompose (such as channel-first `NCHW`), replacing the vector tiles
   without setting `ConvTileAndDecomposeExpert`-compatible unit dimensions breaks
   decomposition; such dispatches must retain IREE's strategy sizes.
@@ -127,15 +127,15 @@ The following hardware and lowering invariants govern RVV vector tile selection:
 
 | Option                                                                                          | Pros                                                                                   | Cons                                                                                   | Est. LOC    |
 | :---------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- | :---------- |
-| **Option 1 (Chosen)**: Structural RVV refinement inside `CoralNPUTileSizeSelectionDTCMPass`     | - Uses `LinalgOp` interfaces (~1/3 the size of old pass).<br>- Zero IREE patches.      | - Duplicates part of IREE's strategy pass responsibility until upstreamed.             | +860 / -25  |
-| **Option 2**: Restore the legacy `CoralNPUTileSizeSelectionRegisterPass` before DTCM pass       | - Known historical behavior on named Linalg ops.                                       | - 2,107 LOC of brittle op-name switches; misses generic quantized/fused ops.           | +2110 / -0  |
-| **Option 3**: Patch IREE's `KernelDispatch.cpp` to add CoralNPU RVV heuristics upstream         | - Single strategy pass sets final RVV and non-root configs directly.                   | - Large `third_party/iree` patch (`>600` LOC) blocking submodule upgrades.             | +650 / -0   |
+| **Option 1 (Chosen)**: Structural RVV refinement inside `CoreIntNPUTileSizeSelectionDTCMPass`     | - Uses `LinalgOp` interfaces (~1/3 the size of old pass).<br>- Zero IREE patches.      | - Duplicates part of IREE's strategy pass responsibility until upstreamed.             | +860 / -25  |
+| **Option 2**: Restore the legacy `CoreIntNPUTileSizeSelectionRegisterPass` before DTCM pass       | - Known historical behavior on named Linalg ops.                                       | - 2,107 LOC of brittle op-name switches; misses generic quantized/fused ops.           | +2110 / -0  |
+| **Option 3**: Patch IREE's `KernelDispatch.cpp` to add CoreIntNPU RVV heuristics upstream         | - Single strategy pass sets final RVV and non-root configs directly.                   | - Large `third_party/iree` patch (`>600` LOC) blocking submodule upgrades.             | +650 / -0   |
 
 - **Decision Rationale**: Recovering RVV performance across generic and named
   `LinalgOp` dispatches without introducing a large `third_party/iree` patch or
   restoring 2,107 lines of op-name switches is a priority over single-pass
   upstream integration, so we chose Option 1, accepting that
-  `CoralNPUTileSizeSelectionDTCMPass` overrides IREE's RVV vector levels and
+  `CoreIntNPUTileSizeSelectionDTCMPass` overrides IREE's RVV vector levels and
   synchronizes non-root reduction configs post-strategy.
 - **Reconsideration Trigger**:
   - **Option 2**: Considered because the removed register pass previously
@@ -157,7 +157,7 @@ The following hardware and lowering invariants govern RVV vector tile selection:
 flowchart TD
   Root["getDTCMRoot (DTCMRoot)"] --> TryZvt{"Zvt eligible & fits?"}
   TryZvt -->|"Yes"| ZvtSizes["setZvtVectorSizes (useZvt = true)"]
-  TryZvt -->|"No (or Zvt shrink fallback)"| RefineRVV["refineRVVTileSizes (CoralNPUTileSizeSelectionRVV)"]
+  TryZvt -->|"No (or Zvt shrink fallback)"| RefineRVV["refineRVVTileSizes (CoreIntNPUTileSizeSelectionRVV)"]
   RefineRVV -->|"Keep strategy"| KeepRVV["rvvPipeline = nullopt (keep IREE vector sizes)"]
   RefineRVV -->|"Refined"| SetRVV["rvvPipeline = DoubleTilingExpert or ConvTileAndDecomposeExpert"]
   ZvtSizes & KeepRVV & SetRVV --> PreTile["Pre-tile NHWC depthwise conv channel (if applicable)"]
@@ -165,11 +165,11 @@ flowchart TD
   Shrink --> Apply["applySelectedTileSizes + syncNonRootRVVConfigs (if rvvPipeline)"]
 ```
 
-In [`CoralNPUTileSizeSelectionDTCM.cpp`](../../compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp)
-and [`CoralNPUTileSizeSelectionRVV.cpp`](../../compiler/Transforms/CoralNPUTileSizeSelectionRVV.cpp):
+In [`CoreIntNPUTileSizeSelectionDTCM.cpp`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp)
+and [`CoreIntNPUTileSizeSelectionRVV.cpp`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionRVV.cpp):
 1. `DTCMRoot` is moved to
-   [`CoralNPUTileSizeSelectionUtils.h`](../../compiler/Transforms/CoralNPUTileSizeSelectionUtils.h)
-   so `CoralNPUTileSizeSelectionRVV` can inspect `root.nonRootOps` (populated
+   [`CoreIntNPUTileSizeSelectionUtils.h`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.h)
+   so `CoreIntNPUTileSizeSelectionRVV` can inspect `root.nonRootOps` (populated
    in block order by `getDTCMRoot`).
 2. Whenever `selectDTCMTileSizes` selects RVV (`!useZvt` initially, or when a
    Zvt candidate falls back to RVV inside the DTCM shrink loop), `useRVV()`
@@ -227,7 +227,7 @@ and [`CoralNPUTileSizeSelectionRVV.cpp`](../../compiler/Transforms/CoralNPUTileS
 
 #### Interfaces & Signatures
 
-In [`CoralNPUTileSizeSelectionUtils.h`](../../compiler/Transforms/CoralNPUTileSizeSelectionUtils.h):
+In [`CoreIntNPUTileSizeSelectionUtils.h`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.h):
 ```cpp
 // The root op of a dispatch and its loops, for the DTCM tile-size selection.
 struct DTCMRoot {
@@ -254,9 +254,9 @@ bool hasWideningInput(linalg::LinalgOp op);
 FailureOr<linalg::ConvolutionDimensions> inferConvDims(Operation *op);
 ```
 
-In [`CoralNPUTileSizeSelectionRVV.h`](../../compiler/Transforms/CoralNPUTileSizeSelectionRVV.h):
+In [`CoreIntNPUTileSizeSelectionRVV.h`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionRVV.h):
 ```cpp
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 // Refines the RVV vector tile sizes of a non-Zvt root op (clamping the shared
 // reduction tile to the smallest tile of `root.nonRootOps`), returning the CPU
@@ -272,7 +272,7 @@ void syncNonRootRVVConfigs(const DTCMRoot &root,
                            ArrayRef<int64_t> vectorParallelSizes,
                            ArrayRef<int64_t> vectorReductionSizes);
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 ```
 
 #### RVV Tile Selection Rules by Structural Category
@@ -488,44 +488,44 @@ and `vectorWidth = std::max<int64_t>(1, (vlenBits / 8) / elemBytes)`:
 
 - **Build**:
   - `compiler/Transforms/BUILD.bazel`
-    - Add `CoralNPUTileSizeSelectionRVV.h` and
-      `CoralNPUTileSizeSelectionRVV.cpp` to `Transforms`.
+    - Add `CoreIntNPUTileSizeSelectionRVV.h` and
+      `CoreIntNPUTileSizeSelectionRVV.cpp` to `Transforms`.
   - `compiler/Transforms/CMakeLists.txt`
-    - Add `CoralNPUTileSizeSelectionRVV.h` and
-      `CoralNPUTileSizeSelectionRVV.cpp` to `Transforms`.
+    - Add `CoreIntNPUTileSizeSelectionRVV.h` and
+      `CoreIntNPUTileSizeSelectionRVV.cpp` to `Transforms`.
 
 - **Compiler**:
-  - `compiler/Target/CoralNPUTargetBackend.cpp`
+  - `compiler/Target/CoreIntNPUTargetBackend.cpp`
     - Update comment in `buildConfigurationPassPipeline` describing Zvt and RVV
-      vector tile refinement in `CoralNPUTileSizeSelectionDTCMPass`.
-  - `compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp`
+      vector tile refinement in `CoreIntNPUTileSizeSelectionDTCMPass`.
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp`
     - Move `DTCMRoot` and `classifyLoops` to
-      `CoralNPUTileSizeSelectionUtils.{h,cpp}`, call `refineRVVTileSizes` in
+      `CoreIntNPUTileSizeSelectionUtils.{h,cpp}`, call `refineRVVTileSizes` in
       `useRVV()`, pre-tile 2D `NHWC` depthwise conv channels, replace root
       vector levels via `setOrEraseTilingLevel`, update `translation_info`
       pipeline and `enable_loop_peeling`, and call `syncNonRootRVVConfigs`.
-  - `compiler/Transforms/CoralNPUTileSizeSelectionRVV.cpp` *(new)*
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionRVV.cpp` *(new)*
     - Implement structural RVV vector tile and pipeline selection
       (`refineRVVTileSizes`) and multi-op config synchronization
       (`syncNonRootRVVConfigs`).
-  - `compiler/Transforms/CoralNPUTileSizeSelectionRVV.h` *(new)*
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionRVV.h` *(new)*
     - Declare `refineRVVTileSizes` and `syncNonRootRVVConfigs`.
-  - `compiler/Transforms/CoralNPUTileSizeSelectionUtils.cpp`
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.cpp`
     - Implement `classifyLoops`, `hasWideningInput`, and `inferConvDims`.
-  - `compiler/Transforms/CoralNPUTileSizeSelectionUtils.h`
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.h`
     - Define `DTCMRoot` and declare `classifyLoops`, `hasWideningInput`, and
       `inferConvDims`.
   - `compiler/Transforms/Passes.td`
-    - Update `CoralNPUTileSizeSelectionDTCM` pass summary and description to
+    - Update `CoreIntNPUTileSizeSelectionDTCM` pass summary and description to
       document RVV vector tile, pipeline, and multi-op synchronization.
 
 - **Documentation**:
   - `docs/design/INDEX.md`
-    - Add `CoralNPUTileSizeSelectionRVV.{h,cpp}` to the `dtcm_tiling.md` and
+    - Add `CoreIntNPUTileSizeSelectionRVV.{h,cpp}` to the `dtcm_tiling.md` and
       `tiling_levels_explained.md` entries.
   - `docs/design/dtcm_tiling.md`
     - Update pass table and description to reflect RVV vector tile and pipeline
-      refinement in `CoralNPUTileSizeSelectionDTCM`.
+      refinement in `CoreIntNPUTileSizeSelectionDTCM`.
   - `docs/design/tiling_levels_explained.md`
     - Update Level 2 (`Vector`) configuration summary and pipeline diagram to
       describe RVV refinement and multi-op config synchronization.
@@ -543,23 +543,23 @@ and `vectorWidth = std::max<int64_t>(1, (vlenBits / 8) / elemBytes)`:
 ### 2.2 Implementation Tasks (`code` step)
 
 - [x] **Task 1**: Move `DTCMRoot` and outermost-first `classifyLoops` to
-      `CoralNPUTileSizeSelectionUtils.{h,cpp}`, and add `hasWideningInput` and
+      `CoreIntNPUTileSizeSelectionUtils.{h,cpp}`, and add `hasWideningInput` and
       `inferConvDims`.
-  - *Target*: `compiler/Transforms/CoralNPUTileSizeSelectionUtils.h`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionUtils.cpp`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp`
+  - *Target*: `compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.h`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.cpp`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp`
   - *Verify*: `bazel test --config=dev //tests/transforms:lit`
-- [x] **Task 2**: Implement `CoralNPUTileSizeSelectionRVV.{h,cpp}`
+- [x] **Task 2**: Implement `CoreIntNPUTileSizeSelectionRVV.{h,cpp}`
       (`refineRVVTileSizes` and `syncNonRootRVVConfigs` operating on
       `const DTCMRoot &root` with outermost-first `parallelLoops` and
       `reductionLoops`), integrate `refineRVVTileSizes`, 2D `NHWC` depthwise
       channel pre-tiling, `setOrEraseTilingLevel`, RVV pipeline / loop-peeling
       updates, and `syncNonRootRVVConfigs` into
-      `CoralNPUTileSizeSelectionDTCM.cpp`, and add the new files to
+      `CoreIntNPUTileSizeSelectionDTCM.cpp`, and add the new files to
       `compiler/Transforms/BUILD.bazel`.
-  - *Target*: `compiler/Transforms/CoralNPUTileSizeSelectionRVV.h`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionRVV.cpp`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp`,
+  - *Target*: `compiler/Transforms/CoreIntNPUTileSizeSelectionRVV.h`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionRVV.cpp`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp`,
     `compiler/Transforms/BUILD.bazel`
   - *Verify*: `bazel build --config=dev @iree_core//tools:iree-compile`
 - [x] **Task 3**: Update existing LIT expectations and add `@conv_3x3_f1`,
@@ -571,11 +571,11 @@ and `vectorWidth = std::max<int64_t>(1, (vlenBits / 8) / elemBytes)`:
     `tests/transforms/tile_size_selection_footprint.mlir`
   - *Verify*: `bazel test --config=dev //tests/transforms:lit`
 - [x] **Task 4 (Build & Doc Sync)**: Sync `compiler/Transforms/CMakeLists.txt`,
-      `compiler/Target/CoralNPUTargetBackend.cpp`, `compiler/Transforms/Passes.td`,
+      `compiler/Target/CoreIntNPUTargetBackend.cpp`, `compiler/Transforms/Passes.td`,
       `docs/design/INDEX.md`, `docs/design/dtcm_tiling.md`, and
       `docs/design/tiling_levels_explained.md`, and run the CI test suite.
   - *Target*: `compiler/Transforms/CMakeLists.txt`,
-    `compiler/Target/CoralNPUTargetBackend.cpp`, `compiler/Transforms/Passes.td`,
+    `compiler/Target/CoreIntNPUTargetBackend.cpp`, `compiler/Transforms/Passes.td`,
     `docs/design/INDEX.md`, `docs/design/dtcm_tiling.md`,
     `docs/design/tiling_levels_explained.md`
   - *Verify*: `bazel test --config=dev //tests:ci`
@@ -605,13 +605,13 @@ Run this step in the final implementation CL before uploading for review:
 
 ## Part 3: Follow-Up Items (For Reviewer Approval -> Buganizer `2161972`)
 
-- [x] **Upstream CoralNPU RVV register tile heuristics into IREE's
+- [x] **Upstream CoreIntNPU RVV register tile heuristics into IREE's
       `LLVMCPUSelectLoweringStrategyPass`** (`P2` |
       `third_party/iree/compiler/src/iree/compiler/Codegen/LLVMCPU/KernelDispatch.cpp`):
       Incrementally upstream the structural RISC-V vector tile selection rules
-      from `CoralNPUTileSizeSelectionRVV.cpp` (`LMUL=4`/`LMUL=8` elementwise
+      from `CoreIntNPUTileSizeSelectionRVV.cpp` (`LMUL=4`/`LMUL=8` elementwise
       live-range sizing, `NHWC` depthwise and windowed conv unrolling, `8x8`
       transpose shuffles, widening `vecmat` and `K`-innermost contractions, and
       contiguous row-reduction vectorization) into IREE's `KernelDispatch.cpp`
-      behind target feature queries so `CoralNPUTileSizeSelectionRVV` can
+      behind target feature queries so `CoreIntNPUTileSizeSelectionRVV` can
       eventually be retired.

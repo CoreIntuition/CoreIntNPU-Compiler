@@ -12,36 +12,36 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Pure-CMake build of libcoralnpu_simulator_spike.so (replaces Bazel fallback).
+# Pure-CMake build of libcoreintnpu_simulator_spike.so (replaces Bazel fallback).
 
-include("${CMAKE_SOURCE_DIR}/build_tools/cmake/third_party/FetchSpike.cmake")
+include("${CMAKE_SOURCE_DIR}/third_party/coreintnpu/cmake/third_party/FetchSpike.cmake")
 
 coreintnpu_fetch_spike(
-  CORALNPU_HW_DIR "${CMAKE_SOURCE_DIR}/third_party/coralnpu"
+  COREINTNPU_HW_DIR "${CMAKE_SOURCE_DIR}/third_party/coreintnpu"
   EXTRA_PATCHES "${CMAKE_SOURCE_DIR}/riscv-isa-sim-0001-zvt-mstatus-ms-initial.patch"
 )
 
-add_library(coralnpu_simulator_spike SHARED
+add_library(coreintnpu_simulator_spike SHARED
   "${CMAKE_CURRENT_SOURCE_DIR}/simulator.cpp"
-  "${CMAKE_SOURCE_DIR}/third_party/coralnpu/sw/coralnpu_sim/spike_simulator.cc"
+  "${CMAKE_SOURCE_DIR}/third_party/coreintnpu/sw/coreintnpu_sim/spike_simulator.cc"
 )
-set_target_properties(coralnpu_simulator_spike PROPERTIES
-  OUTPUT_NAME "coralnpu_simulator_spike"
+set_target_properties(coreintnpu_simulator_spike PROPERTIES
+  OUTPUT_NAME "coreintnpu_simulator_spike"
   CXX_STANDARD 20
   CXX_STANDARD_REQUIRED ON
   CXX_SCAN_FOR_MODULES OFF
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/runtime/sim"
 )
-target_include_directories(coralnpu_simulator_spike PRIVATE
+target_include_directories(coreintnpu_simulator_spike PRIVATE
   "${CMAKE_SOURCE_DIR}"
-  "${CMAKE_SOURCE_DIR}/third_party/coralnpu"
+  "${CMAKE_SOURCE_DIR}/third_party/coreintnpu"
   "${COREINTNPU_SPIKE_INCLUDE_DIR}"
 )
-target_compile_options(coralnpu_simulator_spike PRIVATE
+target_compile_options(coreintnpu_simulator_spike PRIVATE
   -O3
   -fvisibility=default
   -w
 )
-target_link_libraries(coralnpu_simulator_spike PRIVATE
+target_link_libraries(coreintnpu_simulator_spike PRIVATE
   coreintnpu::spike
 )

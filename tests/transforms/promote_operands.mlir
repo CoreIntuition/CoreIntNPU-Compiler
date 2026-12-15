@@ -1,12 +1,12 @@
 // RUN: iree-opt --split-input-file --verify-diagnostics --mlir-print-local-scope \
-// RUN:   --remarks-filter-missed=coralnpu-promote-operands \
-// RUN:   --pass-pipeline="builtin.module(hal.executable(hal.executable.variant(builtin.module(func.func(coralnpu-promote-operands)))))" \
+// RUN:   --remarks-filter-missed=coreintnpu-promote-operands \
+// RUN:   --pass-pipeline="builtin.module(hal.executable(hal.executable.variant(builtin.module(func.func(coreintnpu-promote-operands)))))" \
 // RUN:   %s | FileCheck %s
 // RUN: iree-opt --split-input-file --mlir-print-local-scope \
-// RUN:   --pass-pipeline="builtin.module(hal.executable(hal.executable.variant(builtin.module(func.func(coralnpu-promote-operands)))))" \
+// RUN:   --pass-pipeline="builtin.module(hal.executable(hal.executable.variant(builtin.module(func.func(coreintnpu-promote-operands)))))" \
 // RUN:   %s 2>/dev/null | FileCheck %s --check-prefix=NOCOPY
 
-// CoralNPUPromoteOperands copies the tiles that the root op (the op with
+// CoreIntNPUPromoteOperands copies the tiles that the root op (the op with
 // promote_operands in its lowering config) and the ops fused with it read to
 // DTCM (#iree_codegen.workgroup_local), and stages the stored results in DTCM.
 // The DTCM buffers are static bufferization.alloc_tensor ops at the start of
@@ -14,7 +14,7 @@
 // An input tile goes to DTCM with a bufferization.materialize_in_destination
 // op. A stored result is computed into a DTCM tensor, and the store op copies
 // it to memory when it bufferizes, so the pass makes no copy op for it.
-// After bufferization, CoralNPULowerDTCMCopies lowers the copies (see
+// After bufferization, CoreIntNPULowerDTCMCopies lowers the copies (see
 // lower_dtcm_copies.mlir). Elementwise producers that IREE left out of the tile
 // loop are cloned into it first (see producer_out_of_tile_loop).
 
@@ -25,7 +25,7 @@
 // Split K with a fused bias + truncation: the accumulator, the K chunks of the
 // LHS and the RHS, the bias tile, and the output staging buffer are in DTCM.
 // The K loop copies its chunks into the same buffers in each iteration.
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {native_vector_size = 32 : i64}>
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {native_vector_size = 32 : i64}>
 #pipeline_layout = #hal.pipeline.layout<bindings = [
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
@@ -55,7 +55,7 @@
 //       CHECK:     scf.forall.in_parallel
 //  CHECK-NEXT:       tensor.parallel_insert_slice %[[EPILOGUE]]
 hal.executable private @split_k_bias_trunc {
-  hal.executable.variant public @coralnpu target(#target) {
+  hal.executable.variant public @coreintnpu target(#target) {
     builtin.module {
       func.func @split_k_bias_trunc() attributes {translation_info = #translation} {
         %c512 = arith.constant 512 : index
@@ -104,7 +104,7 @@ hal.executable private @split_k_bias_trunc {
 // staging buffer. N and K are not tiled, so the root op reads the whole RHS
 // load (outside of the workgroup loop): the copy is at the start of the
 // workgroup loop body, after the buffers.
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {native_vector_size = 32 : i64}>
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {native_vector_size = 32 : i64}>
 #pipeline_layout = #hal.pipeline.layout<bindings = [
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
@@ -126,7 +126,7 @@ hal.executable private @split_k_bias_trunc {
 //       CHECK:     scf.forall.in_parallel
 //  CHECK-NEXT:       tensor.parallel_insert_slice %[[MATMUL]]
 hal.executable private @full_k_stored {
-  hal.executable.variant public @coralnpu target(#target) {
+  hal.executable.variant public @coreintnpu target(#target) {
     builtin.module {
       func.func @full_k_stored() attributes {translation_info = #translation} {
         %c0_i32 = arith.constant 0 : i32
@@ -161,7 +161,7 @@ hal.executable private @full_k_stored {
 // use slices of them. materialize_in_destination is a destination-style op, so
 // the sizes of its result are the slice sizes (%N), which peeling can make
 // static.
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {native_vector_size = 32 : i64}>
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {native_vector_size = 32 : i64}>
 #pipeline_layout = #hal.pipeline.layout<bindings = [
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
@@ -187,7 +187,7 @@ hal.executable private @full_k_stored {
 //       CHECK:       scf.forall.in_parallel
 //  CHECK-NEXT:         tensor.parallel_insert_slice %[[MATMUL]]
 hal.executable private @partial_tiles {
-  hal.executable.variant public @coralnpu target(#target) {
+  hal.executable.variant public @coreintnpu target(#target) {
     builtin.module {
       func.func @partial_tiles() attributes {translation_info = #translation} {
         %c0_i32 = arith.constant 0 : i32
@@ -229,7 +229,7 @@ hal.executable private @partial_tiles {
 // No workgroup loop (the whole problem fits in DTCM): the DTCM buffers are at
 // the start of the function. The narrow i8 LHS is copied before the fused
 // conversion to f32, and store_to_buffer copies the staged result.
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {native_vector_size = 32 : i64}>
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {native_vector_size = 32 : i64}>
 #pipeline_layout = #hal.pipeline.layout<bindings = [
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
@@ -252,7 +252,7 @@ hal.executable private @partial_tiles {
 //       CHECK:   %[[MATMUL:.+]] = linalg.matmul {{.*}} ins(%[[LHS_F32]], %[[RHS_LOCAL]] : tensor<64x128xf32>, tensor<128x8xf32>) outs(%[[FILL]] : tensor<64x8xf32>)
 //  CHECK-NEXT:   iree_codegen.store_to_buffer %[[MATMUL]]
 hal.executable private @no_workgroup_loop {
-  hal.executable.variant public @coralnpu target(#target) {
+  hal.executable.variant public @coreintnpu target(#target) {
     builtin.module {
       func.func @no_workgroup_loop() attributes {translation_info = #translation} {
         %cst = arith.constant 0.000000e+00 : f32
@@ -284,7 +284,7 @@ hal.executable private @no_workgroup_loop {
 // dequantization of the RHS (K x N) before the workgroup loop. The pass clones
 // it into the loop and erases the original, so that its i8 input gets a DTCM
 // copy like the inputs of the producers that IREE fuses.
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {native_vector_size = 32 : i64}>
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {native_vector_size = 32 : i64}>
 #pipeline_layout = #hal.pipeline.layout<bindings = [
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
@@ -306,7 +306,7 @@ hal.executable private @no_workgroup_loop {
 //       CHECK:     %[[FILL:.+]] = linalg.fill {{.*}} outs(%[[ACC]] : tensor<8x200xf32>)
 //       CHECK:     linalg.matmul {{.*}} ins(%[[LHS_LOCAL]], %[[RHS_F32]] : tensor<8x48xf32>, tensor<48x200xf32>) outs(%[[FILL]] : tensor<8x200xf32>)
 hal.executable private @producer_out_of_tile_loop {
-  hal.executable.variant public @coralnpu target(#target) {
+  hal.executable.variant public @coreintnpu target(#target) {
     builtin.module {
       func.func @producer_out_of_tile_loop() attributes {translation_info = #translation} {
         %cst = arith.constant 0.000000e+00 : f32
@@ -346,7 +346,7 @@ hal.executable private @producer_out_of_tile_loop {
 // A fused consumer with two stored results: each result has its own output
 // staging buffer. The RHS load comes from outside of the workgroup loop, so
 // its copy is right after its buffer, before the other buffers.
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {native_vector_size = 32 : i64}>
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {native_vector_size = 32 : i64}>
 #pipeline_layout = #hal.pipeline.layout<bindings = [
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
@@ -369,7 +369,7 @@ hal.executable private @producer_out_of_tile_loop {
 //  CHECK-NEXT:       tensor.parallel_insert_slice %[[RESULTS]]#0
 //  CHECK-NEXT:       tensor.parallel_insert_slice %[[RESULTS]]#1
 hal.executable private @two_stored_results {
-  hal.executable.variant public @coralnpu target(#target) {
+  hal.executable.variant public @coreintnpu target(#target) {
     builtin.module {
       func.func @two_stored_results() attributes {translation_info = #translation} {
         %cst = arith.constant 0.000000e+00 : f32
@@ -412,7 +412,7 @@ hal.executable private @two_stored_results {
 // bias): the broadcast reads a DTCM copy of the bias, and its result is copied
 // to the DTCM accumulator, which is also the output staging buffer (the root
 // result is stored).
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {native_vector_size = 32 : i64}>
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {native_vector_size = 32 : i64}>
 #pipeline_layout = #hal.pipeline.layout<bindings = [
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
@@ -434,7 +434,7 @@ hal.executable private @two_stored_results {
 //       CHECK:     scf.forall.in_parallel
 //  CHECK-NEXT:       tensor.parallel_insert_slice %[[MATMUL]]
 hal.executable private @broadcast_bias_init {
-  hal.executable.variant public @coralnpu target(#target) {
+  hal.executable.variant public @coreintnpu target(#target) {
     builtin.module {
       func.func @broadcast_bias_init() attributes {translation_info = #translation} {
         %c0 = arith.constant 0 : index
@@ -469,7 +469,7 @@ hal.executable private @broadcast_bias_init {
 
 // A fill with two users: the root op gets a clone of the fill that writes into
 // the DTCM accumulator, and the other user keeps the old fill.
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {native_vector_size = 32 : i64}>
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {native_vector_size = 32 : i64}>
 #pipeline_layout = #hal.pipeline.layout<bindings = [
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
@@ -492,7 +492,7 @@ hal.executable private @broadcast_bias_init {
 //  CHECK-NEXT:       tensor.parallel_insert_slice %[[MATMUL]]
 //  CHECK-NEXT:       tensor.parallel_insert_slice %[[NEG]]
 hal.executable private @shared_fill {
-  hal.executable.variant public @coralnpu target(#target) {
+  hal.executable.variant public @coreintnpu target(#target) {
     builtin.module {
       func.func @shared_fill() attributes {translation_info = #translation} {
         %cst = arith.constant 0.000000e+00 : f32
@@ -532,7 +532,7 @@ hal.executable private @shared_fill {
 
 // Tiles without a static size bound stay in memory, with a missed remark. The
 // RHS tile has static sizes, so it is copied to DTCM.
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {native_vector_size = 32 : i64}>
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {native_vector_size = 32 : i64}>
 #pipeline_layout = #hal.pipeline.layout<constants = 1, bindings = [
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
@@ -553,7 +553,7 @@ hal.executable private @shared_fill {
 //       CHECK:   iree_codegen.store_to_buffer %[[MATMUL]]
 //  CHECK-NEXT:   iree_codegen.store_to_buffer %[[NEG]]
 hal.executable private @unbounded_tiles {
-  hal.executable.variant public @coralnpu target(#target) {
+  hal.executable.variant public @coreintnpu target(#target) {
     builtin.module {
       func.func @unbounded_tiles() attributes {translation_info = #translation} {
         %cst = arith.constant 0.000000e+00 : f32
@@ -589,7 +589,7 @@ hal.executable private @unbounded_tiles {
 
 // A root op with more than one result: nothing is promoted, with a missed
 // remark.
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {native_vector_size = 32 : i64}>
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {native_vector_size = 32 : i64}>
 #pipeline_layout = #hal.pipeline.layout<bindings = [
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
   #hal.pipeline.binding<storage_buffer, Indirect>,
@@ -602,7 +602,7 @@ hal.executable private @unbounded_tiles {
 //   CHECK-NOT:   bufferization.materialize_in_destination
 //       CHECK:   return
 hal.executable private @multi_result_root {
-  hal.executable.variant public @coralnpu target(#target) {
+  hal.executable.variant public @coreintnpu target(#target) {
     builtin.module {
       func.func @multi_result_root() attributes {translation_info = #translation} {
         %c0 = arith.constant 0 : index
@@ -628,7 +628,7 @@ hal.executable private @multi_result_root {
 // -----
 
 // A root op without promote_operands: nothing changes.
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {native_vector_size = 32 : i64}>
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {native_vector_size = 32 : i64}>
 #pipeline_layout = #hal.pipeline.layout<bindings = [
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
   #hal.pipeline.binding<storage_buffer, "ReadOnly|Indirect">,
@@ -642,7 +642,7 @@ hal.executable private @multi_result_root {
 //   CHECK-NOT:   bufferization.materialize_in_destination
 //       CHECK:   return
 hal.executable private @no_promotion {
-  hal.executable.variant public @coralnpu target(#target) {
+  hal.executable.variant public @coreintnpu target(#target) {
     builtin.module {
       func.func @no_promotion() attributes {translation_info = #translation} {
         %cst = arith.constant 0.000000e+00 : f32

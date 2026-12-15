@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -32,9 +33,9 @@ main() {
   echo "=== Phase 1: Building Targets ==="
   bazel build --config=dev \
     @iree_core//lib:IREECompiler \
-    //pjrt_plugin:iree_pjrt_coralnpu_dylib \
+    //pjrt_plugin:iree_pjrt_coreintnpu_dylib \
     @iree_core//tools:iree-compile \
-    //crt:coralnpu_tcm_highmem_ld \
+    //crt:coreintnpu_tcm_highmem_ld \
     //examples/gemma3-jax-pjrt:chat
 
   # Link CRT and toolchain outputs so libIREECompiler.so in external/iree_core+/lib can resolve relative paths
@@ -43,7 +44,7 @@ main() {
 
   echo
   export IREE_PJRT_COMPILER_LIB_PATH="${ROOT_DIR}/bazel-bin/external/iree_core+/lib/libIREECompiler.so"
-  export PJRT_NAMES_AND_LIBRARY_PATHS="coralnpu_plugin:${ROOT_DIR}/bazel-bin/pjrt_plugin/libiree_pjrt_coralnpu_dylib.so"
+  export PJRT_NAMES_AND_LIBRARY_PATHS="coreintnpu_plugin:${ROOT_DIR}/bazel-bin/pjrt_plugin/libiree_pjrt_coreintnpu_dylib.so"
   export IREE_PJRT_LOG_LEVEL=ERROR
   export ENABLE_PJRT_COMPATIBILITY=1
   export PYTHONUNBUFFERED=1
@@ -51,8 +52,8 @@ main() {
   if [[ "${cpu_only}" == "true" ]]; then
     echo "=== Phase 2: Running on CPU ==="
   else
-    echo "=== Phase 2: Running Multi-Device (CPU + CoralNPU) ==="
-    export IREE_PJRT_IREE_COMPILER_OPTIONS="--coralnpu-linker-script-path=${ROOT_DIR}/bazel-bin/external/crt/coralnpu_tcm_highmem.ld --coralnpu-dtcm-size-kb=1024"
+    echo "=== Phase 2: Running Multi-Device (CPU + CoreIntNPU) ==="
+    export IREE_PJRT_IREE_COMPILER_OPTIONS="--coreintnpu-linker-script-path=${ROOT_DIR}/bazel-bin/external/crt/coreintnpu_tcm_highmem.ld --coreintnpu-dtcm-size-kb=1024"
   fi
   "${ROOT_DIR}/bazel-bin/examples/gemma3-jax-pjrt/chat" "$@" <<EOF
 What is the capital of France?

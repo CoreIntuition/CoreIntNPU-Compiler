@@ -1,0 +1,6 @@
+CoreInt NPU Compiler
+Copyright 2026 CoreIntuition
+
+This product is derived from Coral NPU Compiler (https://github.com/google-coral/coralnpu-compiler),
+Copyright Google LLC, licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full Apache License 2.0 terms.

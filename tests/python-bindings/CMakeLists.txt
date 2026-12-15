@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -24,7 +25,7 @@ add_dependencies(iree-test-deps
   iree_runtime_bindings_python_runtime
 )
 
-function(coralnpu_py_test)
+function(coreintnpu_py_test)
   cmake_parse_arguments(
     _RULE
     ""
@@ -70,7 +71,7 @@ function(coralnpu_py_test)
   iree_configure_test(${_NAME_PATH})
 endfunction()
 
-coralnpu_py_test(
+coreintnpu_py_test(
   NAME
     hal_test
   SRC
@@ -79,7 +80,7 @@ coralnpu_py_test(
     "ci"
 )
 
-coralnpu_py_test(
+coreintnpu_py_test(
   NAME
     import_test
   SRC
