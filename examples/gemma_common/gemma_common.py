@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -302,7 +303,7 @@ def make_chat_parser(
       "--cpu",
       action="store_true",
       default=False,
-      help="Run on CPU only (default: CPU + CoralNPU).",
+      help="Run on CPU only (default: CPU + CoreIntNPU).",
   )
   parser.add_argument(
       "--max_new_tokens",

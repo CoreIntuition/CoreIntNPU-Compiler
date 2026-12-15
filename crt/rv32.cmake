@@ -67,7 +67,7 @@ function(coreintnpu_add_rv32_elf)
   endif()
 
   if(NOT _RULE_LINKER_SCRIPT)
-    set(_RULE_LINKER_SCRIPT "${CMAKE_BINARY_DIR}/crt/coralnpu_tcm.ld")
+    set(_RULE_LINKER_SCRIPT "${CMAKE_BINARY_DIR}/crt/coreintnpu_tcm.ld")
   endif()
 
   if(IS_ABSOLUTE "${_RULE_SRC}")
@@ -98,10 +98,10 @@ function(coreintnpu_add_rv32_elf)
     ${_RULE_COPTS}
   )
 
-  set(_ARCHIVES "${CMAKE_BINARY_DIR}/crt/libcoralnpu_crt.a")
+  set(_ARCHIVES "${CMAKE_BINARY_DIR}/crt/libcoreintnpu_crt.a")
   if(_RULE_DISPATCH)
     list(APPEND _COMPILE_ARGS "-I${CMAKE_SOURCE_DIR}/third_party/iree/runtime/src")
-    list(PREPEND _ARCHIVES "${CMAKE_BINARY_DIR}/crt/libcoralnpu_iree.a")
+    list(PREPEND _ARCHIVES "${CMAKE_BINARY_DIR}/crt/libcoreintnpu_iree.a")
     list(APPEND _HDRS_ABS "${CMAKE_SOURCE_DIR}/third_party/iree/runtime/src/iree/hal/local/executable_library.h")
   endif()
 
@@ -112,7 +112,7 @@ function(coreintnpu_add_rv32_elf)
       -T "${_RULE_LINKER_SCRIPT}" "${_OBJ_FILE}"
       --whole-archive ${_ARCHIVES} --no-whole-archive
     DEPENDS
-      coralnpu_crt_project
+      coreintnpu_crt_project
       "${_SRC_ABS}"
       ${_HDRS_ABS}
     COMMENT "Building RV32 bare-metal ELF ${_RULE_OUT}"

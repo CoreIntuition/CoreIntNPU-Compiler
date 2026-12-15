@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -25,9 +26,9 @@
 // Standard library:
 #include <memory>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
-// Returns a pass that completes the `zvt` entry of the `coralnpu.metrics`
+// Returns a pass that completes the `zvt` entry of the `coreintnpu.metrics`
 // attribute of each dispatch function (MetricsAttr.h), which
 // RecordTileGridPass starts with `candidate`, with `lowered`: whether the
 // function has a Zvt matrix multiply. When `lowered` is false, it removes
@@ -40,6 +41,6 @@ createRecordZvtLoweringPass();
 // Registers `RecordZvtLoweringPass` with the MLIR pass registry.
 void registerRecordZvtLoweringPass();
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 
 #endif  // METRICS_COMPILER_RECORDZVTLOWERINGPASS_H_

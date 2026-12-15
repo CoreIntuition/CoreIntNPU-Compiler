@@ -1,39 +1,39 @@
-// RUN: iree-opt --pass-pipeline="builtin.module(hal.executable(hal.executable.variant(builtin.module(func.func(coralnpu-matrix-codegen)))))" %s | FileCheck %s
-// RUN: iree-opt --pass-pipeline="builtin.module(hal.executable(hal.executable.variant(builtin.module(func.func(coralnpu-matrix-codegen)))))" %s | FileCheck %s --check-prefix=NOVSET
+// RUN: iree-opt --pass-pipeline="builtin.module(hal.executable(hal.executable.variant(builtin.module(func.func(coreintnpu-matrix-codegen)))))" %s | FileCheck %s
+// RUN: iree-opt --pass-pipeline="builtin.module(hal.executable(hal.executable.variant(builtin.module(func.func(coreintnpu-matrix-codegen)))))" %s | FileCheck %s --check-prefix=NOVSET
 // RUN: iree-opt --pass-pipeline="builtin.module(hal.executable(hal.executable.variant(builtin.module(func.func(iree-llvmcpu-virtual-vector-lowering)))))" %s | FileCheck %s --check-prefix=GATE
 
 // Up to @vecmat_bf16_jammed (keep it last): any vset* clears mtype and
 // vtype.altfmt (RvvFrontEnd.sv), so Zvt blocks must emit none.
 // NOVSET-NOT: vset
 
-#target = #hal.executable.target<"coralnpu", "coralnpu-elf", {
+#target = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {
   cpu_features = "+zvtbase"
 }>
 
 // Same backend, but the Zvt feature is absent.
-#target_no_zvt = #hal.executable.target<"coralnpu", "coralnpu-elf", {
+#target_no_zvt = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {
   cpu_features = "+v"
 }>
 
 // Zvt + Zvfbfmin: truncf to bf16 fuses into the drain.
-#target_bf16 = #hal.executable.target<"coralnpu", "coralnpu-elf", {
+#target_bf16 = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {
   cpu_features = "+zvtbase,+zvfbfmin"
 }>
 
-// Non-CoralNPU backends must be left untouched even with +zvtbase.
+// Non-CoreIntNPU backends must be left untouched even with +zvtbase.
 #target_llvmcpu = #hal.executable.target<"llvm-cpu", "embedded-elf-x86_64", {
   cpu_features = "+zvtbase"
 }>
 
 // Zvt + Zvfbfwma: jammed BF16 vecmat loops lower to vfwmaccbf16.vf.
-#target_bf16_wma = #hal.executable.target<"coralnpu", "coralnpu-elf", {
+#target_bf16_wma = #hal.executable.target<"coreintnpu", "coreintnpu-elf", {
   cpu_features = "+zvtbase,+zvfbfwma"
 }>
 
 // CHECK-LABEL: hal.executable private @matmul {
 module {
   hal.executable private @matmul {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul(
         func.func @matmul(%arg0: memref<16x1xf32>, %arg1: memref<1x16xf32>, %arg2: memref<16x16xf32>) {
@@ -65,7 +65,7 @@ module {
 
   // CHECK-LABEL: hal.executable private @matmul_loop {
   hal.executable private @matmul_loop {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_loop(
         func.func @matmul_loop(%arg0: memref<16x8xf32>, %arg1: memref<8x16xf32>, %arg2: memref<16x16xf32>) {
@@ -101,7 +101,7 @@ module {
   // as the tile drain that replaces them writes all rows.
   // CHECK-LABEL: hal.executable private @matmul_loop_extract_store {
   hal.executable private @matmul_loop_extract_store {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_loop_extract_store(
         func.func @matmul_loop_extract_store(%arg0: memref<16x8xf32>, %arg1: memref<8x16xf32>, %arg2: memref<16x16xf32>) {
@@ -182,7 +182,7 @@ module {
   // Dynamic trip count: the loop stays and the tiles are zeroed once before it.
   // CHECK-LABEL: hal.executable private @matmul_loop_unfused {
   hal.executable private @matmul_loop_unfused {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_loop_unfused(
         func.func @matmul_loop_unfused(%arg0: memref<16x8xf32>, %arg1: memref<8x16xf32>, %arg2: memref<16x16xf32>, %n: index) {
@@ -222,7 +222,7 @@ module {
   // Two N tiles with a dynamic trip count: the operands take slots 0-2.
   // CHECK-LABEL: hal.executable private @matmul_loop_unfused_2_tiles {
   hal.executable private @matmul_loop_unfused_2_tiles {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_loop_unfused_2_tiles(
         func.func @matmul_loop_unfused_2_tiles(%arg0: memref<16x8xf32>, %arg1: memref<8x32xf32>, %arg2: memref<16x32xf32>, %n: index) {
@@ -254,7 +254,7 @@ module {
 
   // CHECK-LABEL: hal.executable private @matmul_i8 {
   hal.executable private @matmul_i8 {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i8(
         func.func @matmul_i8(%arg0: memref<16x1xi8>, %arg1: memref<1x16xi8>, %arg2: memref<16x16xi32>) {
@@ -288,7 +288,7 @@ module {
 
   // CHECK-LABEL: hal.executable private @matmul_i8_loop {
   hal.executable private @matmul_i8_loop {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i8_loop(
         func.func @matmul_i8_loop(%arg0: memref<16x8xi8>, %arg1: memref<8x16xi8>, %arg2: memref<16x16xi32>) {
@@ -321,7 +321,7 @@ module {
 
   // CHECK-LABEL: hal.executable private @matmul_bf16 {
   hal.executable private @matmul_bf16 {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_bf16(
         func.func @matmul_bf16(%arg0: memref<16x1xbf16>, %arg1: memref<1x16xbf16>, %arg2: memref<16x16xf32>) {
@@ -355,7 +355,7 @@ module {
 
   // CHECK-LABEL: hal.executable private @matmul_bf16_loop {
   hal.executable private @matmul_bf16_loop {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_bf16_loop(
         func.func @matmul_bf16_loop(%arg0: memref<16x8xbf16>, %arg1: memref<8x16xbf16>, %arg2: memref<16x16xf32>) {
@@ -390,7 +390,7 @@ module {
   // the drain narrows via vfncvtbf16.f.f.w + vse16.v (t2/t3 configs).
   // CHECK-LABEL: hal.executable private @matmul_bf16_trunc_transposed_rhs {
   hal.executable private @matmul_bf16_trunc_transposed_rhs {
-    hal.executable.variant public @coralnpu_elf target(#target_bf16) {
+    hal.executable.variant public @coreintnpu_elf target(#target_bf16) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_bf16_trunc_transposed_rhs(
         func.func @matmul_bf16_trunc_transposed_rhs(%arg0: memref<16x8xbf16>, %arg1: memref<32x8xbf16>, %arg2: memref<16x32xbf16>) {
@@ -422,7 +422,7 @@ module {
   // scratch tile and the truncf runs in the consumer row loop.
   // CHECK-LABEL: hal.executable private @matmul_bf16_trunc_no_zvfbfmin {
   hal.executable private @matmul_bf16_trunc_no_zvfbfmin {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_bf16_trunc_no_zvfbfmin(
         // CHECK: %[[SCRATCH:.*]] = memref.alloc() alignment = 16 : memref<16x32xf32, #iree_codegen.workgroup_local>
@@ -457,7 +457,7 @@ module {
 
   // CHECK-LABEL: hal.executable private @matmul_i8_multitile {
   hal.executable private @matmul_i8_multitile {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i8_multitile(
         func.func @matmul_i8_multitile(%arg0: memref<16x8xi8>, %arg1: memref<8x32xi8>, %arg2: memref<16x32xi32>) {
@@ -490,7 +490,7 @@ module {
 
   // CHECK-LABEL: hal.executable private @matmul_i8_transposed {
   hal.executable private @matmul_i8_transposed {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i8_transposed(
         func.func @matmul_i8_transposed(%arg0: memref<8x16xi8>, %arg1: memref<8x32xi8>, %arg2: memref<16x32xi32>) {
@@ -524,7 +524,7 @@ module {
 
   // CHECK-LABEL: hal.executable private @matmul_2x2_multitile {
   hal.executable private @matmul_2x2_multitile {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_2x2_multitile(
         func.func @matmul_2x2_multitile(%arg0: memref<8x32xf32>, %arg1: memref<8x32xf32>, %arg2: memref<32x32xf32>) {
@@ -558,7 +558,7 @@ module {
   // 1x4 strip (16x64): one LHS load feeds all four accumulators mt0..mt12.
   // CHECK-LABEL: hal.executable private @matmul_1x4_multitile {
   hal.executable private @matmul_1x4_multitile {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_1x4_multitile(
         func.func @matmul_1x4_multitile(%arg0: memref<16x8xbf16>, %arg1: memref<8x64xbf16>, %arg2: memref<16x64xf32>) {
@@ -588,7 +588,7 @@ module {
   // RHS load, unrolled 4x with TK=2 (li t6, 2).
   // CHECK-LABEL: hal.executable private @matmul_4x1_multitile {
   hal.executable private @matmul_4x1_multitile {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_4x1_multitile(
         func.func @matmul_4x1_multitile(%arg0: memref<64x16xbf16>, %arg1: memref<16x16xbf16>, %arg2: memref<64x16xf32>) {
@@ -616,7 +616,7 @@ module {
 
   // CHECK-LABEL: hal.executable private @matmul_mixed_f32_i8 {
   hal.executable private @matmul_mixed_f32_i8 {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_mixed_f32_i8(
         func.func @matmul_mixed_f32_i8(%arg0: memref<16x1xf32>, %arg1: memref<1x16xf32>, %arg2: memref<16x16xf32>, %arg3: memref<16x1xi8>, %arg4: memref<1x16xi8>, %arg5: memref<16x16xi32>) {
@@ -662,10 +662,10 @@ module {
     }
   }
 
-  // A CoralNPU target without +zvtbase must be left alone.
+  // A CoreIntNPU target without +zvtbase must be left alone.
   // CHECK-LABEL: hal.executable private @matmul_no_zvtbase {
   hal.executable private @matmul_no_zvtbase {
-    hal.executable.variant public @coralnpu_elf target(#target_no_zvt) {
+    hal.executable.variant public @coreintnpu_elf target(#target_no_zvt) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_no_zvtbase(
         func.func @matmul_no_zvtbase(%arg0: memref<16x1xf32>, %arg1: memref<1x16xf32>, %arg2: memref<16x16xf32>) {
@@ -691,7 +691,7 @@ module {
     }
   }
 
-  // A non-CoralNPU backend must likewise be untouched.
+  // A non-CoreIntNPU backend must likewise be untouched.
   // CHECK-LABEL: hal.executable private @matmul_other_backend {
   hal.executable private @matmul_other_backend {
     hal.executable.variant public @embedded_elf target(#target_llvmcpu) {
@@ -723,7 +723,7 @@ module {
   // 8x4 is not a supported tile shape, so this takes the generic lowering.
   // CHECK-LABEL: hal.executable private @matmul_unsupported_shape {
   hal.executable private @matmul_unsupported_shape {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_unsupported_shape(
         func.func @matmul_unsupported_shape(%arg0: memref<8x1xf32>, %arg1: memref<1x4xf32>, %arg2: memref<8x4xf32>) {
@@ -753,7 +753,7 @@ module {
   // tile and rolls the 2D consumer DAG into a 1D row loop.
   // CHECK-LABEL: hal.executable private @matmul_fused_consumer_row_loop {
   hal.executable private @matmul_fused_consumer_row_loop {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_fused_consumer_row_loop(
         func.func @matmul_fused_consumer_row_loop(%arg0: memref<16x8xf32>, %arg1: memref<8x16xf32>, %arg2: memref<16xf32>, %arg3: memref<16x16xf32>) {
@@ -795,7 +795,7 @@ module {
   // scratch right after its own drain before the second drain overwrites it.
   // CHECK-LABEL: hal.executable private @matmul_shared_scratch {
   hal.executable private @matmul_shared_scratch {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_shared_scratch(
         func.func @matmul_shared_scratch(%arg0: memref<16x1xf32>, %arg1: memref<1x16xf32>, %arg2: memref<16x16xf32>, %arg3: memref<16x16xf32>) {
@@ -835,7 +835,7 @@ module {
   // tiles mt0/mt4, A is strided RHS), addresses start at k = 3, 8 asm steps.
   // CHECK-LABEL: hal.executable private @matmul_transposed_out {
   hal.executable private @matmul_transposed_out {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_transposed_out(
         func.func @matmul_transposed_out(%arg0: memref<16x11xf32>, %arg1: memref<11x32xf32>, %arg2: memref<32x16xf32>) {
@@ -871,7 +871,7 @@ module {
   // instead of running as a row loop.
   // CHECK-LABEL: hal.executable private @matmul_i8_sitofp_transposed_out {
   hal.executable private @matmul_i8_sitofp_transposed_out {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i8_sitofp_transposed_out(
         func.func @matmul_i8_sitofp_transposed_out(%arg0: memref<16x8xi8>, %arg1: memref<8x16xi8>, %arg2: memref<16x16xf32>) {
@@ -906,7 +906,7 @@ module {
   // the 16x16 scratch tile and loops %r = 0..8 over the consumer.
   // CHECK-LABEL: hal.executable private @matmul_partial_m_rows {
   hal.executable private @matmul_partial_m_rows {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_partial_m_rows(
         func.func @matmul_partial_m_rows(%arg0: memref<8x4xf32>, %arg1: memref<4x16xf32>, %arg2: memref<16xf32>, %arg3: memref<8x16xf32>) {
@@ -948,7 +948,7 @@ module {
   // columns via msettn zero, 12.
   // CHECK-LABEL: hal.executable private @matmul_partial_n_cols {
   hal.executable private @matmul_partial_n_cols {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_partial_n_cols(
         func.func @matmul_partial_n_cols(%arg0: memref<8x4xf32>, %arg1: memref<4x12xf32>, %arg2: memref<8x12xf32>) {
@@ -979,7 +979,7 @@ module {
   // the A operand in v2-v3.
   // CHECK-LABEL: hal.executable private @matmul_partial_mn_bf16 {
   hal.executable private @matmul_partial_mn_bf16 {
-    hal.executable.variant public @coralnpu_elf target(#target_bf16) {
+    hal.executable.variant public @coreintnpu_elf target(#target_bf16) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_partial_mn_bf16(
         func.func @matmul_partial_mn_bf16(%arg0: memref<8x4xbf16>, %arg1: memref<4x12xbf16>, %arg2: memref<8x12xf32>) {
@@ -1011,7 +1011,7 @@ module {
   // the A operand in v1 (v1/v3/v5/v7 at tk = 4).
   // CHECK-LABEL: hal.executable private @matmul_partial_mn_i8 {
   hal.executable private @matmul_partial_mn_i8 {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_partial_mn_i8(
         func.func @matmul_partial_mn_i8(%arg0: memref<8x4xi8>, %arg1: memref<4x12xi8>, %arg2: memref<8x12xi32>) {
@@ -1042,7 +1042,7 @@ module {
   // (GATE).
   // CHECK-LABEL: hal.executable private @matmul_partial_n_transposed_rhs {
   hal.executable private @matmul_partial_n_transposed_rhs {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_partial_n_transposed_rhs(
         // GATE-LABEL: func.func @matmul_partial_n_transposed_rhs(
@@ -1076,7 +1076,7 @@ module {
   // rowsM = 1 skips the 4-row BF16 drain, so 1 f32 row drains to scratch.
   // CHECK-LABEL: hal.executable private @matmul_partial_m1 {
   hal.executable private @matmul_partial_m1 {
-    hal.executable.variant public @coralnpu_elf target(#target_bf16) {
+    hal.executable.variant public @coreintnpu_elf target(#target_bf16) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_partial_m1(
         func.func @matmul_partial_m1(%arg0: memref<1x4xbf16>, %arg1: memref<4x16xbf16>, %arg2: memref<1x16xbf16>) {
@@ -1112,7 +1112,7 @@ module {
   // a GEMM K-loop accumulating across kh/kw, and one drain after kh.
   // CHECK-LABEL: hal.executable private @conv_multi_reduction_loop_chain {
   hal.executable private @conv_multi_reduction_loop_chain {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @conv_multi_reduction_loop_chain(
         func.func @conv_multi_reduction_loop_chain(%arg0: memref<3x3x16x8xf32>, %arg1: memref<3x3x8x16xf32>, %arg2: memref<16x16xf32>) {
@@ -1157,7 +1157,7 @@ module {
   // Zvt contraction with doubled row stride.
   // CHECK-LABEL: hal.executable private @conv_strided_outer_product {
   hal.executable private @conv_strided_outer_product {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @conv_strided_outer_product(
         func.func @conv_strided_outer_product(%arg0: memref<1x8x4xf32>, %arg1: memref<4x16xf32>, %arg2: memref<3x16xf32>, %ow: index, %kw: index) {
@@ -1210,7 +1210,7 @@ module {
   // stride, so the loop fuses into a K loop of contiguous A rows.
   // CHECK-LABEL: hal.executable private @conv_1ch_kw_loop {
   hal.executable private @conv_1ch_kw_loop {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @conv_1ch_kw_loop(
         // GATE-LABEL: func.func @conv_1ch_kw_loop(
@@ -1266,7 +1266,7 @@ module {
   // whose loop fuses into a K loop of A columns with a 2-byte row stride.
   // CHECK-LABEL: hal.executable private @conv_1ch_strided_outer_product {
   hal.executable private @conv_1ch_strided_outer_product {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @conv_1ch_strided_outer_product(
         func.func @conv_1ch_strided_outer_product(%arg0: memref<1x4x16x1xi8>, %arg1: memref<3x1x16xi8>, %arg2: memref<3x16xi32>, %ow2: index) {
@@ -1318,7 +1318,7 @@ module {
   // loop does not lower to vfwmaccbf16.vf.
   // CHECK-LABEL: hal.executable private @vecmat_bf16_vector_lhs {
   hal.executable private @vecmat_bf16_vector_lhs {
-    hal.executable.variant public @coralnpu_elf target(#target_bf16_wma) {
+    hal.executable.variant public @coreintnpu_elf target(#target_bf16_wma) {
       builtin.module {
         // CHECK-LABEL: func.func @vecmat_bf16_vector_lhs(
         func.func @vecmat_bf16_vector_lhs(%arg0: memref<1x40xbf16>, %arg1: memref<8x32xbf16>, %arg2: memref<1x32xf32>) {
@@ -1347,7 +1347,7 @@ module {
 
   // CHECK-LABEL: hal.executable private @matmul_i16 {
   hal.executable private @matmul_i16 {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i16(
         // GATE-LABEL: func.func @matmul_i16(
@@ -1384,7 +1384,7 @@ module {
   // 2x2 i16->i32 K-loop (32x32): unrolled 2x with TK=2 (mtype=16450, vtype=265).
   // CHECK-LABEL: hal.executable private @matmul_i16_2x2_multitile {
   hal.executable private @matmul_i16_2x2_multitile {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i16_2x2_multitile(
         func.func @matmul_i16_2x2_multitile(%arg0: memref<32x8xi16>, %arg1: memref<8x32xi16>, %arg2: memref<32x32xi32>) {
@@ -1420,7 +1420,7 @@ module {
   // a K loop of A columns with a 4-byte row stride.
   // CHECK-LABEL: hal.executable private @conv_1ch_strided_outer_product_i16 {
   hal.executable private @conv_1ch_strided_outer_product_i16 {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @conv_1ch_strided_outer_product_i16(
         func.func @conv_1ch_strided_outer_product_i16(%arg0: memref<1x4x16x1xi16>, %arg1: memref<3x1x16xi16>, %arg2: memref<3x16xi32>, %ow2: index) {
@@ -1472,7 +1472,7 @@ module {
   // by iree-llvmcpu-virtual-vector-lowering (GATE).
   // CHECK-LABEL: hal.executable private @matmul_i16_non_widening {
   hal.executable private @matmul_i16_non_widening {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i16_non_widening(
         // GATE-LABEL: func.func @matmul_i16_non_widening(
@@ -1505,7 +1505,7 @@ module {
   // stripExt peels both extensions so both operands load as i8 (mtype=16419).
   // CHECK-LABEL: hal.executable private @matmul_i8_via_i16_ext {
   hal.executable private @matmul_i8_via_i16_ext {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i8_via_i16_ext(
         // GATE-LABEL: func.func @matmul_i8_via_i16_ext(
@@ -1541,11 +1541,11 @@ module {
 
   // Mixed signed/unsigned i16 x ui16 -> i32 contraction (arith.extsi +
   // arith.extui) is not a Zvt contraction: iree-0006 lowers it in
-  // LLVMCPUVirtualVectorLoweringPass (GATE) and CoralNPUMatrixCodegen falls
+  // LLVMCPUVirtualVectorLoweringPass (GATE) and CoreIntNPUMatrixCodegen falls
   // back to generic lowering without inline_asm.
   // CHECK-LABEL: hal.executable private @matmul_ui16_i32 {
   hal.executable private @matmul_ui16_i32 {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_ui16_i32(
         // GATE-LABEL: func.func @matmul_ui16_i32(
@@ -1575,7 +1575,7 @@ module {
   // [1, 0]-transposed i16 -> i32 output stages in i32 scratch and copies via vlse32.v.
   // CHECK-LABEL: hal.executable private @matmul_i16_transposed_out {
   hal.executable private @matmul_i16_transposed_out {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i16_transposed_out(
         func.func @matmul_i16_transposed_out(%arg0: memref<16x8xi16>, %arg1: memref<8x16xi16>, %arg2: memref<16x16xi32>) {
@@ -1608,7 +1608,7 @@ module {
   // without allocating unbudgeted Zvt scratch.
   // CHECK-LABEL: hal.executable private @matmul_i16_unfused_producer {
   hal.executable private @matmul_i16_unfused_producer {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i16_unfused_producer(
         func.func @matmul_i16_unfused_producer(%arg0: memref<16x1xi16>, %arg1: memref<1x16xi16>, %arg2: memref<16x16xi32>) {
@@ -1635,10 +1635,10 @@ module {
   }
 
   // Data-replicating vector.broadcast (1 -> 16) stops traceToSourceValue so
-  // CoralNPUMatrixCodegen does not emit out-of-bounds strided row loads.
+  // CoreIntNPUMatrixCodegen does not emit out-of-bounds strided row loads.
   // CHECK-LABEL: hal.executable private @matmul_i16_broadcast_operand {
   hal.executable private @matmul_i16_broadcast_operand {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i16_broadcast_operand(
         // GATE-LABEL: func.func @matmul_i16_broadcast_operand(
@@ -1676,10 +1676,10 @@ module {
   }
 
   // Rank-only vector.broadcast (16 -> 1x16, adding a unit leading dim) is
-  // preserved by iree-0006 (GATE) and lowered to Zvt by CoralNPUMatrixCodegen.
+  // preserved by iree-0006 (GATE) and lowered to Zvt by CoreIntNPUMatrixCodegen.
   // CHECK-LABEL: hal.executable private @matmul_i16_unit_dim_broadcast {
   hal.executable private @matmul_i16_unit_dim_broadcast {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i16_unit_dim_broadcast(
         // GATE-LABEL: func.func @matmul_i16_unit_dim_broadcast(
@@ -1715,7 +1715,7 @@ module {
   // via scratch + 1D row loop without asserting on non-int/float index type.
   // CHECK-LABEL: hal.executable private @matmul_i16_index_cast_consumer {
   hal.executable private @matmul_i16_index_cast_consumer {
-    hal.executable.variant public @coralnpu_elf target(#target) {
+    hal.executable.variant public @coreintnpu_elf target(#target) {
       builtin.module {
         // CHECK-LABEL: func.func @matmul_i16_index_cast_consumer(
         func.func @matmul_i16_index_cast_consumer(%arg0: memref<16x1xi16>, %arg1: memref<1x16xi16>, %arg2: memref<16x16xindex>) {
@@ -1745,7 +1745,7 @@ module {
   // vfwmaccbf16.vf into v16/v24, both reloaded from a scratch tile.
   // CHECK-LABEL: hal.executable private @vecmat_bf16_jammed {
   hal.executable private @vecmat_bf16_jammed {
-    hal.executable.variant public @coralnpu_elf target(#target_bf16_wma) {
+    hal.executable.variant public @coreintnpu_elf target(#target_bf16_wma) {
       builtin.module {
         // CHECK-LABEL: func.func @vecmat_bf16_jammed(
         // NOVSET-LABEL: func.func @vecmat_bf16_jammed(

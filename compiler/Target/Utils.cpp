@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -33,10 +34,10 @@
 #include <cassert>
 #include <system_error>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 iree_compiler::IREE::HAL::TargetBackend::SupportedTypes
-getCoralNPUSupportedTypes(MLIRContext *context) {
+getCoreIntNPUSupportedTypes(MLIRContext *context) {
   iree_compiler::IREE::HAL::TargetBackend::SupportedTypes s;
   Builder b(context);
 
@@ -161,14 +162,14 @@ int64_t getNativeVectorBytes(Operation *op) {
   return size ? size.getInt() : kDefaultNativeVectorBytes;
 }
 
-bool hasCoralNPUTargetFeature(Operation *op, StringRef feature) {
+bool hasCoreIntNPUTargetFeature(Operation *op, StringRef feature) {
   auto targetAttr = iree_compiler::IREE::HAL::ExecutableTargetAttr::lookup(op);
-  return targetAttr && targetAttr.getBackend().getValue() == "coralnpu" &&
+  return targetAttr && targetAttr.getBackend().getValue() == "coreintnpu" &&
          iree_compiler::hasFeature(targetAttr.getConfiguration(), feature);
 }
 
 bool hasZvtTargetFeature(Operation *op) {
-  return hasCoralNPUTargetFeature(op, "+zvtbase");
+  return hasCoreIntNPUTargetFeature(op, "+zvtbase");
 }
 
 constexpr StringLiteral kZvtMatmulMnemonics[] = {"vtmms.tvv", "vtfmm.alt.tvv",
@@ -187,4 +188,4 @@ bool containsZvtMatmulMnemonic(StringRef asmStr) {
   });
 }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

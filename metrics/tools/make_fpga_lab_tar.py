@@ -12,9 +12,9 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Packages 1 or more CoralNPU workloads into a zero-Python FPGA lab tarball.
+"""Packages 1 or more CoreIntNPU workloads into a zero-Python FPGA lab tarball.
 
-Pure-Python equivalent of coralnpu_fpga_lab_tar in metrics/tools/defs.bzl.
+Pure-Python equivalent of coreintnpu_fpga_lab_tar in metrics/tools/defs.bzl.
 """
 
 import argparse
@@ -47,13 +47,13 @@ def validate_workload_name(name: str) -> None:
 def validate_workloads(workloads: list[dict]) -> None:
   """Validates a non-empty list of workload descriptors."""
   if not workloads:
-    raise ValueError("coralnpu_fpga_lab_tar requires a non-empty workloads list")
+    raise ValueError("coreintnpu_fpga_lab_tar requires a non-empty workloads list")
   seen = set()
   for wl in workloads:
     name = wl["name"]
     validate_workload_name(name)
     if name in seen:
-      raise ValueError(f'duplicate workload name "{name}" in coralnpu_fpga_lab_tar')
+      raise ValueError(f'duplicate workload name "{name}" in coreintnpu_fpga_lab_tar')
     seen.add(name)
 
 
@@ -76,7 +76,7 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
       "  cat <<EOF",
       "Usage: $0 [options] [workload ...]",
       "",
-      "Runs packaged CoralNPU workloads and collects runtime stats JSONL traces",
+      "Runs packaged CoreIntNPU workloads and collects runtime stats JSONL traces",
       "alongside each workload's compiler metrics bundle.",
       "",
       "Options:",
@@ -182,10 +182,10 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
       "  fi",
       "done",
       "",
-      "clear_coralnpu_env() {",
-      "  unset CORALNPU_SIMULATOR",
+      "clear_coreintnpu_env() {",
+      "  unset COREINTNPU_SIMULATOR",
       "  local var",
-      "  for var in $(compgen -v CORALNPU_STATS_ || true); do",
+      "  for var in $(compgen -v COREINTNPU_STATS_ || true); do",
       '    unset "$var"',
       "  done",
       "}",
@@ -199,16 +199,16 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
   for wl in workloads:
     name = wl["name"]
     fn = wl.get("function", "main")
-    flags = wl.get("run_module_flags", ["--device=coralnpu"])
+    flags = wl.get("run_module_flags", ["--device=coreintnpu"])
     inputs = wl.get("inputs", [])
     cmd = [
         '"$RUNNER"',
         f'"--module=${{SCRIPT_DIR}}/workloads/{name}/{name}_module.vmfb"',
         shlex.quote(f"--function={fn}"),
         '"--simulator=${SIMULATOR}"',
-        "--coralnpu_stats_format=json",
-        '"--coralnpu_stats_file=${stats_file}"',
-        '"--coralnpu_stats_collect=${COLLECT}"',
+        "--coreintnpu_stats_format=json",
+        '"--coreintnpu_stats_file=${stats_file}"',
+        '"--coreintnpu_stats_collect=${COLLECT}"',
     ]
     for flag in flags:
       cmd.append(shlex.quote(flag))
@@ -226,7 +226,7 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
       "  esac",
       "}",
       "",
-      "clear_coralnpu_env",
+      "clear_coreintnpu_env",
       "failed=()",
       'for w in "${SELECTED[@]}"; do',
       '  out_dir="${OUTPUT_DIR}/${w}"',

@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -19,14 +20,14 @@
 // a guard beat past the tile.
 //
 // Part 2 exercises DmaCore's hardware strided de-interleave mode
-// (coralnpu_dma_deinterleave_async) across all valid element widths
+// (coreintnpu_dma_deinterleave_async) across all valid element widths
 // (elem_width_log2 = 0..4, i.e. 1, 2, 4, 8, and 16-byte elements), verifying
 // plane padding gaps, shape validation, memcopy ignoring non-zero xfer_width,
 // and clean reset back to contiguous memcopy mode.
 
 #include <stdint.h>
 
-#include "crt/coralnpu_dma.h"
+#include "crt/coreintnpu_dma.h"
 #include "tests/dma/dma_test_common.h"
 
 #define ROWS 8u
@@ -34,13 +35,13 @@
 #define ROW_WORDS (ROW_BYTES / 4u)
 #define SRC_PITCH 256u  // byte stride between source rows in DDR
 #define SRC_WORDS ((SRC_PITCH * ROWS) / 4u)
-#define GUARD_WORDS (CORALNPU_DMA_BEAT_BYTES / 4u)
+#define GUARD_WORDS (COREINTNPU_DMA_BEAT_BYTES / 4u)
 #define GUARD_VALUE 0xDEADBEEFu
 
 #define DEINT_AREAS 3u
 #define DEINT_MAX_ROW_PITCH 48u
 #define DEINT_DST_CAP \
-  (DEINT_AREAS * DEINT_MAX_ROW_PITCH + CORALNPU_DMA_BEAT_BYTES)
+  (DEINT_AREAS * DEINT_MAX_ROW_PITCH + COREINTNPU_DMA_BEAT_BYTES)
 #define DEINT_SRC_CAP (DEINT_AREAS * DEINT_MAX_ROW_PITCH)
 #define DEINT_CANARY 0xCCu
 
@@ -48,11 +49,11 @@ static uint32_t dtcm_tile[ROWS * ROW_WORDS + GUARD_WORDS]
     __attribute__((aligned(64)));
 static uint8_t dtcm_planes[DEINT_DST_CAP] __attribute__((aligned(64)));
 
-_Static_assert(ROW_BYTES % CORALNPU_DMA_BEAT_BYTES == 0u,
+_Static_assert(ROW_BYTES % COREINTNPU_DMA_BEAT_BYTES == 0u,
                "ROW_BYTES must be 16-byte aligned");
-_Static_assert(SRC_PITCH % CORALNPU_DMA_BEAT_BYTES == 0u,
+_Static_assert(SRC_PITCH % COREINTNPU_DMA_BEAT_BYTES == 0u,
                "SRC_PITCH must be 16-byte aligned");
-_Static_assert(DDR_SRC % CORALNPU_DMA_BEAT_BYTES == 0u,
+_Static_assert(DDR_SRC % COREINTNPU_DMA_BEAT_BYTES == 0u,
                "DDR_SRC must be 16-byte aligned");
 
 static volatile uint32_t *const ddr_src = (volatile uint32_t *)DDR_SRC;
@@ -72,11 +73,11 @@ static int check_deinterleave_width(uint32_t elem_log2,
   uint32_t elem_bytes = 1u << elem_log2;
   uint32_t area_bytes = elems_per_area * elem_bytes;
   uint32_t total_bytes = DEINT_AREAS * area_bytes;
-  uint32_t row_pitch = coralnpu_dma_row_pitch(area_bytes);
+  uint32_t row_pitch = coreintnpu_dma_row_pitch(area_bytes);
   if (row_pitch != DEINT_MAX_ROW_PITCH) return 10;
 
   // Populate payload plus final-pass over-read padding up to n_areas *
-  // row_pitch bytes (coralnpu_dma.h / dma.md §3 rule 4). Over-read bytes
+  // row_pitch bytes (coreintnpu_dma.h / dma.md §3 rule 4). Over-read bytes
   // are poisoned with 0xFF so any leak into output planes fails comparison.
   for (uint32_t b = 0; b < DEINT_SRC_CAP; ++b) ddr_src_u8[b] = 0xFFu;
   for (uint32_t idx = 0; idx < elems_per_area; ++idx) {
@@ -89,13 +90,13 @@ static int check_deinterleave_width(uint32_t elem_log2,
   }
   for (uint32_t b = 0; b < DEINT_DST_CAP; ++b) dtcm_planes[b] = DEINT_CANARY;
 
-  if (coralnpu_dma_deinterleave_async((uint32_t)(uintptr_t)dtcm_planes, DDR_SRC,
+  if (coreintnpu_dma_deinterleave_async((uint32_t)(uintptr_t)dtcm_planes, DDR_SRC,
                                       total_bytes, elem_log2,
-                                      DEINT_AREAS) != CORALNPU_DMA_OK) {
+                                      DEINT_AREAS) != COREINTNPU_DMA_OK) {
     return 11;
   }
-  if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) {
-    dma_test_result[1] = coralnpu_dma_error_flags();
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) {
+    dma_test_result[1] = coreintnpu_dma_error_flags();
     return 12;
   }
 
@@ -121,7 +122,7 @@ static int check_deinterleave_width(uint32_t elem_log2,
 
 // Runs the 2D row-gather and strided de-interleave checks; returns 0 or step.
 static int run(void) {
-  if (coralnpu_dma_row_pitch(40u) != 48u) return 1;
+  if (coreintnpu_dma_row_pitch(40u) != 48u) return 1;
 
   for (uint32_t i = 0; i < SRC_WORDS; ++i) ddr_src[i] = i;
   for (uint32_t i = 0; i < ROWS * ROW_WORDS + GUARD_WORDS; ++i) {
@@ -131,12 +132,12 @@ static int run(void) {
   // Part 1: per-row 2D strided gather into contiguous DTCM.
   for (uint32_t r = 0; r < ROWS; ++r) {
     uint32_t row_dst = (uint32_t)(uintptr_t)&dtcm_tile[r * ROW_WORDS];
-    if (coralnpu_dma_copy_async(row_dst, DDR_SRC + r * SRC_PITCH, ROW_BYTES) !=
-        CORALNPU_DMA_OK) {
+    if (coreintnpu_dma_copy_async(row_dst, DDR_SRC + r * SRC_PITCH, ROW_BYTES) !=
+        COREINTNPU_DMA_OK) {
       return 2;
     }
-    if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) {
-      dma_test_result[1] = coralnpu_dma_error_flags();
+    if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) {
+      dma_test_result[1] = coreintnpu_dma_error_flags();
       return 3;
     }
   }
@@ -152,35 +153,35 @@ static int run(void) {
 
   // Part 2: strided de-interleave validation checks.
   uint32_t planes_addr = (uint32_t)(uintptr_t)dtcm_planes;
-  if (coralnpu_dma_deinterleave_async(
+  if (coreintnpu_dma_deinterleave_async(
           planes_addr, DDR_SRC, /*size_bytes=*/64u,
-          /*elem_width_log2=*/CORALNPU_DMA_MAX_WIDTH_LOG2 + 1u,
-          /*n_areas=*/2u) != CORALNPU_DMA_EINVAL) {
+          /*elem_width_log2=*/COREINTNPU_DMA_MAX_WIDTH_LOG2 + 1u,
+          /*n_areas=*/2u) != COREINTNPU_DMA_EINVAL) {
     return 6;
   }
-  if (coralnpu_dma_deinterleave_async(planes_addr, DDR_SRC, /*size_bytes=*/64u,
+  if (coreintnpu_dma_deinterleave_async(planes_addr, DDR_SRC, /*size_bytes=*/64u,
                                       /*elem_width_log2=*/0u,
-                                      /*n_areas=*/0u) != CORALNPU_DMA_EINVAL) {
+                                      /*n_areas=*/0u) != COREINTNPU_DMA_EINVAL) {
     return 7;
   }
   // 68 = 4 * 17 divides n_areas=17 cleanly so only MAX_AREAS rejects it.
-  if (coralnpu_dma_deinterleave_async(
+  if (coreintnpu_dma_deinterleave_async(
           planes_addr, DDR_SRC, /*size_bytes=*/68u, /*elem_width_log2=*/0u,
-          /*n_areas=*/CORALNPU_DMA_MAX_AREAS + 1u) != CORALNPU_DMA_EINVAL) {
+          /*n_areas=*/COREINTNPU_DMA_MAX_AREAS + 1u) != COREINTNPU_DMA_EINVAL) {
     return 8;
   }
   // 12 bytes divides n_areas=2, so only the full (n_areas << elem_width_log2)
   // = 8-byte group check rejects it.
-  if (coralnpu_dma_deinterleave_async(planes_addr, DDR_SRC, /*size_bytes=*/12u,
+  if (coreintnpu_dma_deinterleave_async(planes_addr, DDR_SRC, /*size_bytes=*/12u,
                                       /*elem_width_log2=*/2u,
-                                      /*n_areas=*/2u) != CORALNPU_DMA_EINVAL) {
+                                      /*n_areas=*/2u) != COREINTNPU_DMA_EINVAL) {
     return 9;
   }
 
   // Exercise all five element widths: 1 B (37 B/plane), 2 B (40 B/plane),
   // 4 B (36 B/plane), 8 B (40 B/plane), and 16 B (48 B/plane, beat-level).
   const uint32_t elems_for_width[5] = {37u, 20u, 9u, 5u, 3u};
-  for (uint32_t w = 0; w <= CORALNPU_DMA_MAX_WIDTH_LOG2; ++w) {
+  for (uint32_t w = 0; w <= COREINTNPU_DMA_MAX_WIDTH_LOG2; ++w) {
     int rc = check_deinterleave_width(w, elems_for_width[w]);
     if (rc != 0) return rc;
   }
@@ -188,18 +189,18 @@ static int run(void) {
   // Memcopy (n_areas == 1) must ignore non-zero valid xfer_width (1..4) and
   // reset XFER_CFG.n_areas back to 1 (DmaCsr.scala fillMc.logElemSize := gMax),
   // including lengths not divisible by (1 << xfer_width).
-  for (uint32_t w = 1u; w <= CORALNPU_DMA_MAX_WIDTH_LOG2; ++w) {
+  for (uint32_t w = 1u; w <= COREINTNPU_DMA_MAX_WIDTH_LOG2; ++w) {
     const uint32_t copy_len = 37u;
     for (uint32_t b = 0; b < 48u; ++b) {
       ddr_src_u8[b] = (uint8_t)(0x30u + w * 13u + b);
       dtcm_planes[b] = DEINT_CANARY;
     }
-    if (coralnpu_dma_deinterleave_async(planes_addr, DDR_SRC, copy_len,
+    if (coreintnpu_dma_deinterleave_async(planes_addr, DDR_SRC, copy_len,
                                         /*elem_width_log2=*/w,
-                                        /*n_areas=*/1u) != CORALNPU_DMA_OK) {
+                                        /*n_areas=*/1u) != COREINTNPU_DMA_OK) {
       return 16;
     }
-    if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) return 17;
+    if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) return 17;
     for (uint32_t b = 0; b < copy_len; ++b) {
       if (dtcm_planes[b] != (uint8_t)(0x30u + w * 13u + b)) return 18;
     }

@@ -2,7 +2,7 @@
 
 - **Author(s)**: Shaked Flur
 - **Component Doc(s)**: [metrics.md](../metrics.md) *(updated in chained CL 2)*
-- **Roadmap**: [CoralNPU Metrics Roadmap][metrics-roadmap] *(Track 1, item 1 —
+- **Roadmap**: [CoreIntNPU Metrics Roadmap][metrics-roadmap] *(Track 1, item 1 —
   Presubmit Baseline & Regression Checks)*
 - **Bug(s)**: None *(searched component 2161972; no open baseline/regression
   issues found)*
@@ -17,11 +17,11 @@ Workload reports already run in presubmit via `//metrics/tests/report:mlp_f32`
 completeness, dispatch status codes, and stack overflows. A CL that drops Zvt
 lowering, alters a tile grid, doubles kernel cycles or instructions, or bloats
 ITCM, DTCM, heap, or stack footprint still passes `//tests:ci`. This change
-implements Track 1, item 1 of the [CoralNPU Metrics Roadmap][metrics-roadmap].
+implements Track 1, item 1 of the [CoreIntNPU Metrics Roadmap][metrics-roadmap].
 
 We add a standalone baseline comparison and extraction library
 (`metrics/tools/baseline.py`) backed by a compact, rule-projected JSON baseline
-(`coralnpu.baseline.v1`). Presubmit workload tests opt in to zero-tolerance
+(`coreintnpu.baseline.v1`). Presubmit workload tests opt in to zero-tolerance
 ratcheting against a checked-in baseline, while one-command Bazel targets
 refresh single baselines or local suites in place.
 
@@ -96,7 +96,7 @@ a downloaded CI artifact.
   (`NaN`/`Infinity`), wrong `schema`, malformed `baseline.v1` container shapes,
   and duplicate `(executable, name)` dispatch keys up front (`exit 2`). When any
   run or health check fails, `workload_report.py` records non-empty `problems`
-  in `report.json` (an additive `coralnpu.report.v1` key omitted when healthy).
+  in `report.json` (an additive `coreintnpu.report.v1` key omitted when healthy).
   Both `update` and `diff --check` fail (`exit 1`) on recorded `problems`,
   `metrics/tools/report.py`'s `find_problems()`, or empty
   `simulators`/`dispatches` so crashed CI runs never poison baselines.
@@ -105,13 +105,13 @@ a downloaded CI artifact.
   `iree-run-module`), and repeatable `--update-hint`, and preserves `0`/`1`/`2`
   exit codes.
 - **Opt-In Bazel Macro & Refresh Suite ([metrics.md §3.3](../metrics.md))**:
-  `coralnpu_workload_report` (`metrics/tools/defs.bzl`) rejects empty
-  `simulators` (with `allow_empty = False` on `_coralnpu_update_baseline`) and
+  `coreintnpu_workload_report` (`metrics/tools/defs.bzl`) rejects empty
+  `simulators` (with `allow_empty = False` on `_coreintnpu_update_baseline`) and
   validates `baseline` as a safe package-local relative filename (rejecting
   leading `/`/`@`, `:`, `..`, whitespace, and shell metacharacters). Setting
   `baseline` enables gating and emits a `manual` target-config
   `<name>_update_baseline` Bash wrapper resolving outputs under
-  `BUILD_WORKSPACE_DIRECTORY`. `coralnpu_update_baselines_suite` (`manual`,
+  `BUILD_WORKSPACE_DIRECTORY`. `coreintnpu_update_baselines_suite` (`manual`,
   backend-agnostic—local suites omit FPGA targets) wraps executable `deps`
   without a custom provider, merges full runfiles, and summarizes all child
   failures.
@@ -127,7 +127,7 @@ a downloaded CI artifact.
 
 ### Alternatives Considered
 
-- **Check in raw `coralnpu.report.v1` JSON directly**: Avoids projection, but
+- **Check in raw `coreintnpu.report.v1` JSON directly**: Avoids projection, but
   bloats files (209 vs. 124 lines for `mlp_f32`; 2,000+ lines for large models),
   creates multi-hunk diffs across `executables`/`summary`/`*_per_run`, and leaks
   `target.cpu_features` and volatile FPGA timings
@@ -163,7 +163,7 @@ a downloaded CI artifact.
 - [x] **Step 3 (`metrics/tools/defs.bzl`)**: Validate non-empty `simulators`
   and safe package-local `baseline` paths; switch to `--simulator-lib` and
   `shell.quote`d `--update-hint`; add `baseline` attr, minimal `bazel run`
-  `<name>_update_baseline`, and `coralnpu_update_baselines_suite` (macro +
+  `<name>_update_baseline`, and `coreintnpu_update_baselines_suite` (macro +
   target-config rules merging full runfiles).
 - [x] **Step 4 (`metrics/tests/report/BUILD.bazel`,
   `metrics/tests/report/mlp_f32.baseline.json`)**: Bootstrap and check in

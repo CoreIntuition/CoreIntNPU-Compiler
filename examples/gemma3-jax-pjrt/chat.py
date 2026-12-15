@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -11,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Interactive chat client for Gemma 3 270M via the CoralNPU PJRT plugin."""
+"""Interactive chat client for Gemma 3 270M via the CoreIntNPU PJRT plugin."""
 
 import concurrent.futures
 import time
@@ -50,16 +51,16 @@ def chat(
 ):
   """Runs interactive chat for the Gemma 3 270M model."""
   print(f"jax version={jax.__version__}")
-  jax.config.update("jax_platforms", "coralnpu_plugin")
+  jax.config.update("jax_platforms", "coreintnpu_plugin")
   jax.config.update("jax_use_shardy_partitioner", False)
 
-  devices = jax.devices("coralnpu_plugin")
+  devices = jax.devices("coreintnpu_plugin")
   print(f"Devices found: {devices}")
   cpu_dev = devices[0]
   print(f"Using CPU device (device 0): {cpu_dev}")
   if not cpu:
     npu_dev = devices[1]
-    print(f"Using CoralNPU device (device 1): {npu_dev}")
+    print(f"Using CoreIntNPU device (device 1): {npu_dev}")
 
   model = g3.GemmaKV()
   target_device = cpu_dev if cpu else None
@@ -91,7 +92,7 @@ def chat(
 
 
 def main():
-  parser = common.make_chat_parser("Gemma 3 270M PJRT Chat (CoralNPU + CPU)")
+  parser = common.make_chat_parser("Gemma 3 270M PJRT Chat (CoreIntNPU + CPU)")
   chat(**vars(parser.parse_args()))
 
 

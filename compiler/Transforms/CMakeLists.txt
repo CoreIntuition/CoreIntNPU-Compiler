@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -25,31 +26,31 @@ iree_cc_library(
   NAME
     Transforms
   HDRS
-    "CoralNPUTileSizeSelectionFootprint.h"
-    "CoralNPUTileSizeSelectionRVV.h"
-    "CoralNPUTileSizeSelectionUtils.h"
+    "CoreIntNPUTileSizeSelectionFootprint.h"
+    "CoreIntNPUTileSizeSelectionRVV.h"
+    "CoreIntNPUTileSizeSelectionUtils.h"
     "DeviceUtils.h"
     "Passes.h"
   TEXTUAL_HDRS
     "compiler/Transforms/Passes.h.inc"
   SRCS
-    "CoralNPUAffinityAnnotation.cpp"
-    "CoralNPUApproximateMath.cpp"
-    "CoralNPUClampBufferAlignment.cpp"
-    "CoralNPUDumpAffinityExecutionProfile.cpp"
-    "CoralNPULimitLoopUnrolling.cpp"
-    "CoralNPULowerDTCMCopies.cpp"
-    "CoralNPUMaterializeDeviceTopology.cpp"
-    "CoralNPUMatrixCodegen.cpp"
-    "CoralNPUOptimizeVectorLoops.cpp"
-    "CoralNPUPromoteBF16Accumulator.cpp"
-    "CoralNPUPromoteOperands.cpp"
-    "CoralNPURaiseApplyScale.cpp"
-    "CoralNPURestoreConvInputChannel.cpp"
-    "CoralNPUTileSizeSelectionDTCM.cpp"
-    "CoralNPUTileSizeSelectionFootprint.cpp"
-    "CoralNPUTileSizeSelectionRVV.cpp"
-    "CoralNPUTileSizeSelectionUtils.cpp"
+    "CoreIntNPUAffinityAnnotation.cpp"
+    "CoreIntNPUApproximateMath.cpp"
+    "CoreIntNPUClampBufferAlignment.cpp"
+    "CoreIntNPUDumpAffinityExecutionProfile.cpp"
+    "CoreIntNPULimitLoopUnrolling.cpp"
+    "CoreIntNPULowerDTCMCopies.cpp"
+    "CoreIntNPUMaterializeDeviceTopology.cpp"
+    "CoreIntNPUMatrixCodegen.cpp"
+    "CoreIntNPUOptimizeVectorLoops.cpp"
+    "CoreIntNPUPromoteBF16Accumulator.cpp"
+    "CoreIntNPUPromoteOperands.cpp"
+    "CoreIntNPURaiseApplyScale.cpp"
+    "CoreIntNPURestoreConvInputChannel.cpp"
+    "CoreIntNPUTileSizeSelectionDTCM.cpp"
+    "CoreIntNPUTileSizeSelectionFootprint.cpp"
+    "CoreIntNPUTileSizeSelectionRVV.cpp"
+    "CoreIntNPUTileSizeSelectionUtils.cpp"
     "DeviceUtils.cpp"
     "Passes.cpp"
   INCLUDES
@@ -57,7 +58,7 @@ iree_cc_library(
     "${CMAKE_CURRENT_BINARY_DIR}"
   DEPS
     ::PassesIncGen
-    coralnpu_compiler::Target::Utils
+    coreintnpu_compiler::Target::Utils
     iree::compiler::Codegen::Dialect::CPU::IR::IREECPUDialect
     iree::compiler::Codegen::Dialect::Codegen::IR::IREECodegenDialect
     iree::compiler::Codegen::Utils

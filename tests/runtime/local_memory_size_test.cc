@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -36,7 +37,7 @@ namespace {
 // Matches LOCAL_MEMORY_MARKER in local_memory_size_firmware.c.
 constexpr uint32_t kMarker = 0x10CA1u;
 
-// DTCM range from //crt:coralnpu_tcm_ld.
+// DTCM range from //crt:coreintnpu_tcm_ld.
 constexpr uint32_t kDtcmStart = 0x00010000u;
 constexpr uint32_t kDtcmEnd = 0x00018000u;
 
@@ -46,7 +47,7 @@ static_assert(kPageSize == 4096,
               "6-page max / 7-page overflow assumes 4 KB pages in 32 KB DTCM");
 
 // Runs export 0 on |sim| with |local_memory_size| bytes of local memory.
-iree_status_t IssueDispatch(coralnpu_simulator_t* sim,
+iree_status_t IssueDispatch(coreintnpu_simulator_t* sim,
                             const std::vector<uint8_t>& image,
                             uint32_t local_memory_size, uint32_t out[3]) {
   void* binding_ptrs[1] = {out};
@@ -54,7 +55,7 @@ iree_status_t IssueDispatch(coralnpu_simulator_t* sim,
   const bool binding_writeable[1] = {true};
 
   const iree_hal_executable_dispatch_state_v0_t dispatch_state =
-      coralnpu::runtime_test::MakeSingleWorkgroupDispatchState(
+      coreintnpu::runtime_test::MakeSingleWorkgroupDispatchState(
           /*binding_count=*/1, binding_ptrs, binding_lengths);
 
   return iree_hal_simulator_issue_dispatch_inline(
@@ -64,7 +65,7 @@ iree_status_t IssueDispatch(coralnpu_simulator_t* sim,
 }
 
 // Runs one dispatch and checks the local memory size and address.
-bool RunCase(coralnpu_simulator_t* sim, const std::vector<uint8_t>& image,
+bool RunCase(coreintnpu_simulator_t* sim, const std::vector<uint8_t>& image,
              uint32_t local_memory_size) {
   uint32_t out[3] = {0xDEADBEEFu, 0xDEADBEEFu, 0xDEADBEEFu};
   iree_status_t status = IssueDispatch(sim, image, local_memory_size, out);
@@ -111,7 +112,7 @@ bool RunCase(coralnpu_simulator_t* sim, const std::vector<uint8_t>& image,
 }
 
 // Checks that an oversized local memory request fails with RESOURCE_EXHAUSTED.
-bool RunOverflowCase(coralnpu_simulator_t* sim,
+bool RunOverflowCase(coreintnpu_simulator_t* sim,
                      const std::vector<uint8_t>& image,
                      uint32_t local_memory_size) {
   uint32_t out[3] = {0xDEADBEEFu, 0xDEADBEEFu, 0xDEADBEEFu};
@@ -139,9 +140,9 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "usage: %s <elf>\n", argv[0]);
     return 2;
   }
-  std::vector<uint8_t> image = coralnpu::runtime_test::ReadFile(argv[1]);
+  std::vector<uint8_t> image = coreintnpu::runtime_test::ReadFile(argv[1]);
 
-  coralnpu_simulator_t* sim = coralnpu_simulator_mpact_create();
+  coreintnpu_simulator_t* sim = coreintnpu_simulator_mpact_create();
   if (sim == nullptr) {
     std::fprintf(stderr, "failed to create MPACT simulator\n");
     return 2;
@@ -161,6 +162,6 @@ int main(int argc, char** argv) {
   ok &= RunOverflowCase(sim, image, 7 * kPageSize);
 
   iree_hal_simulator_inline_forget(sim);
-  coralnpu_simulator_destroy(sim);
+  coreintnpu_simulator_destroy(sim);
   return ok ? 0 : 1;
 }

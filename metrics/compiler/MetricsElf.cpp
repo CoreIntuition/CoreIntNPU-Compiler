@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -29,7 +30,7 @@
 #include <memory>
 #include <utility>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 namespace {
 
@@ -57,7 +58,7 @@ llvm::Expected<MetricsElfInfo> parseMetricsElf(
   llvm::MemoryBufferRef buffer(
       llvm::StringRef(reinterpret_cast<const char *>(elfData.data()),
                       elfData.size()),
-      "coralnpu-elf");
+      "coreintnpu-elf");
   llvm::Expected<std::unique_ptr<llvm::object::ObjectFile>> objectOr =
       llvm::object::ObjectFile::createELFObjectFile(buffer);
   if (!objectOr) return objectOr.takeError();
@@ -160,4 +161,4 @@ llvm::Expected<MetricsElfInfo> parseMetricsElf(
   return info;
 }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

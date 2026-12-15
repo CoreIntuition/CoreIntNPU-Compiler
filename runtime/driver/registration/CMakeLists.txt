@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -12,12 +13,12 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
-if(TARGET coralnpu_runtime::sim::simulator_mpact)
+if(TARGET coreintnpu_runtime::sim::simulator_mpact)
   # Registers the driver with IREE, selects the execution backend it runs on
-  # and sets up the statistics writer of the --coralnpu_stats_* flags
-  # (coralnpu_metrics_runtime). The simulator and metrics dependencies are
+  # and sets up the statistics writer of the --coreintnpu_stats_* flags
+  # (coreintnpu_metrics_runtime). The simulator and metrics dependencies are
   # confined to this target so that the HAL driver in
-  # coralnpu_runtime::driver::coralnpu stays unaware of them.
+  # coreintnpu_runtime::driver::coreintnpu stays unaware of them.
   iree_cc_library(
     NAME
       registration
@@ -26,10 +27,10 @@ if(TARGET coralnpu_runtime::sim::simulator_mpact)
     SRCS
       "driver_module.c"
     DEPS
-      coralnpu_metrics_runtime::stats_flags
-      coralnpu_runtime::driver::coralnpu
-      coralnpu_runtime::sim::simulation
-      coralnpu_runtime::sim::simulator_mpact
+      coreintnpu_metrics_runtime::stats_flags
+      coreintnpu_runtime::driver::coreintnpu
+      coreintnpu_runtime::sim::simulation
+      coreintnpu_runtime::sim::simulator_mpact
       iree::base
       iree::base::internal::dynamic_library
       iree::base::tooling::flags

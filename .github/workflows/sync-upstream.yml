@@ -1,4 +1,4 @@
-name: Sync Upstream (google-coral/coralnpu-compiler)
+name: Sync Upstream (google-coral/coralnpu-compiler)  # coreintnpu-rebrand: keep-upstream
 
 on:
   schedule:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: sync-upstream-coralnpu-compiler
+  group: sync-upstream-coreintnpu-compiler
   cancel-in-progress: false
 
 permissions:
@@ -25,15 +25,15 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
 
-      - name: Fast-forward upstream-main from google-coral/coralnpu-compiler
+      - name: Fast-forward upstream-main from upstream
         run: |
           set -euo pipefail
-          git remote add upstream https://github.com/google-coral/coralnpu-compiler.git
+          git remote add upstream https://github.com/google-coral/coralnpu-compiler.git  # coreintnpu-rebrand: keep-upstream
           git fetch upstream main
           git merge --ff-only upstream/main
           git push origin upstream-main
 
-      - name: Open sync PR into main if ahead
+      - name: Replay rebrand onto upstream-rebranded and open sync PR
         env:
           GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
@@ -47,15 +47,20 @@ jobs:
           fi
 
           LOG="$(git log --oneline -n 30 origin/main..upstream-main)"
-          if [[ -x ./tools/sync/list_build_changes.sh ]]; then
-            BUILD_CHANGES="$(./tools/sync/list_build_changes.sh origin/main upstream-main)"
-          else
-            BUILD_CHANGES="$(git diff --name-status origin/main...upstream-main -- 'BUILD' 'BUILD.bazel' 'MODULE.bazel' '**/BUILD' '**/BUILD.bazel' '**/*.bzl' || true)"
-          fi
-          BODY="$(cat <<EOF
-          Automated upstream sync from \`google-coral/coralnpu-compiler\` \`main\` via \`upstream-main\`.
+          BUILD_CHANGES="$(git diff --name-status origin/main...upstream-main -- 'BUILD' 'BUILD.bazel' 'MODULE.bazel' '**/BUILD' '**/BUILD.bazel' '**/*.bzl' || true)"
 
-          - New commits: ${AHEAD}
+          git config user.name "coreint-sync-bot"
+          git config user.email "sync-bot@coreintuition.local"
+          git checkout origin/main -- tools/sync/prepare_upstream_rebranded.sh
+          bash tools/sync/prepare_upstream_rebranded.sh upstream-main origin/main upstream-rebranded
+          git push --force origin upstream-rebranded
+
+          UPSTREAM_REPO="google-coral/coralnpu-compiler"  # coreintnpu-rebrand: keep-upstream
+          BODY="$(cat <<EOF
+          Automated upstream sync from \`${UPSTREAM_REPO}\` \`main\` via \`upstream-main\` -> \`upstream-rebranded\`.
+
+          - New upstream commits: ${AHEAD}
+          - Rebrand rules & Bazel retirement replayed automatically onto \`upstream-rebranded\`.
 
           \`\`\`
           ${LOG}
@@ -68,15 +73,16 @@ jobs:
           EOF
           )"
 
-          EXISTING="$(gh pr list --base main --head upstream-main --state open --json number --jq '.[0].number // empty')"
+          PR_TITLE="chore: sync upstream ${UPSTREAM_REPO} main (rebranded)"
+          EXISTING="$(gh pr list --base main --head upstream-rebranded --state open --json number --jq '.[0].number // empty')"
           if [[ -n "${EXISTING}" ]]; then
-            gh pr edit "${EXISTING}" --body "${BODY}"
+            gh pr edit "${EXISTING}" --title "${PR_TITLE}" --body "${BODY}"
             echo "Sync PR #${EXISTING} is already open and its body has been updated."
             exit 0
           fi
 
           gh pr create \
             --base main \
-            --head upstream-main \
-            --title "chore: sync upstream google-coral/coralnpu-compiler main" \
+            --head upstream-rebranded \
+            --title "${PR_TITLE}" \
             --body "${BODY}"

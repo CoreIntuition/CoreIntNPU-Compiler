@@ -1,13 +1,13 @@
-# CoralNPU metrics
+# CoreIntNPU metrics
 
-This directory holds the code that measures how CoralNPU runs a workload. The
+This directory holds the code that measures how CoreIntNPU runs a workload. The
 compiler (`compiler/`), the runtime (`runtime/`) and the firmware (`crt/`) keep
 only generic hooks, and the code here implements them.
 
 | Directory   | Content                                                                                                              |
 | ----------- | -------------------------------------------------------------------------------------------------------------------- |
-| `compiler/` | Per-executable metrics bundle (`--coralnpu-dump-metrics-format`).                                                    |
-| `runtime/`  | Per-dispatch execution statistics (`--coralnpu_stats_format`).                                                       |
+| `compiler/` | Per-executable metrics bundle (`--coreintnpu-dump-metrics-format`).                                                    |
+| `runtime/`  | Per-dispatch execution statistics (`--coreintnpu_stats_format`).                                                       |
 | `tools/`    | Workload report (`report.py`), roofline lower bounds (`roofline.py`), and presubmit baseline checks (`baseline.py`). |
 | `tests/`    | Tests of the metrics.                                                                                                |
 
@@ -17,7 +17,7 @@ does not depend on the metrics code. The exceptions are the two registrations,
 which install the metrics: the driver registration
 (`//runtime/driver/registration`) installs the statistics writer as the
 dispatch observer of the devices, and the compiler plugin
-(`compiler/Target/CoralNPUTarget.cpp`) passes the metrics hooks to the target
+(`compiler/Target/CoreIntNPUTarget.cpp`) passes the metrics hooks to the target
 backend.
 
 ## Workload report
@@ -30,7 +30,7 @@ per dispatch and for the whole workload:
   (the workgroup loop, which the firmware measures), and the derived non-kernel
   launch share.
 - **ITCM and DTCM use:** the use of the firmware ELF (bundle), the heap of the
-  dispatch data and, with `--coralnpu_stats_collect=stack`, the stack peak.
+  dispatch data and, with `--coreintnpu_stats_collect=stack`, the stack peak.
 - **Tile grid:** the workgroup, DTCM and vector tile sizes of the root op, and
   its Zvt grid (bundle).
 - **Static work & hardware lower bounds:** compiler IR MAC/vector op counts and
@@ -40,12 +40,12 @@ per dispatch and for the whole workload:
 - **Zvt rates & kernel cycle share:** static and MAC-weighted Zvt lowering rates
   plus the share of kernel cycles spent in Zvt-lowered dispatches.
 - **Instruction mix & memory traffic:** with
-  `--coralnpu_stats_collect=inst,mem` on tracing-capable simulators (MPACT),
+  `--coreintnpu_stats_collect=inst,mem` on tracing-capable simulators (MPACT),
   whole-dispatch retired Zvt/RVV/scalar instruction counts and core data byte
   traffic across ITCM, DTCM, DDR, and `other` (excluding instruction fetches and
   DMA transfers).
 
-The `coralnpu_workload_report` Bazel macro (`metrics/tools/defs.bzl`)
+The `coreintnpu_workload_report` Bazel macro (`metrics/tools/defs.bzl`)
 compiles a workload with its bundles, runs it on MPACT with the statistics,
 and writes the report to the test outputs. For example:
 
@@ -58,17 +58,17 @@ Without Bazel, the same report takes three commands (or use
 `bazel run --config=dev //metrics/tools:report -- ...`):
 
 ```shell
-iree-compile --iree-hal-target-device=coralnpu \
-  --coralnpu-dump-metrics-format=json --coralnpu-dump-metrics-dir=- \
+iree-compile --iree-hal-target-device=coreintnpu \
+  --coreintnpu-dump-metrics-format=json --coreintnpu-dump-metrics-dir=- \
   model.mlir -o model.vmfb > model.metrics.json
-iree-run-module --module=model.vmfb --device=coralnpu --simulator=mpact \
-  --coralnpu_stats_format=json --coralnpu_stats_file=stats.jsonl \
-  --coralnpu_stats_collect=stack,inst,mem --input=...
+iree-run-module --module=model.vmfb --device=coreintnpu --simulator=mpact \
+  --coreintnpu_stats_format=json --coreintnpu_stats_file=stats.jsonl \
+  --coreintnpu_stats_collect=stack,inst,mem --input=...
 python3 -m metrics.tools.report --compiler-metrics model.metrics.json \
   --runtime-stats stats.jsonl
 ```
 
-`--format=json` writes the report as one `coralnpu.report.v1` JSON document,
+`--format=json` writes the report as one `coreintnpu.report.v1` JSON document,
 whose keys the docstring of `report.py` describes. The report of the MLP
 starts with a summary of the workload:
 
@@ -81,11 +81,11 @@ starts with a summary of the workload:
 ## FPGA lab tarballs
 
 For remote Nexus FPGA lab hosts without Bazel or Python dependencies,
-`coralnpu_fpga_lab_tar` (`metrics/tools/defs.bzl`) packages one or more
-`<name>_workload` targets (`CoralNPUWorkloadInfo`, emitted by
-`coralnpu_workload_report`) into a self-contained `.tar.gz` sharing one static
+`coreintnpu_fpga_lab_tar` (`metrics/tools/defs.bzl`) packages one or more
+`<name>_workload` targets (`CoreIntNPUWorkloadInfo`, emitted by
+`coreintnpu_workload_report`) into a self-contained `.tar.gz` sharing one static
 `bin/iree-run-module`, a pure-Bash `run.sh`, and paired `.vmfb` /
-`.metrics.json` files under `workloads/<name>/`. Any `coralnpu_workload_report`
+`.metrics.json` files under `workloads/<name>/`. Any `coreintnpu_workload_report`
 target with `"fpga"` in `simulators` also auto-emits a `manual`
 `<name>_lab_tar` target:
 
@@ -95,7 +95,7 @@ bazel build --config=dev //metrics/tests/report:mlp_f32_fpga_lab_tar
 
 # Extract and run on the Nexus FPGA lab host:
 tar -xzf mlp_f32_fpga_lab_tar.tar.gz
-CORALNPU_FPGA_SERIAL=<serial> ./run.sh
+COREINTNPU_FPGA_SERIAL=<serial> ./run.sh
 
 # Copy results/ back to the workstation and render the report locally:
 bazel run --config=dev //metrics/tools:report -- \
@@ -115,15 +115,15 @@ Keep these limits in mind:
 - The DTCM tile sizes fit the working set of a tile in the DTCM, and promoted
   RVV contractions and Zvt scratch tiles are allocated in the DTCM heap (in 4 KB
   pages), whereas unpromoted bindings stay in DDR.
-- The `coralnpu-zvt` missed remarks of the compiler
-  (`--remarks-filter=coralnpu-zvt`, see the top-level `README.md`) tell why a
+- The `coreintnpu-zvt` missed remarks of the compiler
+  (`--remarks-filter=coreintnpu-zvt`, see the top-level `README.md`) tell why a
   Zvt candidate is not lowered to Zvt.
 
 ## Presubmit baseline checks
 
-A `coralnpu_workload_report` target can opt in to zero-tolerance regression
+A `coreintnpu_workload_report` target can opt in to zero-tolerance regression
 ratcheting by setting `baseline = "<name>.baseline.json"` (a package-local
-filename storing a compact `coralnpu.baseline.v1` JSON snapshot). During
+filename storing a compact `coreintnpu.baseline.v1` JSON snapshot). During
 `bazel test`, `workload_report.py` checks the merged report against the
 checked-in baseline via `metrics/tools/baseline.py`:
 
@@ -155,13 +155,13 @@ bazel run --config=dev //metrics/tools:baseline -- update report.json \
 
 ## Compiler metrics
 
-The target backend calls its hooks (`compiler/Target/CoralNPUTargetHooks.h`)
+The target backend calls its hooks (`compiler/Target/CoreIntNPUTargetHooks.h`)
 as it compiles each executable. The metrics hooks
 (`metrics/compiler/MetricsTargetHooks.h`) fill a bundle
 (`metrics/compiler/MetricsBundle.h`) and write it:
 
 - at the end of the configuration pipeline and right after the matrix codegen,
-  metrics passes record facts about each dispatch in the `coralnpu.metrics`
+  metrics passes record facts about each dispatch in the `coreintnpu.metrics`
   attribute of its function (`metrics/compiler/MetricsAttr.h`): the tile grid of
   the root op and whether it is a Zvt candidate
   (`metrics/compiler/RecordTileGridPass.h`), target-agnostic static compute work
@@ -169,26 +169,26 @@ as it compiles each executable. The metrics hooks
   the matrix codegen lowered it to Zvt
   (`metrics/compiler/RecordZvtLoweringPass.h`);
 - when the backend serializes the executable, the bundle gets the target, the
-  dispatches with their `coralnpu.metrics` entries, and the ITCM and DTCM use of
+  dispatches with their `coreintnpu.metrics` entries, and the ITCM and DTCM use of
   the linked firmware ELF (`metrics/compiler/MetricsElf.h`).
 
-The `--coralnpu-dump-metrics-*` flags in the top-level `README.md` select the
+The `--coreintnpu-dump-metrics-*` flags in the top-level `README.md` select the
 format and the directory.
 
 ## Runtime statistics
 
 The HAL device passes every dispatch to its dispatch observer
-(`runtime/driver/coralnpu_dispatch_observer.h`). The statistics writer
+(`runtime/driver/coreintnpu_dispatch_observer.h`). The statistics writer
 (`metrics/runtime/stats_writer.h`) is that observer: for each dispatch, it
 creates a collector (`metrics/runtime/stats_collector.h`) whose run hooks
-(`runtime/driver/coralnpu_run_hooks.h`) the execution backend calls around the
+(`runtime/driver/coreintnpu_run_hooks.h`) the execution backend calls around the
 run of the dispatch. The writer then delegates JSON Lines formatting
 (`metrics/runtime/stats_json.h`) or per-export aggregation and summary table
 formatting (`metrics/runtime/stats_pretty.h`) to write the collected statistics:
 
 - the cycles of the run, and the cycles and retired instructions of the kernel,
   which the firmware measures and reports in its dispatch request
-  (`crt/coralnpu_dispatch.h`);
+  (`crt/coreintnpu_dispatch.h`);
 - the memory footprint: the ITCM and DTCM that the firmware ELF uses
   (`firmware_memory.h`), the heap that the dispatch data uses and, as an opt-in,
   the peak stack use (`stack_peak.h`);
@@ -196,8 +196,8 @@ formatting (`metrics/runtime/stats_pretty.h`) to write the collected statistics:
   dynamic instruction mix (`inst`, classified by `inst_decode.h` into 11 Zvt,
   RVV, and scalar buckets) and whole-dispatch core data byte traffic by region
   (`mem`, partitioned across ITCM, DTCM, DDR, and `other`), rendered additively
-  in `coralnpu.stats.v1` JSON Lines and as conditional grouped sub-tables in
+  in `coreintnpu.stats.v1` JSON Lines and as conditional grouped sub-tables in
   `pretty` mode.
 
-The `--coralnpu_stats_*` flags in the top-level `README.md` select the output
+The `--coreintnpu_stats_*` flags in the top-level `README.md` select the output
 format, the output file and the opt-in collectors.

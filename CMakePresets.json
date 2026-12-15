@@ -23,9 +23,9 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "IREE_BUILD_TESTS": "ON",
         "IREE_BUILD_PYTHON_BINDINGS": "ON",
-        "CORALNPU_ENABLE_SPIKE": "ON",
-        "CORALNPU_ENABLE_FPGA": "ON",
-        "CORALNPU_ENABLE_VERILATOR": "OFF"
+        "COREINTNPU_ENABLE_SPIKE": "ON",
+        "COREINTNPU_ENABLE_FPGA": "ON",
+        "COREINTNPU_ENABLE_VERILATOR": "OFF"
       }
     },
     {
@@ -44,9 +44,9 @@
         "CMAKE_BUILD_TYPE": "Release",
         "IREE_BUILD_TESTS": "OFF",
         "IREE_BUILD_PYTHON_BINDINGS": "ON",
-        "CORALNPU_ENABLE_SPIKE": "OFF",
-        "CORALNPU_ENABLE_FPGA": "OFF",
-        "CORALNPU_ENABLE_VERILATOR": "OFF"
+        "COREINTNPU_ENABLE_SPIKE": "OFF",
+        "COREINTNPU_ENABLE_FPGA": "OFF",
+        "COREINTNPU_ENABLE_VERILATOR": "OFF"
       }
     }
   ],

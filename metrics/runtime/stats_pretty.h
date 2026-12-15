@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,39 +23,39 @@
 
 #include "iree/base/api.h"
 #include "metrics/runtime/dispatch_stats.h"
-#include "runtime/driver/coralnpu_dispatch_observer.h"
+#include "runtime/driver/coreintnpu_dispatch_observer.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif  // __cplusplus
 
-typedef struct iree_hal_coralnpu_stats_entry_t iree_hal_coralnpu_stats_entry_t;
+typedef struct iree_hal_coreintnpu_stats_entry_t iree_hal_coreintnpu_stats_entry_t;
 
 // Per-export dispatch statistics accumulator for the human-readable summary
 // table, keyed by (executable_name, export_name, export_ordinal) in first-seen
 // order. Not thread-safe; callers must synchronize concurrent access.
-typedef struct iree_hal_coralnpu_stats_pretty_t {
+typedef struct iree_hal_coreintnpu_stats_pretty_t {
   iree_allocator_t host_allocator;
   iree_host_size_t entry_count;
   iree_host_size_t entry_capacity;
-  iree_hal_coralnpu_stats_entry_t **entries;
-} iree_hal_coralnpu_stats_pretty_t;
+  iree_hal_coreintnpu_stats_entry_t **entries;
+} iree_hal_coreintnpu_stats_pretty_t;
 
 // Initializes an empty |out_pretty| backed by |host_allocator|.
-void iree_hal_coralnpu_stats_pretty_initialize(
+void iree_hal_coreintnpu_stats_pretty_initialize(
     iree_allocator_t host_allocator,
-    iree_hal_coralnpu_stats_pretty_t *out_pretty);
+    iree_hal_coreintnpu_stats_pretty_t *out_pretty);
 
 // Frees all entries and backing storage owned by |pretty|.
-void iree_hal_coralnpu_stats_pretty_deinitialize(
-    iree_hal_coralnpu_stats_pretty_t *pretty);
+void iree_hal_coreintnpu_stats_pretty_deinitialize(
+    iree_hal_coreintnpu_stats_pretty_t *pretty);
 
 // Records one dispatch (identified by |info|, with measurements
 // |dispatch_stats| and result |status_code|) into |pretty|.
-iree_status_t iree_hal_coralnpu_stats_pretty_record(
-    iree_hal_coralnpu_stats_pretty_t *pretty,
-    const iree_hal_coralnpu_dispatch_info_t *info,
-    const iree_hal_coralnpu_dispatch_stats_t *dispatch_stats,
+iree_status_t iree_hal_coreintnpu_stats_pretty_record(
+    iree_hal_coreintnpu_stats_pretty_t *pretty,
+    const iree_hal_coreintnpu_dispatch_info_t *info,
+    const iree_hal_coreintnpu_dispatch_stats_t *dispatch_stats,
     iree_status_code_t status_code);
 
 // Appends the human-readable summary table(s) for |pretty| (heading, dynamic
@@ -67,9 +68,9 @@ iree_status_t iree_hal_coralnpu_stats_pretty_record(
 // maxima render whenever at least one dispatch reported them. Conditional
 // Instruction mix and Memory traffic sub-tables appear below the main table
 // only when at least one dispatch collected the corresponding telemetry.
-iree_status_t iree_hal_coralnpu_stats_pretty_format(
+iree_status_t iree_hal_coreintnpu_stats_pretty_format(
     iree_string_view_t backend_name,
-    const iree_hal_coralnpu_stats_pretty_t *pretty,
+    const iree_hal_coreintnpu_stats_pretty_t *pretty,
     iree_string_builder_t *out_builder);
 
 #ifdef __cplusplus

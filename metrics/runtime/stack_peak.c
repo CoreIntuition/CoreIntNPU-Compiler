@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,12 +22,12 @@
 // Number of 32-bit words in each chunk used to paint and scan the stack.
 // 16 KiB (matching simulator_elf_loader.c) covers standard 4–8 KiB stacks plus
 // the 256 B guard in one contiguous transfer.
-#define IREE_HAL_CORALNPU_STACK_CHUNK_WORDS 4096u
+#define IREE_HAL_COREINTNPU_STACK_CHUNK_WORDS 4096u
 
-void iree_hal_coralnpu_stack_paint(
-    const iree_hal_coralnpu_core_access_t* core,
-    const iree_hal_coralnpu_memory_stats_t* memory, uint32_t heap_cursor,
-    iree_hal_coralnpu_stack_paint_t* out_paint) {
+void iree_hal_coreintnpu_stack_paint(
+    const iree_hal_coreintnpu_core_access_t* core,
+    const iree_hal_coreintnpu_memory_stats_t* memory, uint32_t heap_cursor,
+    iree_hal_coreintnpu_stack_paint_t* out_paint) {
   // Painting and scanning work on whole words.
   const uint32_t end = (memory->stack.start + memory->stack.size) & ~3u;
   const uint32_t stack_start = iree_min((memory->stack.start + 3u) & ~3u, end);
@@ -38,18 +39,18 @@ void iree_hal_coralnpu_stack_paint(
       memory->heap.start + memory->heap.size == memory->stack.start &&
       free_start < stack_start) {
     start -=
-        iree_min(IREE_HAL_CORALNPU_STACK_GUARD_SIZE, stack_start - free_start);
+        iree_min(IREE_HAL_COREINTNPU_STACK_GUARD_SIZE, stack_start - free_start);
   }
   out_paint->start = start;
   out_paint->stack_start = stack_start;
   out_paint->end = end;
   if (start >= end) return;
 
-  uint32_t paint[IREE_HAL_CORALNPU_STACK_CHUNK_WORDS];
+  uint32_t paint[IREE_HAL_COREINTNPU_STACK_CHUNK_WORDS];
   const size_t fill_words = iree_min((size_t)((end - start) / sizeof(uint32_t)),
                                      IREE_ARRAYSIZE(paint));
   for (size_t i = 0; i < fill_words; ++i) {
-    paint[i] = IREE_HAL_CORALNPU_STACK_PAINT;
+    paint[i] = IREE_HAL_COREINTNPU_STACK_PAINT;
   }
   // Repeat the paint buffer over [start, end).
   for (uint32_t address = start; address < end;) {
@@ -59,8 +60,8 @@ void iree_hal_coralnpu_stack_paint(
   }
 }
 
-void iree_hal_coralnpu_stack_scan(const iree_hal_coralnpu_core_access_t* core,
-                                  const iree_hal_coralnpu_stack_paint_t* paint,
+void iree_hal_coreintnpu_stack_scan(const iree_hal_coreintnpu_core_access_t* core,
+                                  const iree_hal_coreintnpu_stack_paint_t* paint,
                                   uint32_t* out_peak, bool* out_overflow) {
   if (paint->start >= paint->end) {
     *out_peak = 0;
@@ -68,7 +69,7 @@ void iree_hal_coralnpu_stack_scan(const iree_hal_coralnpu_core_access_t* core,
     return;
   }
 
-  uint32_t actual[IREE_HAL_CORALNPU_STACK_CHUNK_WORDS];
+  uint32_t actual[IREE_HAL_COREINTNPU_STACK_CHUNK_WORDS];
   // The stack grows down from |end|, so scan up from the bottom and stop at
   // the first overwritten word.
   uint32_t lowest_written = paint->end;
@@ -78,7 +79,7 @@ void iree_hal_coralnpu_stack_scan(const iree_hal_coralnpu_core_access_t* core,
         iree_min((uint32_t)sizeof(actual), paint->end - address);
     core->read_mem(core->self, address, actual, chunk);
     for (uint32_t i = 0; i < chunk / sizeof(uint32_t); ++i) {
-      if (actual[i] != IREE_HAL_CORALNPU_STACK_PAINT) {
+      if (actual[i] != IREE_HAL_COREINTNPU_STACK_PAINT) {
         lowest_written = address + i * sizeof(uint32_t);
         break;
       }

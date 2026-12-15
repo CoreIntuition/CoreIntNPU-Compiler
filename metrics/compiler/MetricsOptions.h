@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The options of the compiler metrics (--coralnpu-dump-metrics-*).
+// The options of the compiler metrics (--coreintnpu-dump-metrics-*).
 
 #ifndef METRICS_COMPILER_METRICSOPTIONS_H_
 #define METRICS_COMPILER_METRICSOPTIONS_H_
@@ -26,7 +27,7 @@
 // Standard library:
 #include <string>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 // Output format of the compiler metrics bundle.
 enum class MetricsFormat {
@@ -45,17 +46,17 @@ struct MetricsOptions {
 
   // Binds the options to their flags.
   void bindOptions(iree_compiler::OptionsBinder &binder) {
-    static llvm::cl::OptionCategory category("CoralNPU Metrics");
+    static llvm::cl::OptionCategory category("CoreIntNPU Metrics");
     binder.opt<MetricsFormat>(
-        "coralnpu-dump-metrics-format", format, llvm::cl::cat(category),
+        "coreintnpu-dump-metrics-format", format, llvm::cl::cat(category),
         llvm::cl::desc("Dumps the per-executable compiler metrics bundle "
-                       "(coralnpu.metrics.v1) in the specified format."),
+                       "(coreintnpu.metrics.v1) in the specified format."),
         llvm::cl::values(
             clEnumValN(MetricsFormat::None, "none", "Disabled."),
             clEnumValN(MetricsFormat::Pretty, "pretty", "Pretty printed."),
             clEnumValN(MetricsFormat::Json, "json", "JSON.")));
     binder.opt<std::string>(
-        "coralnpu-dump-metrics-dir", dir, llvm::cl::cat(category),
+        "coreintnpu-dump-metrics-dir", dir, llvm::cl::cat(category),
         llvm::cl::desc("Directory to write the metrics bundles to, one file "
                        "per executable (<executable>.metrics.{json,txt}). "
                        "'-' for stdout, empty for stderr."));
@@ -65,6 +66,6 @@ struct MetricsOptions {
   bool enabled() const { return format != MetricsFormat::None; }
 };
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 
 #endif  // METRICS_COMPILER_METRICSOPTIONS_H_

@@ -16,8 +16,8 @@
 include(CMakeParseArguments)
 include(${CMAKE_CURRENT_LIST_DIR}/../tools/check_gen/def.cmake)
 
-# coralnpu_add_static_check_tests()
-function(coralnpu_add_static_check_tests)
+# coreintnpu_add_static_check_tests()
+function(coreintnpu_add_static_check_tests)
   cmake_parse_arguments(
     _RULE
     ""
@@ -33,7 +33,7 @@ function(coralnpu_add_static_check_tests)
     get_filename_component(FILE_NAME "${CHECK_FILE}" NAME_WE)
     string(REGEX REPLACE "_check$" "" TEST_NAME "${FILE_NAME}")
 
-    set(TEST_LABELS "driver=coralnpu" "target=coralnpu" "${_RULE_TYPE}")
+    set(TEST_LABELS "driver=coreintnpu" "target=coreintnpu" "${_RULE_TYPE}")
     set(IS_MANUAL FALSE)
     foreach(PATTERN IN LISTS _RULE_MANUAL_PATTERNS)
       if(TEST_NAME MATCHES "${PATTERN}")
@@ -48,7 +48,7 @@ function(coralnpu_add_static_check_tests)
       list(APPEND TEST_LABELS "ci")
     endif()
 
-    coralnpu_check_test(
+    coreintnpu_check_test(
       NAME
         "${TEST_NAME}"
       SRC
@@ -66,8 +66,8 @@ function(coralnpu_add_static_check_tests)
   endforeach()
 endfunction()
 
-# coralnpu_check_generated_sync_test()
-function(coralnpu_check_generated_sync_test)
+# coreintnpu_check_generated_sync_test()
+function(coreintnpu_check_generated_sync_test)
   if(NOT IREE_BUILD_TESTS)
     return()
   endif()

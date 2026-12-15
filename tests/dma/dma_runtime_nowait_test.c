@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,13 +19,13 @@
 //
 // This is what makes every other DMA result in the tree trustworthy. The MPACT
 // emulation completes a transfer synchronously inside the CTRL write, so only
-// the CRT's deferred-issue model (crt/coralnpu_dma.c) makes a missing wait
+// the CRT's deferred-issue model (crt/coreintnpu_dma.c) makes a missing wait
 // observable. If this test ever reports zero mismatches, deferred issue has
 // been switched off or compiled out.
 
 #include <stdint.h>
 
-#include "crt/coralnpu_dma.h"
+#include "crt/coreintnpu_dma.h"
 #include "tests/dma/dma_test_common.h"
 
 #define TEST_SIZE 64
@@ -39,9 +40,9 @@ int main(void) {
     dtcm_buf[i] = 0;
   }
 
-  coralnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf, DDR_SRC,
+  coreintnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf, DDR_SRC,
                           sizeof(dtcm_buf));
-  // NO coralnpu_dma_wait_done() -- deliberately.
+  // NO coreintnpu_dma_wait_done() -- deliberately.
 
   uint32_t mismatches = 0;
   for (int i = 0; i < TEST_SIZE; ++i) {

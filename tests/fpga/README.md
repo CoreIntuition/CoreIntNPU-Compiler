@@ -1,4 +1,4 @@
-# CoralNPU Nexus FPGA Hardware Tests
+# CoreIntNPU Nexus FPGA Hardware Tests
 
 This directory contains NPU-only compilation and FPGA hardware execution targets
 for Nexus FPGA boards connected via FTDI USB/SPI.
@@ -56,7 +56,7 @@ mkdir -p ~/fpga_tests
 tar -xzf ~/fpga_tests.tar.gz -C ~/fpga_tests
 cd ~/fpga_tests
 
-export CORALNPU_FPGA_SERIAL=<YOUR_FTDI_SERIAL>
+export COREINTNPU_FPGA_SERIAL=<YOUR_FTDI_SERIAL>
 ```
 
 ### Step 3: Run the `iree-check-module` Tests
@@ -66,7 +66,7 @@ Run all self-contained `check_tests/*.vmfb` modules:
 ```bash
 for m in check_tests/*.vmfb; do
   echo "=== Running $m ==="
-  ./bin/iree-check-module --device=coralnpu --simulator=fpga --module="$m"
+  ./bin/iree-check-module --device=coreintnpu --simulator=fpga --module="$m"
 done
 ```
 
@@ -74,7 +74,7 @@ Or run an individual check module directly:
 
 ```bash
 ./bin/iree-check-module \
-  --device=coralnpu \
+  --device=coreintnpu \
   --simulator=fpga \
   --module=check_tests/medium_10dispatch_net.vmfb
 ```
@@ -85,7 +85,7 @@ Run MobileNetV2 (`models/mobilenet_v2.vmfb`):
 
 ```bash
 ./bin/iree-run-module \
-  --device=coralnpu \
+  --device=coreintnpu \
   --simulator=fpga \
   --module=models/mobilenet_v2.vmfb \
   --function=main \
@@ -101,8 +101,8 @@ targets via Bazel:
 
 ```bash
 # Run the check-dialect hardware tests (runs locally and sequentially):
-bazel test --config=dev --test_env=CORALNPU_FPGA_SERIAL=<YOUR_FTDI_SERIAL> //tests/fpga:npu_fpga_tests
+bazel test --config=dev --test_env=COREINTNPU_FPGA_SERIAL=<YOUR_FTDI_SERIAL> //tests/fpga:npu_fpga_tests
 
 # Run the MobileNetV2 hardware test:
-bazel test --config=dev --test_env=CORALNPU_FPGA_SERIAL=<YOUR_FTDI_SERIAL> //tests/fpga:mobilenet_v2_fpga_test
+bazel test --config=dev --test_env=COREINTNPU_FPGA_SERIAL=<YOUR_FTDI_SERIAL> //tests/fpga:mobilenet_v2_fpga_test
 ```

@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,8 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef CORALNPU_COMPILER_TOOLS_CHECK_GEN_PRECOMPILED_BINARY_H_
-#define CORALNPU_COMPILER_TOOLS_CHECK_GEN_PRECOMPILED_BINARY_H_
+#ifndef COREINTNPU_COMPILER_TOOLS_CHECK_GEN_PRECOMPILED_BINARY_H_
+#define COREINTNPU_COMPILER_TOOLS_CHECK_GEN_PRECOMPILED_BINARY_H_
 
 // IREE headers
 #include "iree/compiler/ConstEval/Runtime.h"
@@ -42,4 +43,4 @@ class PrecompiledBinary
 
 }  // namespace mlir::check_gen
 
-#endif  // CORALNPU_COMPILER_TOOLS_CHECK_GEN_PRECOMPILED_BINARY_H_
+#endif  // COREINTNPU_COMPILER_TOOLS_CHECK_GEN_PRECOMPILED_BINARY_H_

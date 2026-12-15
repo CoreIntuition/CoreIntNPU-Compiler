@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -13,16 +14,16 @@
 # the License.
 
 
-# Per-dispatch execution statistics of the CoralNPU HAL driver: the record,
+# Per-dispatch execution statistics of the CoreIntNPU HAL driver: the record,
 # the collector that fills it through the run hooks of the execution backends
-# (coralnpu_runtime::driver::run_hooks), and the writer that the driver calls
-# as its dispatch observer (coralnpu_runtime::driver::dispatch_observer).
+# (coreintnpu_runtime::driver::run_hooks), and the writer that the driver calls
+# as its dispatch observer (coreintnpu_runtime::driver::dispatch_observer).
 # Depends on these hook interfaces and on the ELF reader of the driver, not on
 # the simulators.
 
 iree_setup_c_src_root(
   PACKAGE_ROOT_PREFIX
-    "coralnpu_metrics_runtime"
+    "coreintnpu_metrics_runtime"
   DEFAULT_EXPORT_SET
     Runtime
   DEFAULT_INSTALL_COMPONENT
@@ -31,7 +32,7 @@ iree_setup_c_src_root(
 
 include_directories("${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
-if(NOT IREE_ENABLE_CORALNPU_DRIVER)
+if(NOT IREE_ENABLE_COREINTNPU_DRIVER)
   return()
 endif()
 
@@ -71,7 +72,7 @@ iree_cc_library(
     "${CMAKE_SOURCE_DIR}"
   DEPS
     ::dispatch_stats
-    coralnpu_runtime::driver::coralnpu
+    coreintnpu_runtime::driver::coreintnpu
     iree::base
     iree::hal::local::elf::elf_module
   PUBLIC
@@ -89,7 +90,7 @@ iree_cc_library(
     "${CMAKE_SOURCE_DIR}"
   DEPS
     ::dispatch_stats
-    coralnpu_runtime::driver::run_hooks
+    coreintnpu_runtime::driver::run_hooks
     iree::base
   PUBLIC
 )
@@ -108,12 +109,12 @@ iree_cc_library(
     ::dispatch_stats
     ::inst_decode
     ::stack_peak
-    coralnpu_runtime::driver::run_hooks
+    coreintnpu_runtime::driver::run_hooks
     iree::base
   PUBLIC
 )
 
-# Formats per-dispatch statistics as single-line coralnpu.stats.v1 JSON records.
+# Formats per-dispatch statistics as single-line coreintnpu.stats.v1 JSON records.
 iree_cc_library(
   NAME
     stats_json
@@ -125,7 +126,7 @@ iree_cc_library(
     "${CMAKE_SOURCE_DIR}"
   DEPS
     ::dispatch_stats
-    coralnpu_runtime::driver::dispatch_observer
+    coreintnpu_runtime::driver::dispatch_observer
     iree::base
   PUBLIC
 )
@@ -142,13 +143,13 @@ iree_cc_library(
     "${CMAKE_SOURCE_DIR}"
   DEPS
     ::dispatch_stats
-    coralnpu_runtime::driver::dispatch_observer
+    coreintnpu_runtime::driver::dispatch_observer
     iree::base
   PUBLIC
 )
 
 # Writes the statistics as JSON Lines or as a summary table
-# (--coralnpu_stats_format).
+# (--coreintnpu_stats_format).
 iree_cc_library(
   NAME
     stats_writer
@@ -164,13 +165,13 @@ iree_cc_library(
     ::stats_collector
     ::stats_json
     ::stats_pretty
-    coralnpu_runtime::driver::dispatch_observer
+    coreintnpu_runtime::driver::dispatch_observer
     iree::base
     iree::base::threading
   PUBLIC
 )
 
-# The --coralnpu_stats_* flags, which configure the statistics writer.
+# The --coreintnpu_stats_* flags, which configure the statistics writer.
 iree_cc_library(
   NAME
     stats_flags
@@ -182,7 +183,7 @@ iree_cc_library(
     "${CMAKE_SOURCE_DIR}"
   DEPS
     ::stats_writer
-    coralnpu_runtime::driver::dispatch_observer
+    coreintnpu_runtime::driver::dispatch_observer
     iree::base
     iree::base::tooling::flags
   PUBLIC

@@ -43,8 +43,8 @@ set(_MOCK_RUNNER "${_MOCK_DIR}/mock_fpga_runner.sh")
 file(WRITE "${_MOCK_RUNNER}" [=[#!/usr/bin/env bash
 set -euo pipefail
 
-# Fail if run.sh leaked ambient CORALNPU_SIMULATOR or CORALNPU_STATS_* vars.
-leaked="$(env | grep -E '^(CORALNPU_SIMULATOR|CORALNPU_STATS_)=' || true)"
+# Fail if run.sh leaked ambient COREINTNPU_SIMULATOR or COREINTNPU_STATS_* vars.
+leaked="$(env | grep -E '^(COREINTNPU_SIMULATOR|COREINTNPU_STATS_)=' || true)"
 if [ -n "$leaked" ]; then
   echo "mock_runner: leaked ambient env: $leaked" >&2
   exit 99
@@ -57,12 +57,12 @@ for arg in "$@"; do
   case "$arg" in
     --module=*) module="${arg#*=}" ;;
     --simulator=*) sim="${arg#*=}" ;;
-    --coralnpu_stats_file=*) stats_file="${arg#*=}" ;;
+    --coreintnpu_stats_file=*) stats_file="${arg#*=}" ;;
   esac
 done
 
 if [ -n "${MOCK_INVOCATION_LOG:-}" ]; then
-  printf 'SERIAL=%s ARGS=%s\n' "${CORALNPU_FPGA_SERIAL:-}" "$*" >> "$MOCK_INVOCATION_LOG"
+  printf 'SERIAL=%s ARGS=%s\n' "${COREINTNPU_FPGA_SERIAL:-}" "$*" >> "$MOCK_INVOCATION_LOG"
 fi
 
 if [ ! -f "$module" ]; then
@@ -77,7 +77,7 @@ fi
 
 if [ -n "$stats_file" ]; then
   # Append (matching stats_writer.c fopen("a")) so rerun cleanup is verified.
-  printf '{"schema":"coralnpu.stats.v1","backend":{"simulator":"%s"},"module":"%s"}\n' \
+  printf '{"schema":"coreintnpu.stats.v1","backend":{"simulator":"%s"},"module":"%s"}\n' \
     "$sim" "$(basename "$module")" >> "$stats_file"
 fi
 ]=])
@@ -86,12 +86,12 @@ file(CHMOD "${_MOCK_RUNNER}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GR
 set(_ALPHA_VMFB "${_MOCK_DIR}/alpha_module.vmfb")
 set(_ALPHA_METRICS "${_MOCK_DIR}/alpha.metrics.json")
 file(WRITE "${_ALPHA_VMFB}" "FAKE_VMFB:alpha\n")
-file(WRITE "${_ALPHA_METRICS}" "{\"schema\":\"coralnpu.metrics.v1\",\"executable\":\"alpha\"}\n")
+file(WRITE "${_ALPHA_METRICS}" "{\"schema\":\"coreintnpu.metrics.v1\",\"executable\":\"alpha\"}\n")
 
 set(_BETA_VMFB "${_MOCK_DIR}/beta_module.vmfb")
 set(_BETA_METRICS "${_MOCK_DIR}/beta.metrics.json")
 file(WRITE "${_BETA_VMFB}" "FAKE_VMFB:beta\n")
-file(WRITE "${_BETA_METRICS}" "{\"schema\":\"coralnpu.metrics.v1\",\"executable\":\"beta\"}\n")
+file(WRITE "${_BETA_METRICS}" "{\"schema\":\"coreintnpu.metrics.v1\",\"executable\":\"beta\"}\n")
 
 set(_WORKLOADS_JSON "${_MOCK_DIR}/workloads.json")
 file(WRITE "${_WORKLOADS_JSON}" "[
@@ -101,7 +101,7 @@ file(WRITE "${_WORKLOADS_JSON}" "[
     \"compiler_metrics\": \"${_ALPHA_METRICS}\",
     \"function\": \"main\",
     \"inputs\": [\"4x8xf32=1\"],
-    \"run_module_flags\": [\"--device=coralnpu\"]
+    \"run_module_flags\": [\"--device=coreintnpu\"]
   },
   {
     \"name\": \"beta\",
@@ -109,7 +109,7 @@ file(WRITE "${_WORKLOADS_JSON}" "[
     \"compiler_metrics\": \"${_BETA_METRICS}\",
     \"function\": \"infer\",
     \"inputs\": [\"2x2xi8=3\"],
-    \"run_module_flags\": [\"--device=coralnpu\", \"--flag-extra=1\"]
+    \"run_module_flags\": [\"--device=coreintnpu\", \"--flag-extra=1\"]
   }
 ]
 ")

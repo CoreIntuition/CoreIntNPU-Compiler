@@ -1,5 +1,5 @@
 // An f32 matmul whose operands are dequantized from i8 (sitofp and scale). IREE
-// fuses the dequantizations into the matmul dispatch. On CoralNPU, it covers the
+// fuses the dequantizations into the matmul dispatch. On CoreIntNPU, it covers the
 // DTCM promotion of narrow tiles: the i8 tiles are copied before the fused
 // producers. The scales keep all sums exact in f32.
 #map = affine_map<(d0, d1) -> (d0, d1)>

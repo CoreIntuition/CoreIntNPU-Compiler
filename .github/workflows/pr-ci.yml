@@ -35,11 +35,20 @@ jobs:
       - name: Sync submodules and apply third-party patches
         run: |
           set -euo pipefail
+          git config --local url."git@github.com:CoreIntuition/".insteadOf "https://github.com/CoreIntuition/"
+          git clean -ffd third_party
           git submodule foreach --quiet 'git reset --hard HEAD && git clean -fd' || true
           git submodule sync --recursive
           git submodule update --init --depth=1 -j "$(nproc)" --force -- .
           git -C third_party/iree submodule update --init --depth=1 -j "$(nproc)" --force -- . ":(exclude)third_party/llvm-project"
           ./scripts/patch-third_party.sh --restore-first all
+
+      - name: Verify CoreIntNPU brand hygiene and license compliance
+        run: |
+          set -euo pipefail
+          python3 tools/rebrand/rebrand_test.py
+          python3 tools/rebrand/rebrand.py --check
+          python3 tools/rebrand/check_brand.py
 
       - name: Configure, build, and test via pure CMake
         run: |

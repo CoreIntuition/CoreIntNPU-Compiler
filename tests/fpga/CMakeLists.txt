@@ -20,9 +20,9 @@ endif()
 # FPGA Compile Tests (6 MLIR -> highmem VMFB targets)
 # ==============================================================================
 set(_FPGA_COMPILE_FLAGS
-  "--iree-hal-target-device=coralnpu"
-  "--coralnpu-dtcm-size-kb=1024"
-  "--coralnpu-linker-script-path=${CMAKE_BINARY_DIR}/crt/coralnpu_tcm_highmem.ld"
+  "--iree-hal-target-device=coreintnpu"
+  "--coreintnpu-dtcm-size-kb=1024"
+  "--coreintnpu-linker-script-path=${CMAKE_BINARY_DIR}/crt/coreintnpu_tcm_highmem.ld"
   "--iree-scheduling-optimize-bindings=false"
 )
 
@@ -46,7 +46,7 @@ foreach(_TEST_ID IN LISTS _FPGA_CHECK_TESTS)
       -o "${_VMFB_OUT}"
     DEPENDS
       iree-compile
-      coralnpu_crt_project
+      coreintnpu_crt_project
       "${CMAKE_CURRENT_SOURCE_DIR}/${_TEST_ID}.mlir"
     COMMENT "Compiling FPGA test module ${_TEST_ID}.vmfb"
     VERBATIM
@@ -76,7 +76,7 @@ set_tests_properties("tests/fpga/npu_compile_tests" PROPERTIES
 add_executable(tests_fpga_simulator_test
   fpga_simulator_test.cc
   "${CMAKE_SOURCE_DIR}/runtime/sim/fpga/fpga_simulator.cpp"
-  "${CMAKE_SOURCE_DIR}/third_party/coralnpu/sw/utils/nexus_loader/spi_master.cc"
+  "${CMAKE_SOURCE_DIR}/third_party/coreintnpu/sw/utils/nexus_loader/spi_master.cc"
 )
 set_target_properties(tests_fpga_simulator_test PROPERTIES
   CXX_STANDARD 17
@@ -85,8 +85,8 @@ set_target_properties(tests_fpga_simulator_test PROPERTIES
 )
 target_include_directories(tests_fpga_simulator_test PRIVATE
   "${CMAKE_SOURCE_DIR}"
-  "${CMAKE_SOURCE_DIR}/third_party/coralnpu"
-  "${CMAKE_SOURCE_DIR}/third_party/coralnpu/sw/utils/nexus_loader"
+  "${CMAKE_SOURCE_DIR}/third_party/coreintnpu"
+  "${CMAKE_SOURCE_DIR}/third_party/coreintnpu/sw/utils/nexus_loader"
 )
 if(TARGET iree-test-deps)
   add_dependencies(iree-test-deps tests_fpga_simulator_test)

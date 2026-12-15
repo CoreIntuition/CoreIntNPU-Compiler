@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# CMake rules for CoralNPU workload reports, baselines, and FPGA lab tarballs,
+# CMake rules for CoreIntNPU workload reports, baselines, and FPGA lab tarballs,
 # mirroring metrics/tools/defs.bzl.
 
 include_guard(GLOBAL)
@@ -71,18 +71,18 @@ function(coreintnpu_workload_report)
     COMMAND sh -c "\"\$@\" > \"\$0\""
       "${_METRICS_OUT}"
       $<TARGET_FILE:iree-compile>
-      "--iree-hal-target-device=coralnpu"
+      "--iree-hal-target-device=coreintnpu"
       ${_RULE_COMPILER_FLAGS}
       "--output-format=vm-bytecode"
       "--mlir-print-op-on-diagnostic=false"
       "--mlir-disable-threading"
-      "--coralnpu-dump-metrics-format=json"
-      "--coralnpu-dump-metrics-dir=-"
+      "--coreintnpu-dump-metrics-format=json"
+      "--coreintnpu-dump-metrics-dir=-"
       "-o" "${_VMFB_OUT}"
       "${_SRC_ABS}"
     DEPENDS
       iree-compile
-      coralnpu_crt_project
+      coreintnpu_crt_project
       "${_SRC_ABS}"
       ${_RULE_DEPENDS}
     COMMENT "Compiling workload report module ${_RULE_NAME}_module.vmfb"
@@ -102,7 +102,7 @@ function(coreintnpu_workload_report)
     "--compiler-metrics=${_METRICS_OUT}"
     "--function=${_RULE_FUNCTION}"
     "--output-dir=${_OUT_DIR}"
-    "--flag=--device=coralnpu"
+    "--flag=--device=coreintnpu"
   )
   foreach(_SIM IN LISTS _RULE_SIMULATORS)
     list(APPEND _WR_ARGS "--simulator=${_SIM}")
@@ -115,7 +115,7 @@ function(coreintnpu_workload_report)
   endforeach()
 
   set(_SIM_LD_PATH
-    "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coralnpu_runtime/sim"
+    "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coreintnpu_runtime/sim"
   )
 
   if(_RULE_BASELINE)
@@ -135,7 +135,7 @@ function(coreintnpu_workload_report)
       "--compiler-metrics=${_METRICS_OUT}"
       "--function=${_RULE_FUNCTION}"
       "--output-dir=${_OUT_DIR}"
-      "--flag=--device=coralnpu"
+      "--flag=--device=coreintnpu"
     )
     foreach(_SIM IN LISTS _RULE_SIMULATORS)
       list(APPEND _UPDATE_WR_ARGS "--simulator=${_SIM}")
@@ -166,7 +166,7 @@ function(coreintnpu_workload_report)
   endif()
 
   set(_TEST_NAME "metrics/tests/report/${_RULE_NAME}")
-  set(_LABELS ${_RULE_LABELS} "driver=coralnpu" "target=coralnpu" "metrics/tests/report")
+  set(_LABELS ${_RULE_LABELS} "driver=coreintnpu" "target=coreintnpu" "metrics/tests/report")
   foreach(_SIM IN LISTS _RULE_SIMULATORS)
     list(APPEND _LABELS "simulator=${_SIM}")
   endforeach()

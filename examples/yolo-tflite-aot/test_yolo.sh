@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -30,8 +31,8 @@ main() {
     --iree-hal-target-device=local \
     --iree-hal-local-target-device-backends=llvm-cpu \
     --iree-llvmcpu-target-cpu=host \
-    --iree-hal-target-device=coralnpu \
-    --coralnpu-dump-affinity-profile-format=pretty \
+    --iree-hal-target-device=coreintnpu \
+    --coreintnpu-dump-affinity-profile-format=pretty \
     "${SCRIPT_DIR}/yolo.mlir" \
     -o "${SCRIPT_DIR}/yolo.vmfb"
 

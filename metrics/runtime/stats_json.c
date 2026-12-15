@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -60,7 +61,7 @@ static iree_status_t append_json_string(iree_string_builder_t *b,
 // Appends `"<name>":{"start":N,"size":N,"used":N}` for a memory region.
 static iree_status_t append_json_region(
     iree_string_builder_t *b, const char *name,
-    const iree_hal_coralnpu_memory_region_t *r) {
+    const iree_hal_coreintnpu_memory_region_t *r) {
   return iree_string_builder_append_format(b,
                                            "\"%s\":{\"start\":%" PRIu32
                                            ",\"size\":%" PRIu32
@@ -71,7 +72,7 @@ static iree_status_t append_json_region(
 // Appends the `,"memory":{...}` field; |has_stack_peak| controls whether
 // `stack.peak` and `stack.overflow` are included.
 static iree_status_t append_json_memory(
-    iree_string_builder_t *b, const iree_hal_coralnpu_memory_stats_t *m,
+    iree_string_builder_t *b, const iree_hal_coreintnpu_memory_stats_t *m,
     bool has_stack_peak) {
   IREE_RETURN_IF_ERROR(iree_string_builder_append_cstring(b, ",\"memory\":{"));
   IREE_RETURN_IF_ERROR(append_json_region(b, "itcm", &m->itcm));
@@ -93,7 +94,7 @@ static iree_status_t append_json_memory(
 
 // Appends the `,"inst_mix":{...}` object.
 static iree_status_t append_json_inst_mix(
-    iree_string_builder_t *b, const iree_hal_coralnpu_inst_mix_t *mix) {
+    iree_string_builder_t *b, const iree_hal_coreintnpu_inst_mix_t *mix) {
   const uint64_t *c = mix->counts;
   return iree_string_builder_append_format(
       b,
@@ -102,20 +103,20 @@ static iree_status_t append_json_inst_mix(
       ",\"load\":%" PRIu64 ",\"store\":%" PRIu64 ",\"config\":%" PRIu64
       "},\"scalar\":{\"compute\":%" PRIu64 ",\"load\":%" PRIu64
       ",\"store\":%" PRIu64 ",\"other\":%" PRIu64 "}}",
-      c[IREE_HAL_CORALNPU_INST_ZVT_MAC], c[IREE_HAL_CORALNPU_INST_ZVT_MOVE],
-      c[IREE_HAL_CORALNPU_INST_ZVT_CONFIG],
-      c[IREE_HAL_CORALNPU_INST_RVV_COMPUTE], c[IREE_HAL_CORALNPU_INST_RVV_LOAD],
-      c[IREE_HAL_CORALNPU_INST_RVV_STORE], c[IREE_HAL_CORALNPU_INST_RVV_CONFIG],
-      c[IREE_HAL_CORALNPU_INST_SCALAR_COMPUTE],
-      c[IREE_HAL_CORALNPU_INST_SCALAR_LOAD],
-      c[IREE_HAL_CORALNPU_INST_SCALAR_STORE],
-      c[IREE_HAL_CORALNPU_INST_SCALAR_OTHER]);
+      c[IREE_HAL_COREINTNPU_INST_ZVT_MAC], c[IREE_HAL_COREINTNPU_INST_ZVT_MOVE],
+      c[IREE_HAL_COREINTNPU_INST_ZVT_CONFIG],
+      c[IREE_HAL_COREINTNPU_INST_RVV_COMPUTE], c[IREE_HAL_COREINTNPU_INST_RVV_LOAD],
+      c[IREE_HAL_COREINTNPU_INST_RVV_STORE], c[IREE_HAL_COREINTNPU_INST_RVV_CONFIG],
+      c[IREE_HAL_COREINTNPU_INST_SCALAR_COMPUTE],
+      c[IREE_HAL_COREINTNPU_INST_SCALAR_LOAD],
+      c[IREE_HAL_COREINTNPU_INST_SCALAR_STORE],
+      c[IREE_HAL_COREINTNPU_INST_SCALAR_OTHER]);
 }
 
 // Appends the `,"mem_traffic":{...}` object.
 static iree_status_t append_json_mem_traffic(
-    iree_string_builder_t *b, const iree_hal_coralnpu_mem_traffic_t *mem) {
-  const iree_hal_coralnpu_mem_region_traffic_t *r = mem->regions;
+    iree_string_builder_t *b, const iree_hal_coreintnpu_mem_traffic_t *mem) {
+  const iree_hal_coreintnpu_mem_region_traffic_t *r = mem->regions;
   return iree_string_builder_append_format(
       b,
       ",\"mem_traffic\":{\"itcm\":{\"read_bytes\":%" PRIu64
@@ -123,20 +124,20 @@ static iree_status_t append_json_mem_traffic(
       ",\"write_bytes\":%" PRIu64 "},\"ddr\":{\"read_bytes\":%" PRIu64
       ",\"write_bytes\":%" PRIu64 "},\"other\":{\"read_bytes\":%" PRIu64
       ",\"write_bytes\":%" PRIu64 "}}",
-      r[IREE_HAL_CORALNPU_MEM_REGION_ITCM].read_bytes,
-      r[IREE_HAL_CORALNPU_MEM_REGION_ITCM].write_bytes,
-      r[IREE_HAL_CORALNPU_MEM_REGION_DTCM].read_bytes,
-      r[IREE_HAL_CORALNPU_MEM_REGION_DTCM].write_bytes,
-      r[IREE_HAL_CORALNPU_MEM_REGION_DDR].read_bytes,
-      r[IREE_HAL_CORALNPU_MEM_REGION_DDR].write_bytes,
-      r[IREE_HAL_CORALNPU_MEM_REGION_OTHER].read_bytes,
-      r[IREE_HAL_CORALNPU_MEM_REGION_OTHER].write_bytes);
+      r[IREE_HAL_COREINTNPU_MEM_REGION_ITCM].read_bytes,
+      r[IREE_HAL_COREINTNPU_MEM_REGION_ITCM].write_bytes,
+      r[IREE_HAL_COREINTNPU_MEM_REGION_DTCM].read_bytes,
+      r[IREE_HAL_COREINTNPU_MEM_REGION_DTCM].write_bytes,
+      r[IREE_HAL_COREINTNPU_MEM_REGION_DDR].read_bytes,
+      r[IREE_HAL_COREINTNPU_MEM_REGION_DDR].write_bytes,
+      r[IREE_HAL_COREINTNPU_MEM_REGION_OTHER].read_bytes,
+      r[IREE_HAL_COREINTNPU_MEM_REGION_OTHER].write_bytes);
 }
 
-iree_status_t iree_hal_coralnpu_stats_format_json_record(
+iree_status_t iree_hal_coreintnpu_stats_format_json_record(
     iree_string_view_t backend_name,
-    const iree_hal_coralnpu_dispatch_info_t *info,
-    const iree_hal_coralnpu_dispatch_stats_t *dispatch_stats,
+    const iree_hal_coreintnpu_dispatch_info_t *info,
+    const iree_hal_coreintnpu_dispatch_stats_t *dispatch_stats,
     iree_status_code_t status_code, iree_string_builder_t *out_builder) {
   IREE_ASSERT_ARGUMENT(info);
   IREE_ASSERT_ARGUMENT(dispatch_stats);
@@ -144,7 +145,7 @@ iree_status_t iree_hal_coralnpu_stats_format_json_record(
 
   iree_string_builder_t *b = out_builder;
   IREE_RETURN_IF_ERROR(iree_string_builder_append_cstring(
-      b, "{\"schema\":\"" IREE_HAL_CORALNPU_STATS_SCHEMA
+      b, "{\"schema\":\"" IREE_HAL_COREINTNPU_STATS_SCHEMA
          "\",\"dispatch\":{\"executable\":"));
   IREE_RETURN_IF_ERROR(append_json_string(b, info->executable_name));
   IREE_RETURN_IF_ERROR(iree_string_builder_append_cstring(b, ",\"name\":"));
@@ -159,9 +160,9 @@ iree_status_t iree_hal_coralnpu_stats_format_json_record(
 
   const uint32_t valid = dispatch_stats->valid_fields;
   const bool has_cycles_total = iree_all_bits_set(
-      valid, IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL);
+      valid, IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL);
   const bool has_cycles_kernel = iree_all_bits_set(
-      valid, IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_KERNEL);
+      valid, IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_KERNEL);
   // Emit "cycles" only when at least one cycle counter is valid.
   if (has_cycles_total || has_cycles_kernel) {
     IREE_RETURN_IF_ERROR(
@@ -179,26 +180,26 @@ iree_status_t iree_hal_coralnpu_stats_format_json_record(
   }
 
   if (iree_all_bits_set(
-          valid, IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INSTRET_KERNEL)) {
+          valid, IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INSTRET_KERNEL)) {
     IREE_RETURN_IF_ERROR(iree_string_builder_append_format(
         b, ",\"instret\":{\"kernel\":%" PRIu64 "}",
         dispatch_stats->instret_kernel));
   }
 
-  if (iree_all_bits_set(valid, IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEMORY)) {
+  if (iree_all_bits_set(valid, IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEMORY)) {
     IREE_RETURN_IF_ERROR(append_json_memory(
         b, &dispatch_stats->memory,
         iree_all_bits_set(valid,
-                          IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_STACK_PEAK)));
+                          IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_STACK_PEAK)));
   }
 
   if (iree_all_bits_set(valid,
-                        IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INST_MIX)) {
+                        IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INST_MIX)) {
     IREE_RETURN_IF_ERROR(append_json_inst_mix(b, &dispatch_stats->inst_mix));
   }
 
   if (iree_all_bits_set(valid,
-                        IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC)) {
+                        IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC)) {
     IREE_RETURN_IF_ERROR(
         append_json_mem_traffic(b, &dispatch_stats->mem_traffic));
   }

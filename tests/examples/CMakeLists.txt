@@ -23,7 +23,7 @@ set(_EXAMPLES_PYTHONPATH
   "${CMAKE_SOURCE_DIR}:${CMAKE_BINARY_DIR}/third_party/iree/compiler/bindings/python:${CMAKE_BINARY_DIR}/third_party/iree/runtime/bindings/python"
 )
 set(_EXAMPLES_LD_PATH
-  "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coralnpu_runtime/sim"
+  "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coreintnpu_runtime/sim"
 )
 
 function(coreintnpu_example_test)
@@ -49,7 +49,7 @@ function(coreintnpu_example_test)
   if(_RULE_HIGHMEM)
     list(APPEND _EXTRA_ARGS
       --highmem
-      --highmem-ld "${CMAKE_BINARY_DIR}/crt/coralnpu_tcm_highmem.ld"
+      --highmem-ld "${CMAKE_BINARY_DIR}/crt/coreintnpu_tcm_highmem.ld"
     )
   endif()
 
@@ -69,7 +69,7 @@ function(coreintnpu_example_test)
   )
 
   set_tests_properties("${_TEST_NAME}" PROPERTIES
-    LABELS "${_RULE_LABELS};driver=coralnpu;requires-network;simulator=${_RULE_SIMULATOR};target=coralnpu;tests/examples"
+    LABELS "${_RULE_LABELS};driver=coreintnpu;requires-network;simulator=${_RULE_SIMULATOR};target=coreintnpu;tests/examples"
     ENVIRONMENT
       "PYTHONPATH=${_EXAMPLES_PYTHONPATH};LD_LIBRARY_PATH=${_EXAMPLES_LD_PATH}"
     TIMEOUT "${_RULE_TIMEOUT}"

@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -25,7 +26,7 @@
 #include <optional>
 #include <string>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 // An allocated section of the linked ELF.
 struct MetricsElfSection {
@@ -66,18 +67,18 @@ struct MetricsElfInfo {
   uint64_t fileSize = 0;
   llvm::SmallVector<MetricsElfSection> sections;
   // Present when the linker script defines __itcm_{start,size} and
-  // __dtcm_{start,size} (the CoralNPU crt scripts do).
+  // __dtcm_{start,size} (the CoreIntNPU crt scripts do).
   std::optional<MetricsElfRegion> itcm;
   std::optional<MetricsElfRegion> dtcm;
 };
 
-// Parses the linked CoralNPU ELF |elfData| into a size report.
+// Parses the linked CoreIntNPU ELF |elfData| into a size report.
 // It reads the linker script symbols __itcm_{start,size} and
 // __dtcm_{start,size}, and the .stack and .heap sections. Keep in sync with
 // the crt linker scripts (crt/BUILD.bazel, crt/CMakeLists.txt) and
 // metrics/runtime/firmware_memory.c, which reads the same layout at run time.
 llvm::Expected<MetricsElfInfo> parseMetricsElf(llvm::ArrayRef<uint8_t> elfData);
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 
 #endif  // METRICS_COMPILER_METRICSELF_H_

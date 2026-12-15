@@ -1,4 +1,4 @@
-// RUN: iree-opt --pass-pipeline='builtin.module(coralnpu-raise-apply-scale)' %s | FileCheck %s
+// RUN: iree-opt --pass-pipeline='builtin.module(coreintnpu-raise-apply-scale)' %s | FileCheck %s
 
 // A per-channel rescale: dynamic multiplier and shift, with the double round
 // selected when shift > 31.

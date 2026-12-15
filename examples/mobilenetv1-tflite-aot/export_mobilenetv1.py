@@ -22,7 +22,7 @@ from tosa_converter_for_tflite import (
 )
 from examples import utils
 
-MODEL_URL = ("https://github.com/google-coral/coralnpu/raw/"
+MODEL_URL = ("https://github.com/google-coral/coralnpu/raw/"  # coreintnpu-rebrand: keep-upstream
              "4d82d87019790b061176893e254309f942bfb01e/"
              "tests/cocotb/tutorial/tfmicro/models/"
              "mobilenet_v1_0.25_224_int8_dummy.tflite")
