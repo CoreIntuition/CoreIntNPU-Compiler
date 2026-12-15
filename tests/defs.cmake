@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -74,11 +75,11 @@ function(coralnpu_check_generated_sync_test)
   iree_package_path(_PACKAGE_PATH)
   set(_TEST_NAME "${_PACKAGE_PATH}/check_generated")
 
-  find_program(BAZEL_EXECUTABLE bazel REQUIRED)
-
   add_test(
     NAME "${_TEST_NAME}"
-    COMMAND "${BAZEL_EXECUTABLE}" test --config=dev "//${_PACKAGE_PATH}:check_generated"
+    COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_SOURCE_DIR}/tools/check_gen/verify_generated_sync.py"
+      --package-dir "${CMAKE_CURRENT_SOURCE_DIR}"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
   )
 
