@@ -22,7 +22,7 @@ function(coreintnpu_fetch_mpact)
   cmake_parse_arguments(
     _ARG
     ""
-    "MPACT_SIM_COMMIT;MPACT_RISCV_COMMIT;CORALNPU_MPACT_COMMIT;CACHE_DIR;OUT_SO_VAR"
+    "MPACT_SIM_COMMIT;MPACT_RISCV_COMMIT;CORALNPU_MPACT_COMMIT;CACHE_DIR;OUT_SO_VAR;PYBIND_SRC;OUT_PYBIND_SO_VAR"
     "MPACT_SIM_PATCHES;MPACT_RISCV_PATCHES;CORALNPU_MPACT_PATCHES"
     ${ARGN}
   )
@@ -46,22 +46,43 @@ function(coreintnpu_fetch_mpact)
 
   # Hash commits + patch file contents so each unique configuration shares one
   # cached build/install directory across all build trees.
-  set(_fp_data "${_ARG_MPACT_SIM_COMMIT}|${_ARG_MPACT_RISCV_COMMIT}|${_ARG_CORALNPU_MPACT_COMMIT}|${CMAKE_CXX_COMPILER}")
+  set(_fp_data "${_ARG_MPACT_SIM_COMMIT}|${_ARG_MPACT_RISCV_COMMIT}|${_ARG_CORALNPU_MPACT_COMMIT}|${CMAKE_CXX_COMPILER}|${_ARG_PYBIND_SRC}")
   foreach(_p IN LISTS _ARG_MPACT_SIM_PATCHES _ARG_MPACT_RISCV_PATCHES _ARG_CORALNPU_MPACT_PATCHES)
     if(EXISTS "${_p}")
       file(SHA256 "${_p}" _ph)
       string(APPEND _fp_data "|${_ph}")
     endif()
   endforeach()
+  if(_ARG_PYBIND_SRC AND EXISTS "${_ARG_PYBIND_SRC}")
+    file(SHA256 "${_ARG_PYBIND_SRC}" _pbh)
+    string(APPEND _fp_data "|${_pbh}")
+  endif()
   string(SHA256 _fp_hash "${_fp_data}")
   string(SUBSTRING "${_fp_hash}" 0 12 _fp_short)
 
   set(_mpact_prefix "${_ARG_CACHE_DIR}/mpact-${_fp_short}")
   set(_mpact_so "${_mpact_prefix}/install/lib/libcoralnpu_simulator_mpact.so")
+  set(_pybind_so "${_mpact_prefix}/install/lib/coralnpu_v2_sim_pybind.so")
 
   string(REPLACE ";" "|" _sim_patches_esc "${_ARG_MPACT_SIM_PATCHES}")
   string(REPLACE ";" "|" _riscv_patches_esc "${_ARG_MPACT_RISCV_PATCHES}")
   string(REPLACE ";" "|" _coral_patches_esc "${_ARG_CORALNPU_MPACT_PATCHES}")
+
+  set(_byproducts "")
+  set(_extra_cmake_args "")
+  if(_ARG_OUT_SO_VAR)
+    list(APPEND _byproducts "${_mpact_so}")
+  endif()
+  if(_ARG_PYBIND_SRC)
+    list(APPEND _byproducts "${_pybind_so}")
+    list(APPEND _extra_cmake_args
+      "-DCOREINTNPU_PYBIND_SRC=${_ARG_PYBIND_SRC}"
+      "-DPython3_EXECUTABLE=${Python3_EXECUTABLE}"
+    )
+    if(NOT _ARG_OUT_SO_VAR)
+      list(APPEND _extra_cmake_args "-DCOREINTNPU_MPACT_BUILD_SHARED=OFF")
+    endif()
+  endif()
 
   if(NOT TARGET coreintnpu_mpact_external)
     ExternalProject_Add(coreintnpu_mpact_external
@@ -82,12 +103,16 @@ function(coreintnpu_fetch_mpact)
         -DCOREINTNPU_MPACT_SIM_PATCHES=${_sim_patches_esc}
         -DCOREINTNPU_MPACT_RISCV_PATCHES=${_riscv_patches_esc}
         -DCOREINTNPU_CORALNPU_MPACT_PATCHES=${_coral_patches_esc}
-      BUILD_BYPRODUCTS "${_mpact_so}"
+        ${_extra_cmake_args}
+      BUILD_BYPRODUCTS ${_byproducts}
       USES_TERMINAL_BUILD TRUE
     )
   endif()
 
   if(_ARG_OUT_SO_VAR)
     set(${_ARG_OUT_SO_VAR} "${_mpact_so}" PARENT_SCOPE)
+  endif()
+  if(_ARG_OUT_PYBIND_SO_VAR)
+    set(${_ARG_OUT_PYBIND_SO_VAR} "${_pybind_so}" PARENT_SCOPE)
   endif()
 endfunction()

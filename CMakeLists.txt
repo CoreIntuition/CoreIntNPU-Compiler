@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -164,3 +165,58 @@ endif()
 add_subdirectory(tests)
 add_subdirectory(metrics/tests)
 include(Packaging)
+
+# Ensure full `iree-test-deps` also builds dynamically-loaded simulator libraries.
+if(TARGET iree-test-deps)
+  foreach(_sim_tgt coralnpu_simulator_mpact_staged coralnpu_simulator_spike coralnpu_simulator_vme_staged)
+    if(TARGET "${_sim_tgt}")
+      add_dependencies(iree-test-deps "${_sim_tgt}")
+    endif()
+  endforeach()
+endif()
+
+# Aggregate target for fast PR CI (all non-model CI tests + check_generated).
+add_custom_target(coreintnpu_pr_ci_deps)
+foreach(_pr_tgt
+  iree-compile
+  iree-run-module
+  iree-check-module
+  iree-opt
+  FileCheck
+  not
+  coralnpu_crt_project
+  coralnpu_simulator_mpact_staged
+  coralnpu_simulator_spike
+  coralnpu_simulator_vme_staged
+  tests_dma_sim_runner
+  tests_dma_dispatch_test
+  tests_runtime_local_memory_size_test
+  tests_runtime_simulator_inline_test
+  tests_runtime_dispatch_counters_test
+  tests_runtime_simulator_trace_reuse_test
+  tests_fpga_npu_compile_tests
+  tests_fpga_simulator_test
+  tests_spike_abs_f32_4_8_spike_test
+  tests_spike_add_i32_4_8-4_8_spike_test
+  tests_spike_matmul_f32_4_8-8_4_spike_test
+  tests_spike_matmul_f32_16_8-8_16_spike_test
+  tests_spike_matmul_i8_4_8-8_4_spike_test
+  tests_spike_matmul_i8_i32_16_8-8_16_spike_test
+  tests_spike_matmul_i16_i32_16_8-8_16_spike_test
+  tests_spike_matmul_i16_i32_16_8-8_16_mpact_test
+  metrics_tests_runtime_inst_decode_test
+  metrics_tests_runtime_stack_peak_test
+  metrics_tests_runtime_stats_collector_test
+  metrics_tests_runtime_stats_json_test
+  metrics_tests_runtime_stats_pretty_test
+  metrics_tests_runtime_stats_writer_test
+  metrics_tests_runtime_py_modules
+  metrics_tests_tools_mock_fpga_lab_tar
+  metrics_report_mlp_f32_module
+  IREECompilerPythonModules
+  iree_runtime_bindings_python_runtime
+)
+  if(TARGET "${_pr_tgt}")
+    add_dependencies(coreintnpu_pr_ci_deps "${_pr_tgt}")
+  endif()
+endforeach()
