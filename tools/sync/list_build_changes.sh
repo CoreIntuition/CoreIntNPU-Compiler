@@ -21,7 +21,7 @@ set -euo pipefail
 BASE_REF="${1:-origin/main}"
 HEAD_REF="${2:-upstream-main}"
 
-CHANGES="$(git diff --name-status "${BASE_REF}..${HEAD_REF}" -- \
+CHANGES="$(git diff --name-status "${BASE_REF}...${HEAD_REF}" -- \
   'BUILD' 'BUILD.bazel' 'MODULE.bazel' \
   '**/BUILD' '**/BUILD.bazel' '**/*.bzl' || true)"
 
@@ -30,5 +30,5 @@ if [[ -z "${CHANGES}" ]]; then
   exit 0
 fi
 
-echo "Bazel build-file changes requiring CMake review (${BASE_REF}..${HEAD_REF}):"
+echo "Bazel build-file changes requiring CMake review (${BASE_REF}...${HEAD_REF}):"
 echo "${CHANGES}"

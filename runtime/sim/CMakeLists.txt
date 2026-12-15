@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -108,11 +109,17 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
         "Build it with CMake in CoreIntNPU (`cmake --build --preset dev --target coralnpu_simulator_vme`) "
         "and pass -DCORALNPU_VERILATOR_SIMULATOR_LIB=/path/to/libcoralnpu_simulator_vme.so.")
     endif()
-    configure_file(
-      "${CORALNPU_VERILATOR_SIMULATOR_LIB}"
-      "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_vme.so"
-      COPYONLY
+    set(_STAGED_VME_SO "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_vme.so")
+    add_custom_command(
+      OUTPUT "${_STAGED_VME_SO}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/runtime/sim"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CORALNPU_VERILATOR_SIMULATOR_LIB}"
+        "${_STAGED_VME_SO}"
+      DEPENDS "${CORALNPU_VERILATOR_SIMULATOR_LIB}"
+      COMMENT "[CoralNPU Runtime] Staging libcoralnpu_simulator_vme.so"
     )
+    add_custom_target(coralnpu_simulator_vme_staged ALL DEPENDS "${_STAGED_VME_SO}")
   endif()
 
   if(CORALNPU_ENABLE_FPGA)

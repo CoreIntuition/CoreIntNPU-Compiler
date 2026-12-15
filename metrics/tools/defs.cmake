@@ -129,20 +129,31 @@ function(coreintnpu_workload_report)
       "--update-hint=cmake --build --preset dev --target ${_RULE_NAME}_update_baseline"
     )
 
+    set(_UPDATE_WR_ARGS
+      "--run-module=$<TARGET_FILE:iree-run-module>"
+      "--module=${_VMFB_OUT}"
+      "--compiler-metrics=${_METRICS_OUT}"
+      "--function=${_RULE_FUNCTION}"
+      "--output-dir=${_OUT_DIR}"
+      "--flag=--device=coralnpu"
+    )
+    foreach(_SIM IN LISTS _RULE_SIMULATORS)
+      list(APPEND _UPDATE_WR_ARGS "--simulator=${_SIM}")
+    endforeach()
+    foreach(_INP IN LISTS _RULE_INPUTS)
+      list(APPEND _UPDATE_WR_ARGS "--input=${_INP}")
+    endforeach()
+    foreach(_RF IN LISTS _RULE_RUN_MODULE_FLAGS)
+      list(APPEND _UPDATE_WR_ARGS "--flag=${_RF}")
+    endforeach()
+
     add_custom_target("${_RULE_NAME}_update_baseline"
       COMMAND ${CMAKE_COMMAND} -E env
         "PYTHONPATH=${CMAKE_SOURCE_DIR}"
         "LD_LIBRARY_PATH=${_SIM_LD_PATH}"
         "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/metrics/tools/workload_report.py"
-        "--run-module=$<TARGET_FILE:iree-run-module>"
-        "--module=${_VMFB_OUT}"
-        "--compiler-metrics=${_METRICS_OUT}"
-        "--function=${_RULE_FUNCTION}"
-        "--output-dir=${_OUT_DIR}"
-        "--flag=--device=coralnpu"
-        "$<LIST:TRANSFORM,${_RULE_SIMULATORS},PREPEND,--simulator=>"
-        "$<LIST:TRANSFORM,${_RULE_INPUTS},PREPEND,--input=>"
+        ${_UPDATE_WR_ARGS}
       COMMAND ${CMAKE_COMMAND} -E env
         "PYTHONPATH=${CMAKE_SOURCE_DIR}"
         "${Python3_EXECUTABLE}"

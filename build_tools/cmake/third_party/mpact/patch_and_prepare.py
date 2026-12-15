@@ -42,19 +42,41 @@ def apply_patch(src_dir: Path, patch_file: Path) -> None:
   )
   if rev.returncode == 0:
     return
-  fwd = subprocess.run(
-      ["patch", "-p1", "-N", "-i", str(patch_file)],
+  # Prefer `patch --dry-run` before applying so a partial hunk failure never
+  # dirties the tree; fall back to `git apply --recount` for hand-edited hunks.
+  dry = subprocess.run(
+      ["patch", "-p1", "--dry-run", "-N", "-i", str(patch_file)],
       cwd=src_dir,
       capture_output=True,
       text=True,
       check=False,
   )
-  if fwd.returncode != 0:
-    print(
-        f"ERROR applying patch {patch_file} in {src_dir}:\n{fwd.stdout}\n{fwd.stderr}",
-        file=sys.stderr,
+  if dry.returncode == 0:
+    fwd = subprocess.run(
+        ["patch", "-p1", "-N", "-i", str(patch_file)],
+        cwd=src_dir,
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    sys.exit(1)
+    if fwd.returncode == 0:
+      return
+  ga = subprocess.run(
+      ["git", "apply", "--recount", "-p1", str(patch_file)],
+      cwd=src_dir,
+      capture_output=True,
+      text=True,
+      check=False,
+  )
+  if ga.returncode == 0:
+    return
+  print(
+      f"ERROR applying patch {patch_file} in {src_dir}:\n"
+      f"patch --dry-run:\n{dry.stdout}\n{dry.stderr}\n"
+      f"git apply --recount:\n{ga.stdout}\n{ga.stderr}",
+      file=sys.stderr,
+  )
+  sys.exit(1)
 
 
 def rewrite_coralnpu_mpact_isa_includes(src_dir: Path) -> None:
