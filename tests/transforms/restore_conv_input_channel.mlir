@@ -1,4 +1,4 @@
-// RUN: iree-opt --pass-pipeline="builtin.module(func.func(coralnpu-restore-conv-input-channel,iree-codegen-insert-batch-dim-for-batchless-conv))" --split-input-file %s | FileCheck %s
+// RUN: iree-opt --pass-pipeline="builtin.module(func.func(coreintnpu-restore-conv-input-channel,iree-codegen-insert-batch-dim-for-batchless-conv))" --split-input-file %s | FileCheck %s
 
 // A convolution whose unit input channel was folded away: the input and
 // filter get the unit dimension back and the generic gets an IC reduction

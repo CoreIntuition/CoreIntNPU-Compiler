@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,7 +15,7 @@
  * limitations under the License.
  */
 
-// Unit tests for single-line coralnpu.stats.v1 JSON formatting.
+// Unit tests for single-line coreintnpu.stats.v1 JSON formatting.
 
 #include "metrics/runtime/stats_json.h"
 
@@ -23,21 +24,21 @@
 
 #include "iree/base/api.h"
 #include "metrics/runtime/dispatch_stats.h"
-#include "runtime/driver/coralnpu_dispatch_observer.h"
+#include "runtime/driver/coreintnpu_dispatch_observer.h"
 
-#define F_CYCLES IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL
-#define F_KCYCLES IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_KERNEL
-#define F_KINSTRET IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INSTRET_KERNEL
-#define F_MEMORY IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEMORY
-#define F_STACK IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_STACK_PEAK
-#define F_INST IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INST_MIX
-#define F_MEM IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC
+#define F_CYCLES IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL
+#define F_KCYCLES IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_KERNEL
+#define F_KINSTRET IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INSTRET_KERNEL
+#define F_MEMORY IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEMORY
+#define F_STACK IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_STACK_PEAK
+#define F_INST IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INST_MIX
+#define F_MEM IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC
 
 typedef struct json_case_t {
   const char *name;
   iree_string_view_t backend;
-  iree_hal_coralnpu_dispatch_info_t info;
-  iree_hal_coralnpu_dispatch_stats_t stats;
+  iree_hal_coreintnpu_dispatch_info_t info;
+  iree_hal_coreintnpu_dispatch_stats_t stats;
   iree_status_code_t status_code;
   const char *expected;
 } json_case_t;
@@ -46,7 +47,7 @@ typedef struct json_case_t {
 static bool run_case(const json_case_t *c) {
   iree_string_builder_t builder;
   iree_string_builder_initialize(iree_allocator_system(), &builder);
-  iree_status_t st = iree_hal_coralnpu_stats_format_json_record(
+  iree_status_t st = iree_hal_coreintnpu_stats_format_json_record(
       c->backend, &c->info, &c->stats, c->status_code, &builder);
   bool ok = iree_status_consume_code(st) == IREE_STATUS_OK;
   if (!ok) {
@@ -89,7 +90,7 @@ int main(void) {
                              .stack_overflow = true},
               },
           .status_code = IREE_STATUS_OK,
-          .expected = "{\"schema\":\"coralnpu.stats.v1\","
+          .expected = "{\"schema\":\"coreintnpu.stats.v1\","
                       "\"dispatch\":{\"executable\":\"main_dispatch_0\","
                       "\"name\":\"matmul_16x32\",\"ordinal\":2},"
                       "\"backend\":{\"simulator\":\"mpact\"},"
@@ -113,7 +114,7 @@ int main(void) {
                     .cycles_kernel = 42,
                     .memory = {.stack.used = 99}},
           .status_code = IREE_STATUS_ABORTED,
-          .expected = "{\"schema\":\"coralnpu.stats.v1\","
+          .expected = "{\"schema\":\"coreintnpu.stats.v1\","
                       "\"dispatch\":{\"executable\":\"exec\",\"name\":\"fn\","
                       "\"ordinal\":0},"
                       "\"backend\":{\"simulator\":\"fpga\"},"
@@ -133,7 +134,7 @@ int main(void) {
                                .heap = {80, 32, 8},
                                .stack = {112, 16, 0}}},
           .status_code = IREE_STATUS_INTERNAL,
-          .expected = "{\"schema\":\"coralnpu.stats.v1\","
+          .expected = "{\"schema\":\"coreintnpu.stats.v1\","
                       "\"dispatch\":{\"executable\":\"exec\",\"name\":\"fn\","
                       "\"ordinal\":0},"
                       "\"backend\":{\"simulator\":\"verilator\"},"
@@ -158,7 +159,7 @@ int main(void) {
                                .stack = {112, 16, 8},
                                .stack_overflow = false}},
           .status_code = IREE_STATUS_OK,
-          .expected = "{\"schema\":\"coralnpu.stats.v1\","
+          .expected = "{\"schema\":\"coreintnpu.stats.v1\","
                       "\"dispatch\":{\"executable\":\"exec\",\"name\":\"ok\","
                       "\"ordinal\":0},"
                       "\"backend\":{\"simulator\":\"mpact\"},"
@@ -179,7 +180,7 @@ int main(void) {
                        iree_make_string_view(raw_exec, sizeof(raw_exec)),
                    .export_name = IREE_SV("b\"c\\d")},
           .status_code = IREE_STATUS_OK,
-          .expected = "{\"schema\":\"coralnpu.stats.v1\","
+          .expected = "{\"schema\":\"coreintnpu.stats.v1\","
                       "\"dispatch\":{\"executable\":"
                       "\"a\\\"\\\\\\u0000\\u0009\\u000a\\u000d\\u001f "
                       "\x80"
@@ -196,7 +197,7 @@ int main(void) {
                    .export_name = iree_string_view_empty()},
           .status_code = IREE_STATUS_OK,
           .expected =
-              "{\"schema\":\"coralnpu.stats.v1\","
+              "{\"schema\":\"coreintnpu.stats.v1\","
               "\"dispatch\":{\"executable\":\"\",\"name\":\"\",\"ordinal\":0},"
               "\"backend\":{\"simulator\":\"\"},"
               "\"status\":{\"code\":\"OK\"}}\n",
@@ -214,31 +215,31 @@ int main(void) {
                       {
                           .counts =
                               {
-                                  [IREE_HAL_CORALNPU_INST_ZVT_MAC] = 32,
-                                  [IREE_HAL_CORALNPU_INST_ZVT_MOVE] = 16,
-                                  [IREE_HAL_CORALNPU_INST_ZVT_CONFIG] = 4,
-                                  [IREE_HAL_CORALNPU_INST_RVV_COMPUTE] = 48,
-                                  [IREE_HAL_CORALNPU_INST_RVV_LOAD] = 64,
-                                  [IREE_HAL_CORALNPU_INST_RVV_STORE] = 16,
-                                  [IREE_HAL_CORALNPU_INST_RVV_CONFIG] = 8,
-                                  [IREE_HAL_CORALNPU_INST_SCALAR_COMPUTE] = 100,
-                                  [IREE_HAL_CORALNPU_INST_SCALAR_LOAD] = 52,
-                                  [IREE_HAL_CORALNPU_INST_SCALAR_STORE] = 28,
-                                  [IREE_HAL_CORALNPU_INST_SCALAR_OTHER] = 52,
+                                  [IREE_HAL_COREINTNPU_INST_ZVT_MAC] = 32,
+                                  [IREE_HAL_COREINTNPU_INST_ZVT_MOVE] = 16,
+                                  [IREE_HAL_COREINTNPU_INST_ZVT_CONFIG] = 4,
+                                  [IREE_HAL_COREINTNPU_INST_RVV_COMPUTE] = 48,
+                                  [IREE_HAL_COREINTNPU_INST_RVV_LOAD] = 64,
+                                  [IREE_HAL_COREINTNPU_INST_RVV_STORE] = 16,
+                                  [IREE_HAL_COREINTNPU_INST_RVV_CONFIG] = 8,
+                                  [IREE_HAL_COREINTNPU_INST_SCALAR_COMPUTE] = 100,
+                                  [IREE_HAL_COREINTNPU_INST_SCALAR_LOAD] = 52,
+                                  [IREE_HAL_COREINTNPU_INST_SCALAR_STORE] = 28,
+                                  [IREE_HAL_COREINTNPU_INST_SCALAR_OTHER] = 52,
                               }},
                   .mem_traffic =
                       {.regions =
                            {
-                               [IREE_HAL_CORALNPU_MEM_REGION_ITCM] = {4, 0},
-                               [IREE_HAL_CORALNPU_MEM_REGION_DTCM] = {640, 512},
-                               [IREE_HAL_CORALNPU_MEM_REGION_DDR] = {4096,
+                               [IREE_HAL_COREINTNPU_MEM_REGION_ITCM] = {4, 0},
+                               [IREE_HAL_COREINTNPU_MEM_REGION_DTCM] = {640, 512},
+                               [IREE_HAL_COREINTNPU_MEM_REGION_DDR] = {4096,
                                                                      1024},
-                               [IREE_HAL_CORALNPU_MEM_REGION_OTHER] = {8, 12},
+                               [IREE_HAL_COREINTNPU_MEM_REGION_OTHER] = {8, 12},
                            }},
               },
           .status_code = IREE_STATUS_OK,
           .expected =
-              "{\"schema\":\"coralnpu.stats.v1\","
+              "{\"schema\":\"coreintnpu.stats.v1\","
               "\"dispatch\":{\"executable\":\"m\",\"name\":\"mm\","
               "\"ordinal\":0},"
               "\"backend\":{\"simulator\":\"mpact\"},"
@@ -260,11 +261,11 @@ int main(void) {
                    .export_name = IREE_SV("k")},
           .stats =
               {.valid_fields = F_INST,
-               .inst_mix = {.counts = {[IREE_HAL_CORALNPU_INST_SCALAR_OTHER] =
+               .inst_mix = {.counts = {[IREE_HAL_COREINTNPU_INST_SCALAR_OTHER] =
                                            1}}},
           .status_code = IREE_STATUS_OK,
           .expected =
-              "{\"schema\":\"coralnpu.stats.v1\","
+              "{\"schema\":\"coreintnpu.stats.v1\","
               "\"dispatch\":{\"executable\":\"m\",\"name\":\"k\",\"ordinal\":0}"
               ","
               "\"backend\":{\"simulator\":\"mpact\"},"

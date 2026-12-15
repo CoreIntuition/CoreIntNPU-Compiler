@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -11,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Lit config for CoralNPUTransforms."""
+"""Lit config for CoreIntNPUTransforms."""
 
 # pylint: disable=undefined-variable
 
@@ -20,11 +21,11 @@ import tempfile
 
 import lit.formats
 
-config.name = "CoralNPUTransforms"
+config.name = "CoreIntNPUTransforms"
 config.suffixes = [".mlir", ".txt"]
 config.test_format = lit.formats.ShTest()
 
-# Forward all IREE and CoralNPU environment variables, as well as some passthroughs.
+# Forward all IREE and CoreIntNPU environment variables, as well as some passthroughs.
 passthrough_env_vars = [
     "VK_ICD_FILENAMES",
     "VCTOOLSINSTALLDIR",
@@ -33,7 +34,7 @@ passthrough_env_vars = [
 ]
 config.environment.update({
     k: v for k, v in os.environ.items() if k.startswith("IREE_") or
-    k.startswith("CORALNPU_") or k in passthrough_env_vars
+    k.startswith("COREINTNPU_") or k in passthrough_env_vars
 })
 
 # Use the most preferred temp directory.
@@ -46,4 +47,4 @@ config.substitutions.append(('%iree_compile', 'iree-compile '
                              '--iree-hal-target-device=local '
                              '--iree-hal-local-target-device-backends=llvm-cpu '
                              '--iree-llvmcpu-target-cpu=host '
-                             '--iree-hal-target-device=coralnpu '))
+                             '--iree-hal-target-device=coreintnpu '))

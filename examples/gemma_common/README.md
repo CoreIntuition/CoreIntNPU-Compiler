@@ -5,9 +5,9 @@ The Gemma examples and their shared helpers:
 | Directory                                       | Model                      | Mode                  | Description                                                                                                                                                                                                              |
 | :---------------------------------------------- | :------------------------- | :-------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`examples/gemma_common/`](.)                   | Shared                     | Library               | Step exporter, `K x N` einsum rewrite, KV-cache generation schedule and multi-turn chat loop ([`gemma_common.py`](gemma_common.py)); IREE runtime helpers for the AOT examples ([`gemma_iree_runtime.py`](gemma_iree_runtime.py)). |
-| [`examples/gemma3-jax-aot/`](../gemma3-jax-aot) | Gemma 3 270M IT            | AOT (`iree.runtime`)  | Exports StableHLO `.mlir`, compiles `.vmfb` modules with `iree-compile`, and runs multi-turn chat across CPU + CoralNPU.                                                                                                 |
-| [`examples/gemma3-jax-pjrt/`](../gemma3-jax-pjrt) | Gemma 3 270M IT          | JIT (`pjrt_plugin`)   | Runs the same model, weight layout, and step schedule directly from JAX via `libiree_pjrt_coralnpu_dylib.so`.                                                                                                            |
-| [`examples/gemma4-jax-aot/`](../gemma4-jax-aot) | Gemma 4 E2B IT (text-only) | AOT (`iree.runtime`)  | Exports StableHLO `.mlir` + `*_kept_indices.json`, compiles `.vmfb` modules, and runs multi-turn chat across CPU + CoralNPU.                                                                                             |
+| [`examples/gemma3-jax-aot/`](../gemma3-jax-aot) | Gemma 3 270M IT            | AOT (`iree.runtime`)  | Exports StableHLO `.mlir`, compiles `.vmfb` modules with `iree-compile`, and runs multi-turn chat across CPU + CoreIntNPU.                                                                                                 |
+| [`examples/gemma3-jax-pjrt/`](../gemma3-jax-pjrt) | Gemma 3 270M IT          | JIT (`pjrt_plugin`)   | Runs the same model, weight layout, and step schedule directly from JAX via `libiree_pjrt_coreintnpu_dylib.so`.                                                                                                            |
+| [`examples/gemma4-jax-aot/`](../gemma4-jax-aot) | Gemma 4 E2B IT (text-only) | AOT (`iree.runtime`)  | Exports StableHLO `.mlir` + `*_kept_indices.json`, compiles `.vmfb` modules, and runs multi-turn chat across CPU + CoreIntNPU.                                                                                             |
 
 ## Quick Start
 
@@ -16,13 +16,13 @@ required compiler/runtime targets, compiles the model, and runs a scripted
 two-turn chat:
 
 ```shell
-# Gemma 3 270M (AOT, CPU + CoralNPU)
+# Gemma 3 270M (AOT, CPU + CoreIntNPU)
 ./examples/gemma3-jax-aot/test_chat.sh
 
-# Gemma 3 270M (JAX PJRT JIT, CPU + CoralNPU)
+# Gemma 3 270M (JAX PJRT JIT, CPU + CoreIntNPU)
 ./examples/gemma3-jax-pjrt/test_chat.sh
 
-# Gemma 4 E2B text-only (AOT, CPU + CoralNPU)
+# Gemma 4 E2B text-only (AOT, CPU + CoreIntNPU)
 ./examples/gemma4-jax-aot/test_chat.sh
 ```
 
@@ -31,7 +31,7 @@ Useful flags forwarded by `test_chat.sh` to `chat.py`:
 - `--cpu`: Compile and run on host CPU only (`local-sync` in AOT; device 0 in
   PJRT).
 - `--max_new_tokens N`: Maximum tokens generated per turn (default `128`; `16`
-  for Gemma 4 on CoralNPU).
+  for Gemma 4 on CoreIntNPU).
 - `--no-full-history` (also `--no-format_chat` in Gemma 4): Disable Gemma
   `<start_of_turn>` / `<|turn>` multi-turn prompt formatting.
 - `--dummy_weights` *(Gemma 4 AOT)*: Use synthetic zero weights instead of
@@ -67,7 +67,7 @@ to StableHLO MLIR, where `tokens` and `positions` are `int32[1, seq_len]` and
   for sliding-window masks, and an `int32[1]` `end_index` cursor), returned as
   updated cache buffers on every step.
 - **Three static sequence-length modules:** To avoid single-token prompt prefill
-  while keeping static shapes for CoralNPU tiling, `export_step_mlirs()` exports
+  while keeping static shapes for CoreIntNPU tiling, `export_step_mlirs()` exports
   three `.mlir` files from the same `step_fn`, each under its own function name,
   which JAX uses as the module name, so one IREE `SystemContext` can load all
   three `.vmfb` files side by side (`load_step_funcs()`):
@@ -156,15 +156,15 @@ to StableHLO MLIR, where `tokens` and `positions` are `int32[1, seq_len]` and
 
 ## How Everything Is Put Together
 
-- **1. Heterogeneous CPU + CoralNPU compilation:** AOT `test_chat.sh` passes
+- **1. Heterogeneous CPU + CoreIntNPU compilation:** AOT `test_chat.sh` passes
   `--iree-hal-target-device=local` (`llvm-cpu`) and
-  `--iree-hal-target-device=coralnpu` explicitly, while the PJRT plugin
-  (`CoralNPUClientInstance::SetCompilerFlags`) injects both targets
+  `--iree-hal-target-device=coreintnpu` explicitly, while the PJRT plugin
+  (`CoreIntNPUClientInstance::SetCompilerFlags`) injects both targets
   automatically when inputs are uncommitted (`target_device = None`, vs pinned
-  to device 0 for `--cpu`). Both flows configure CoralNPU with a 1 MiB DTCM
-  (`--coralnpu-dtcm-size-kb=1024` and `//crt:coralnpu_tcm_highmem_ld`, passed
+  to device 0 for `--cpu`). Both flows configure CoreIntNPU with a 1 MiB DTCM
+  (`--coreintnpu-dtcm-size-kb=1024` and `//crt:coreintnpu_tcm_highmem_ld`, passed
   via `IREE_PJRT_IREE_COMPILER_OPTIONS` in PJRT). The compiler's roofline
-  affinity pass places supported compute dispatches on CoralNPU while keeping
+  affinity pass places supported compute dispatches on CoreIntNPU while keeping
   host-bound or oversized I/O dispatches (such as vocabulary
   lookups/projections) on the CPU.
 - **2. AOT flow (`gemma3-jax-aot`, `gemma4-jax-aot`):**
@@ -176,14 +176,14 @@ to StableHLO MLIR, where `tokens` and `positions` are `int32[1, seq_len]` and
     passed).
   - **Phase 3–4 (runtime build & `chat.py`):** Builds the Python runtime
     bindings and `:chat` binary, creates a multi-device
-    (`local-sync` + `coralnpu`) `iree.runtime.SystemContext` (`local-sync` only
+    (`local-sync` + `coreintnpu`) `iree.runtime.SystemContext` (`local-sync` only
     with `--cpu`), loads the `.vmfb` modules, uploads pre-transposed checkpoint
     weights once as immutable device buffers, allocates the 128-token KV cache,
     and runs `chat_loop()`.
 - **3. PJRT JIT flow (`gemma3-jax-pjrt`):**
   - `test_chat.sh` builds `libIREECompiler.so`,
-    `libiree_pjrt_coralnpu_dylib.so`, `iree-compile`,
-    `coralnpu_tcm_highmem.ld`, and the `//examples/gemma3-jax-pjrt:chat` binary
+    `libiree_pjrt_coreintnpu_dylib.so`, `iree-compile`,
+    `coreintnpu_tcm_highmem.ld`, and the `//examples/gemma3-jax-pjrt:chat` binary
     (with the `requirements_lock.txt` packages), creates
     `bazel-bin/external/{crt,toolchain_rv32}` symlinks so `libIREECompiler.so`
     resolves relative CRT/RV32 toolchain paths, and runs the binary with
@@ -193,7 +193,7 @@ to StableHLO MLIR, where `tokens` and `positions` are `int32[1, seq_len]` and
     `gemma3_util` and `gemma_common` directly (sharing the exact same `GemmaKV`
     model, `FastEinsum`/`fast_rope` patches, `transpose_params`, and
     `make_run_turn`/`chat_loop` helpers) and selects
-    `jax_platforms="coralnpu_plugin"` (CPU on device 0, CoralNPU on device 1).
+    `jax_platforms="coreintnpu_plugin"` (CPU on device 0, CoreIntNPU on device 1).
   - At startup, `compile_steps()` lowers `step_fn` for sequence lengths
     `(16, 32, 1)` and compiles all three concurrently via a
     `ThreadPoolExecutor`, so interactive per-turn latency reflects execution

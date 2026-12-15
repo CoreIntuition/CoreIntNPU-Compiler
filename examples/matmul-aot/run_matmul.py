@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -22,7 +23,7 @@ import iree.runtime as ireert
 def init_iree_func(vmfb_path):
   instance = ireert.VmInstance()
   cpu_device = ireert.get_device("local-sync")
-  npu_device = ireert.get_device("coralnpu")
+  npu_device = ireert.get_device("coreintnpu")
   hal_module = ireert.create_hal_module(instance,
                                         devices=[cpu_device, npu_device])
 
@@ -49,7 +50,7 @@ def init_iree_func(vmfb_path):
 
 
 def main():
-  parser = argparse.ArgumentParser(description="Run matmul VMFB on CoralNPU")
+  parser = argparse.ArgumentParser(description="Run matmul VMFB on CoreIntNPU")
   parser.add_argument(
       "-n",
       "--size",
@@ -74,7 +75,7 @@ def main():
                      help="Use BF16 inputs and FP32 outputs")
   args = parser.parse_args()
 
-  # The simulator backend is selected by the CORALNPU_SIMULATOR environment
+  # The simulator backend is selected by the COREINTNPU_SIMULATOR environment
   # variable, which the HAL driver reads when it is created.
   predict_func = init_iree_func(args.vmfb)
 

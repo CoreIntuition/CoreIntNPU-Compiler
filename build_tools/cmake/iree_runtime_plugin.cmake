@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -12,22 +13,22 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
-set(IREE_CORALNPU_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
+set(IREE_COREINTNPU_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
 
-set(IREE_ENABLE_CORALNPU_DRIVER OFF)
+set(IREE_ENABLE_COREINTNPU_DRIVER OFF)
 
-if("coralnpu" IN_LIST IREE_EXTERNAL_HAL_DRIVERS)
+if("coreintnpu" IN_LIST IREE_EXTERNAL_HAL_DRIVERS)
   message(
-    STATUS "Enabling coralnpu build because it is an enabled HAL driver")
-  set(IREE_ENABLE_CORALNPU_DRIVER ON)
+    STATUS "Enabling coreintnpu build because it is an enabled HAL driver")
+  set(IREE_ENABLE_COREINTNPU_DRIVER ON)
 endif()
 
-add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../../runtime coralnpu_runtime)
+add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../../runtime coreintnpu_runtime)
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../../metrics/runtime
-                 coralnpu_metrics_runtime)
+                 coreintnpu_metrics_runtime)
 if(IREE_BUILD_TESTS)
   # Do not use EXCLUDE_FROM_ALL: CI's cmake_test stage builds the default `all`
   # target (not `iree-test-deps`) before running `ctest -L "ci"`.
   add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../../metrics/tests/runtime
-                   coralnpu_metrics_runtime_tests)
+                   coreintnpu_metrics_runtime_tests)
 endif()

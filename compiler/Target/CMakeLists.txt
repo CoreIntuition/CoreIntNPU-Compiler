@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -33,12 +34,12 @@ iree_cc_library(
 )
 
 # The hooks of the target backend, through which code outside it (e.g.
-# coralnpu_metrics_compiler) observes how it compiles the executables.
+# coreintnpu_metrics_compiler) observes how it compiles the executables.
 iree_cc_library(
   NAME
     TargetHooks
   HDRS
-    "CoralNPUTargetHooks.h"
+    "CoreIntNPUTargetHooks.h"
   INCLUDES
     "${CMAKE_SOURCE_DIR}"
   DEPS
@@ -50,26 +51,26 @@ iree_cc_library(
 
 iree_cc_library(
   NAME
-    CoralNPUTarget
+    CoreIntNPUTarget
   HDRS
-    "CoralNPULinkerTool.h"
-    "CoralNPUTargetBackend.h"
+    "CoreIntNPULinkerTool.h"
+    "CoreIntNPUTargetBackend.h"
     "RegisterAllocationReportCollector.h"
     "RegisterUsageTrackerPass.h"
   SRCS
-    "CoralNPULinkerTool.cpp"
-    "CoralNPUTarget.cpp"
-    "CoralNPUTargetBackend.cpp"
+    "CoreIntNPULinkerTool.cpp"
+    "CoreIntNPUTarget.cpp"
+    "CoreIntNPUTargetBackend.cpp"
     "RegisterAllocationReportCollector.cpp"
     "RegisterUsageTrackerPass.cpp"
   INCLUDES
     "${CMAKE_SOURCE_DIR}"
   DEPS
-    coralnpu_compiler::Target::TargetHooks
-    coralnpu_compiler::Target::Utils
-    coralnpu_compiler::Transforms
-    coralnpu_metrics_compiler::MetricsOptions
-    coralnpu_metrics_compiler::MetricsTargetHooks
+    coreintnpu_compiler::Target::TargetHooks
+    coreintnpu_compiler::Target::Utils
+    coreintnpu_compiler::Transforms
+    coreintnpu_metrics_compiler::MetricsOptions
+    coreintnpu_metrics_compiler::MetricsTargetHooks
     iree::compiler::plugins::target::LLVMCPU::LLVMCPU
     iree::compiler::plugins::target::LLVMCPU::LLVMIRPasses
     iree::compiler::plugins::target::LLVMCPU::LLVMTargetOptions
@@ -116,7 +117,7 @@ iree_cc_library(
 
 iree_compiler_register_plugin(
   PLUGIN_ID
-    coralnpu
+    coreintnpu
   TARGET
-    ::CoralNPUTarget
+    ::CoreIntNPUTarget
 )

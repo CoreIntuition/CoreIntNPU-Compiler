@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -31,7 +32,7 @@ iree_cc_library(
   SRCS
     "client.cc"
   DEPS
-    coralnpu_runtime::driver::registration
+    coreintnpu_runtime::driver::registration
     iree_pjrt::common
     iree::async
     iree::base

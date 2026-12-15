@@ -3,7 +3,7 @@
 - **Author(s)**: Shaked Flur
 - **Component Doc(s)**: [metrics.md](../metrics.md) *(updated across chained
   CL 2a–2b)*
-- **Roadmap**: [CoralNPU Metrics Roadmap][metrics-roadmap] *(Track 1, item 3 —
+- **Roadmap**: [CoreIntNPU Metrics Roadmap][metrics-roadmap] *(Track 1, item 3 —
   Simulator Instruction-Mix & Memory Telemetry)*
 - **Bug(s)**: None *(searched component 2161972; no open telemetry, trace, or
   instruction-mix issues found)*
@@ -13,18 +13,18 @@
 ## 1. Summary & Motivation
 
 Today, running `mlp_f32` on MPACT reports only 1-IPC cycle counts, kernel
-retired instructions, and static/heap/stack TCM footprints. `CoralNPUSimulator`
+retired instructions, and static/heap/stack TCM footprints. `CoreIntNPUSimulator`
 already implements `SetTraceCallback` and `SetMemoryAccessCallback` on MPACT,
 yet the C simulator API and run hooks never wire them up. Without them, we
 cannot see dynamic Zvt versus RVV versus scalar instruction mix or off-chip DDR
 versus DTCM traffic. On 1-IPC MPACT, broken DTCM promotion can leave cycle
 counts flat while creating a severe DDR bandwidth cliff on FPGA. This change
-implements Track 1, item 3 of the [CoralNPU Metrics Roadmap][metrics-roadmap].
+implements Track 1, item 3 of the [CoreIntNPU Metrics Roadmap][metrics-roadmap].
 
 We bridge both simulator callbacks through the C simulator API and run hooks
 into two independent opt-in collectors: a header-only pure-C instruction
 classifier and a region byte accumulator. We emit whole-dispatch telemetry
-additively in `coralnpu.stats.v1` and `coralnpu.report.v1`, adopt dynamic
+additively in `coreintnpu.stats.v1` and `coreintnpu.report.v1`, adopt dynamic
 two-row grouped headers with explicit accuracy caveats in pretty tables, and
 ratchet monotonic DDR bytes in presubmit baselines.
 
@@ -63,19 +63,19 @@ after the core stops, the simulator runner clears both callbacks before calling
 `after_run`.
 
 The JSON writer appends optional `inst_mix` and `mem_traffic` objects to each
-`coralnpu.stats.v1` line. Next, `report.py` sums both objects atomically across
+`coreintnpu.stats.v1` line. Next, `report.py` sums both objects atomically across
 runs and dispatches, and renders optional two-row grouped `## Instruction mix`
 and `## Memory traffic` tables. `baseline.py` ratchets only DDR read/write bytes
 (`<=`). On Verilator, Spike, and FPGA, both callback-registration hooks return
 `false` and telemetry is silently omitted.
 
 - **Simulator Bridge & MPACT Cache Fix ([metrics.md §1.1](../metrics.md),
-  `runtime/sim/simulator_api.h`, `runtime/driver/coralnpu_run_hooks.h`)**:
-  Expose C callback setters on `iree_hal_coralnpu_core_access_t`, pass the
-  HAL-binding DDR window (`IREE_HAL_CORALNPU_DDR_START..END`, above the guest
-  DMA trace buffer) on `iree_hal_coralnpu_run_t`, and clear callbacks after
-  `coralnpu_simulator_run`. Bumping `mpact-riscv` (`3351913e`, with
-  `mpact-riscv-0004` extended across all `decode_caches_`) and `coralnpu_mpact`
+  `runtime/sim/simulator_api.h`, `runtime/driver/coreintnpu_run_hooks.h`)**:
+  Expose C callback setters on `iree_hal_coreintnpu_core_access_t`, pass the
+  HAL-binding DDR window (`IREE_HAL_COREINTNPU_DDR_START..END`, above the guest
+  DMA trace buffer) on `iree_hal_coreintnpu_run_t`, and clear callbacks after
+  `coreintnpu_simulator_run`. Bumping `mpact-riscv` (`3351913e`, with
+  `mpact-riscv-0004` extended across all `decode_caches_`) and `coreintnpu_mpact`
   (`0b9e64a0`) in `MODULE.bazel` fixes MPACT's stale decode-cache bug by lazily
   invalidating all `RiscVTop` decode caches in
   `MpactSimulator::WaitForTermination()` whenever tracing mode mismatches cached
@@ -83,7 +83,7 @@ and `## Memory traffic` tables. `baseline.py` ratchets only DDR read/write bytes
 - **Pure-C Classifier & Region Bytes ([metrics.md §1.4](../metrics.md),
   `metrics/runtime/{dispatch_stats,inst_decode,stats_collector}.h`)**: Keep
   `:dispatch_stats` zero-dep header-only by placing the 11-bucket enum beside
-  the region enum, and define `iree_hal_coralnpu_inst_classify` `static inline`
+  the region enum, and define `iree_hal_coreintnpu_inst_classify` `static inline`
   in `inst_decode.h` for hot-path inlining. Scope `copts = ["-O2"]` to
   `fastbuild` on `//runtime/sim:simulator` and
   `//metrics/runtime:stats_collector` so `-O3` MPACT never crosses into `-O0`
@@ -113,7 +113,7 @@ and `## Memory traffic` tables. `baseline.py` ratchets only DDR read/write bytes
   trace-deduplicated ops couple `mem` to `TraceCallback`. Bytes-only stays exact
   and orthogonal.
 - **Kernel-only gating (`csrr minstret` snooping or `crt/` labels)**: Cuts
-  ~250–300 CRT scalar ops, but snooping couples `mem` to `crt/coralnpu_main.c`
+  ~250–300 CRT scalar ops, but snooping couples `mem` to `crt/coreintnpu_main.c`
   and `crt/` edits conflict with Track 4 #9. Whole-dispatch scope keeps Zvt,
   RVV, and DDR kernel-pure and discloses CRT overhead explicitly.
 - **Ratchet mix/DTCM bytes or add `INFO` polarity in `baseline.py`**: Ratcheting
@@ -136,14 +136,14 @@ and `## Memory traffic` tables. `baseline.py` ratchets only DDR read/write bytes
 ### CL 2a — Runtime Telemetry, MPACT Cache Fix & Grouped Pretty Tables
 
 - [x] **Step 1 (`runtime/sim/{simulator_api.h,simulator.cpp,simulator_inline.c,`
-  `BUILD.bazel}`, `runtime/driver/coralnpu_run_hooks.h`,
+  `BUILD.bazel}`, `runtime/driver/coreintnpu_run_hooks.h`,
   `mpact-riscv-0004-speed-up-emulation.patch`,
-  `coralnpu-mpact-000{1,2}-*.patch`, `MODULE.bazel`)**: Bump `mpact-riscv`
-  (`3351913e`) and `coralnpu_mpact` (`0b9e64a0`) to pick up upstream lazy
+  `coreintnpu-mpact-000{1,2}-*.patch`, `MODULE.bazel`)**: Bump `mpact-riscv`
+  (`3351913e`) and `coreintnpu_mpact` (`0b9e64a0`) to pick up upstream lazy
   decode-cache invalidation, extend `mpact-riscv-0004` across all
   `decode_caches_` ([metrics.md §1.1](../metrics.md)), and rebase the remaining
-  `coralnpu_mpact` patches. Wire C callback setters (`disasm = false`), the
-  `IREE_HAL_CORALNPU_DDR_START..END` window, post-run clearing, and
+  `coreintnpu_mpact` patches. Wire C callback setters (`disasm = false`), the
+  `IREE_HAL_COREINTNPU_DDR_START..END` window, post-run clearing, and
   `fastbuild`-scoped `-O2` on `//runtime/sim:simulator`.
 - [x] **Step 2 (`metrics/runtime/inst_decode.h`,
   `metrics/runtime/{BUILD.bazel,CMakeLists.txt}`)**: Implement the header-only
@@ -155,7 +155,7 @@ and `## Memory traffic` tables. `baseline.py` ratchets only DDR read/write bytes
   non-straddling DTCM/DDR check and 64-bit interval splitting, wire
   `inst_decode` deps in Bazel and CMake, and scope `-O2` to `fastbuild` on
   `//metrics/runtime:stats_collector`. Extend
-  `iree_hal_coralnpu_stats_collect_parse` and update the `--coralnpu_stats_collect`
+  `iree_hal_coreintnpu_stats_collect_parse` and update the `--coreintnpu_stats_collect`
   flag help text in `metrics/runtime/stats_flags.c`, emit additive JSON in
   `stats_json.c`, and switch `stats_pretty.c` to two-pass dynamic widths with
   two-row grouped headers ([metrics.md §1.5](../metrics.md)).
@@ -175,7 +175,7 @@ and `## Memory traffic` tables. `baseline.py` ratchets only DDR read/write bytes
     bytes, and `zvt.{mac,move,config}` via a small Zvt matmul in
     `stats_test.mlir`). Add Bazel-only
     `tests/runtime/simulator_trace_reuse_test.cc` (`linkstatic = True`,
-    `tags = ["ci", "driver=coralnpu", "simulator=mpact", "target=coralnpu"]`)
+    `tags = ["ci", "driver=coreintnpu", "simulator=mpact", "target=coreintnpu"]`)
     covering single-image and two-image (`A/B untraced -> A/B traced`) reuse.
   - *Verify & Sync*: Run `bazel test --config=dev //metrics/tests/runtime:ci
     //tests/runtime:ci` and `ctest -R "metrics/tests/runtime/.*" -L "ci"`.
@@ -209,7 +209,7 @@ and `## Memory traffic` tables. `baseline.py` ratchets only DDR read/write bytes
 
 - [x] **Optional Per-Target `--stats-collect` Override for Large AOT Models**
       (`metrics.md` | `metrics/tools/{workload_report.py,defs.bzl}`): Add a
-      `--stats-collect` CLI flag and `coralnpu_workload_report` attribute only
+      `--stats-collect` CLI flag and `coreintnpu_workload_report` attribute only
       if future Track 5 large AOT models hit high MPACT tracing overhead.
 
 [metrics-roadmap]: https://docs.google.com/document/d/1rsSJH-8OgeOK8DVD-aNpmV_5VUq-Fgae-OMTGllg06o/edit?usp=sharing&resourcekey=0-U1bbtWMxLDkVScXejQ-wjA

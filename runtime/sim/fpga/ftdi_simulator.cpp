@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,8 +17,8 @@
 
 #include "runtime/sim/fpga/simulator.h"
 
-// CoralNPU hardware:
-#include "hw_sim/coralnpu_simulator.h"
+// CoreIntNPU hardware:
+#include "hw_sim/coreintnpu_simulator.h"
 #include "sw/utils/nexus_loader/spi_master.h"
 
 // System / libftdi1:
@@ -59,7 +60,7 @@ struct FtdiImpl final : public FtdiInterface {
     if (ftdi && ftdi->usb_dev != nullptr) {
       if (ftdi_usb_close(ftdi) < 0) {
         std::fprintf(stderr,
-                     "[CoralNPU FPGA] Error: ftdi_usb_close failed: %s\n",
+                     "[CoreIntNPU FPGA] Error: ftdi_usb_close failed: %s\n",
                      ftdi_get_error_string(ftdi));
       }
     }
@@ -68,13 +69,13 @@ struct FtdiImpl final : public FtdiInterface {
   // Opens the FT4232H interface for |serial| and configures MPSSE SPI mode.
   bool Connect(const char* serial) {
     if (!ftdi) {
-      std::fprintf(stderr, "[CoralNPU FPGA] Error: ftdi_new failed.\n");
+      std::fprintf(stderr, "[CoreIntNPU FPGA] Error: ftdi_new failed.\n");
       return false;
     }
 
     if (ftdi_set_interface(ftdi, INTERFACE_A) < 0) {
       std::fprintf(stderr,
-                   "[CoralNPU FPGA] Error: ftdi_set_interface failed: %s\n",
+                   "[CoreIntNPU FPGA] Error: ftdi_set_interface failed: %s\n",
                    ftdi_get_error_string(ftdi));
       return false;
     }
@@ -82,7 +83,7 @@ struct FtdiImpl final : public FtdiInterface {
     if (ftdi_usb_open_desc(ftdi, kFtdiVid, kFtdiPid, /*description=*/nullptr,
                            serial && *serial ? serial : nullptr) < 0) {
       std::fprintf(stderr,
-                   "[CoralNPU FPGA] Error: ftdi_usb_open_desc failed: %s\n",
+                   "[CoreIntNPU FPGA] Error: ftdi_usb_open_desc failed: %s\n",
                    ftdi_get_error_string(ftdi));
       return false;
     }
@@ -90,7 +91,7 @@ struct FtdiImpl final : public FtdiInterface {
     if (ftdi_set_bitmode(ftdi, /*bitmask=*/0, BITMODE_RESET) < 0) {
       std::fprintf(
           stderr,
-          "[CoralNPU FPGA] Error: ftdi_set_bitmode (RESET) failed: %s\n",
+          "[CoreIntNPU FPGA] Error: ftdi_set_bitmode (RESET) failed: %s\n",
           ftdi_get_error_string(ftdi));
       CloseUsb();
       return false;
@@ -99,7 +100,7 @@ struct FtdiImpl final : public FtdiInterface {
     if (ftdi_set_bitmode(ftdi, kDirMask, BITMODE_MPSSE) < 0) {
       std::fprintf(
           stderr,
-          "[CoralNPU FPGA] Error: ftdi_set_bitmode (MPSSE) failed: %s\n",
+          "[CoreIntNPU FPGA] Error: ftdi_set_bitmode (MPSSE) failed: %s\n",
           ftdi_get_error_string(ftdi));
       CloseUsb();
       return false;
@@ -120,7 +121,7 @@ struct FtdiImpl final : public FtdiInterface {
         static_cast<int>(sizeof(init_cmd))) {
       std::fprintf(
           stderr,
-          "[CoralNPU FPGA] Error: failed to write MPSSE init command: %s\n",
+          "[CoreIntNPU FPGA] Error: failed to write MPSSE init command: %s\n",
           ftdi_get_error_string(ftdi));
       CloseUsb();
       return false;
@@ -142,12 +143,12 @@ struct FtdiImpl final : public FtdiInterface {
 
 }  // namespace
 
-extern "C" __attribute__((visibility("default"))) CoralNPUSimulator*
-coralnpu_simulator_fpga_create(void) {
-  const char* serial = std::getenv("CORALNPU_FPGA_SERIAL");
+extern "C" __attribute__((visibility("default"))) CoreIntNPUSimulator*
+coreintnpu_simulator_fpga_create(void) {
+  const char* serial = std::getenv("COREINTNPU_FPGA_SERIAL");
   if (!serial || !*serial) {
     std::fprintf(stderr,
-                 "[CoralNPU FPGA] Error: set CORALNPU_FPGA_SERIAL to the "
+                 "[CoreIntNPU FPGA] Error: set COREINTNPU_FPGA_SERIAL to the "
                  "board's FTDI serial (e.g. Nexus-FTDI-12).\n");
     return nullptr;
   }
@@ -155,11 +156,11 @@ coralnpu_simulator_fpga_create(void) {
   auto ftdi = std::make_unique<FtdiImpl>();
   if (!ftdi->Connect(serial)) {
     std::fprintf(stderr,
-                 "[CoralNPU FPGA] Notice: FPGA device not connected "
+                 "[CoreIntNPU FPGA] Notice: FPGA device not connected "
                  "(serial: %s).\n",
                  serial);
     return nullptr;
   }
 
-  return coralnpu::CreateFpgaSimulator(std::move(ftdi)).release();
+  return coreintnpu::CreateFpgaSimulator(std::move(ftdi)).release();
 }

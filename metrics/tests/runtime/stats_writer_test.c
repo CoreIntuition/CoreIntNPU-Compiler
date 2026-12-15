@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,8 +32,8 @@
 
 #include "iree/base/api.h"
 #include "metrics/runtime/dispatch_stats.h"
-#include "runtime/driver/coralnpu_dispatch_observer.h"
-#include "runtime/driver/coralnpu_run_hooks.h"
+#include "runtime/driver/coreintnpu_dispatch_observer.h"
+#include "runtime/driver/coreintnpu_run_hooks.h"
 
 #define CHECK(cond)                                                            \
   do {                                                                         \
@@ -86,21 +87,21 @@ static bool read_file(const char *path, char *out_buf, size_t out_size) {
 }
 
 // Runs one synthetic dispatch with |cycles| total cycles through |obs|/|ctx|.
-static bool run_fake_dispatch(const iree_hal_coralnpu_dispatch_observer_t *obs,
+static bool run_fake_dispatch(const iree_hal_coreintnpu_dispatch_observer_t *obs,
                               void *ctx, const char *exec, const char *exp,
                               uint64_t cycles, iree_status_code_t code) {
-  const iree_hal_coralnpu_dispatch_info_t info = {
+  const iree_hal_coreintnpu_dispatch_info_t info = {
       .executable_name = iree_make_cstring_view(exec),
       .export_name = iree_make_cstring_view(exp),
   };
-  iree_hal_coralnpu_run_hooks_t hooks = {0};
+  iree_hal_coreintnpu_run_hooks_t hooks = {0};
   if (iree_status_consume_code(obs->begin_dispatch(obs->self, ctx, &info,
                                                    &hooks)) != IREE_STATUS_OK) {
     return false;
   }
 
   // Pass backend-sampled cycles directly; halted=false skips mailbox counters.
-  const iree_hal_coralnpu_run_t run = {
+  const iree_hal_coreintnpu_run_t run = {
       .halted = false,
       .cycles = cycles,
   };
@@ -116,21 +117,21 @@ static bool test_option_parsers(void) {
   static const struct {
     const char *input;
     bool valid;
-    iree_hal_coralnpu_stats_format_t expected;
+    iree_hal_coreintnpu_stats_format_t expected;
   } kFormatCases[] = {
-      {"", true, IREE_HAL_CORALNPU_STATS_FORMAT_NONE},
-      {"none", true, IREE_HAL_CORALNPU_STATS_FORMAT_NONE},
-      {"pretty", true, IREE_HAL_CORALNPU_STATS_FORMAT_PRETTY},
-      {"json", true, IREE_HAL_CORALNPU_STATS_FORMAT_JSON},
-      {"xml", false, IREE_HAL_CORALNPU_STATS_FORMAT_NONE},
-      {"JSON", false, IREE_HAL_CORALNPU_STATS_FORMAT_NONE},
-      {" pretty", false, IREE_HAL_CORALNPU_STATS_FORMAT_NONE},
+      {"", true, IREE_HAL_COREINTNPU_STATS_FORMAT_NONE},
+      {"none", true, IREE_HAL_COREINTNPU_STATS_FORMAT_NONE},
+      {"pretty", true, IREE_HAL_COREINTNPU_STATS_FORMAT_PRETTY},
+      {"json", true, IREE_HAL_COREINTNPU_STATS_FORMAT_JSON},
+      {"xml", false, IREE_HAL_COREINTNPU_STATS_FORMAT_NONE},
+      {"JSON", false, IREE_HAL_COREINTNPU_STATS_FORMAT_NONE},
+      {" pretty", false, IREE_HAL_COREINTNPU_STATS_FORMAT_NONE},
   };
   for (size_t i = 0; i < IREE_ARRAYSIZE(kFormatCases); ++i) {
-    iree_hal_coralnpu_stats_format_t fmt =
-        IREE_HAL_CORALNPU_STATS_FORMAT_PRETTY;
+    iree_hal_coreintnpu_stats_format_t fmt =
+        IREE_HAL_COREINTNPU_STATS_FORMAT_PRETTY;
     const iree_status_code_t code =
-        iree_status_consume_code(iree_hal_coralnpu_stats_format_parse(
+        iree_status_consume_code(iree_hal_coreintnpu_stats_format_parse(
             iree_make_cstring_view(kFormatCases[i].input), &fmt));
     if (kFormatCases[i].valid
             ? (code != IREE_STATUS_OK || fmt != kFormatCases[i].expected)
@@ -147,16 +148,16 @@ static bool test_option_parsers(void) {
   } kCollectCases[] = {
       {"", true, 0},
       {" , stack , stack ", true,
-       IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_STACK_PEAK},
-      {"inst", true, IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INST_MIX},
-      {"mem", true, IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC},
+       IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_STACK_PEAK},
+      {"inst", true, IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INST_MIX},
+      {"mem", true, IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC},
       {"stack,inst,mem", true,
-       IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_STACK_PEAK |
-           IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INST_MIX |
-           IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC},
+       IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_STACK_PEAK |
+           IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INST_MIX |
+           IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC},
       {" mem , inst , ", true,
-       IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INST_MIX |
-           IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC},
+       IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INST_MIX |
+           IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC},
       {"heap", false, 0},
       {"stack,heap", false, 0},
       {"inst,unknown", false, 0},
@@ -164,7 +165,7 @@ static bool test_option_parsers(void) {
   for (size_t i = 0; i < IREE_ARRAYSIZE(kCollectCases); ++i) {
     uint32_t fields = 0xFFFFFFFFu;
     const iree_status_code_t code =
-        iree_status_consume_code(iree_hal_coralnpu_stats_collect_parse(
+        iree_status_consume_code(iree_hal_coreintnpu_stats_collect_parse(
             iree_make_cstring_view(kCollectCases[i].input), &fields));
     if (kCollectCases[i].valid
             ? (code != IREE_STATUS_OK || fields != kCollectCases[i].expected)
@@ -179,10 +180,10 @@ static bool test_option_parsers(void) {
 // Checks FORMAT_NONE rejection, unopenable path rejection, and NULL destroy.
 static bool test_observer_create_errors(void) {
   bool ok = true;
-  const iree_hal_coralnpu_stats_writer_options_t none_opts = {
-      .format = IREE_HAL_CORALNPU_STATS_FORMAT_NONE};
-  const iree_hal_coralnpu_dispatch_observer_t none_obs =
-      iree_hal_coralnpu_stats_writer_observer(&none_opts);
+  const iree_hal_coreintnpu_stats_writer_options_t none_opts = {
+      .format = IREE_HAL_COREINTNPU_STATS_FORMAT_NONE};
+  const iree_hal_coreintnpu_dispatch_observer_t none_obs =
+      iree_hal_coreintnpu_stats_writer_observer(&none_opts);
   void *ctx = &ok;
   CHECK(iree_status_consume_code(none_obs.create(
             none_obs.self, IREE_SV("mpact"), iree_allocator_system(), &ctx)) ==
@@ -192,14 +193,14 @@ static bool test_observer_create_errors(void) {
   char bad_path[512];
   const int bad_n =
       snprintf(bad_path, sizeof(bad_path),
-               "%s/coralnpu_nonexistent_dir_12345/stats.jsonl", get_temp_dir());
+               "%s/coreintnpu_nonexistent_dir_12345/stats.jsonl", get_temp_dir());
   CHECK(bad_n >= 0 && (size_t)bad_n < sizeof(bad_path));
-  const iree_hal_coralnpu_stats_writer_options_t bad_opts = {
-      .format = IREE_HAL_CORALNPU_STATS_FORMAT_JSON,
+  const iree_hal_coreintnpu_stats_writer_options_t bad_opts = {
+      .format = IREE_HAL_COREINTNPU_STATS_FORMAT_JSON,
       .file_path = iree_make_cstring_view(bad_path),
   };
-  const iree_hal_coralnpu_dispatch_observer_t bad_obs =
-      iree_hal_coralnpu_stats_writer_observer(&bad_opts);
+  const iree_hal_coreintnpu_dispatch_observer_t bad_obs =
+      iree_hal_coreintnpu_stats_writer_observer(&bad_opts);
   ctx = &ok;
   CHECK(iree_status_consume_code(bad_obs.create(
             bad_obs.self, IREE_SV("mpact"), iree_allocator_system(), &ctx)) !=
@@ -217,11 +218,11 @@ static bool test_pretty_file_append(void) {
   bool ok = true;
   char path[512] = {0};
   void *ctx = NULL;
-  iree_hal_coralnpu_stats_writer_options_t opts = {
-      .format = IREE_HAL_CORALNPU_STATS_FORMAT_PRETTY,
+  iree_hal_coreintnpu_stats_writer_options_t opts = {
+      .format = IREE_HAL_COREINTNPU_STATS_FORMAT_PRETTY,
   };
-  const iree_hal_coralnpu_dispatch_observer_t obs =
-      iree_hal_coralnpu_stats_writer_observer(&opts);
+  const iree_hal_coreintnpu_dispatch_observer_t obs =
+      iree_hal_coreintnpu_stats_writer_observer(&opts);
 
   CHECK(create_temp_file(path, sizeof(path)));
   opts.file_path = iree_make_cstring_view(path);
@@ -240,9 +241,9 @@ static bool test_pretty_file_append(void) {
   char buf[4096];
   CHECK(read_file(path, buf, sizeof(buf)));
   CHECK(strstr(buf,
-               "CoralNPU dispatch stats (backend: unknown)\n"
+               "CoreIntNPU dispatch stats (backend: unknown)\n"
                "  (no dispatches)\n") != NULL);
-  CHECK(strstr(buf, "CoralNPU dispatch stats (backend: mpact)\n") != NULL);
+  CHECK(strstr(buf, "CoreIntNPU dispatch stats (backend: mpact)\n") != NULL);
   CHECK(strstr(buf, "100") != NULL && strstr(buf, "  m::k\n") != NULL);
 
 cleanup:
@@ -257,11 +258,11 @@ static bool test_json_file_append(void) {
   bool ok = true;
   char path[512] = {0};
   void *ctx = NULL;
-  iree_hal_coralnpu_stats_writer_options_t opts = {
-      .format = IREE_HAL_CORALNPU_STATS_FORMAT_JSON,
+  iree_hal_coreintnpu_stats_writer_options_t opts = {
+      .format = IREE_HAL_COREINTNPU_STATS_FORMAT_JSON,
   };
-  const iree_hal_coralnpu_dispatch_observer_t obs =
-      iree_hal_coralnpu_stats_writer_observer(&opts);
+  const iree_hal_coreintnpu_dispatch_observer_t obs =
+      iree_hal_coreintnpu_stats_writer_observer(&opts);
 
   CHECK(create_temp_file(path, sizeof(path)));
   opts.file_path = iree_make_cstring_view(path);
@@ -292,7 +293,7 @@ static bool test_json_file_append(void) {
   for (const char *line = buf; *line != '\0';) {
     const char *nl = strchr(line, '\n');
     CHECK(nl != NULL);
-    CHECK(strncmp(line, "{\"schema\":\"coralnpu.stats.v1\",", 30) == 0);
+    CHECK(strncmp(line, "{\"schema\":\"coreintnpu.stats.v1\",", 30) == 0);
     ++record_count;
     line = nl + 1;
   }

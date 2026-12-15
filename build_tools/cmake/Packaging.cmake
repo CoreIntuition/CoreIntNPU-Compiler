@@ -14,8 +14,8 @@
 
 # Packaging targets:
 #   - coreintnpu_dist_tar: standalone compiler + runtime + CRT + RV32 ld tar.gz
-#   - coreintnpu_compiler_wheel: coralnpu_compiler Python wheel
-#   - coreintnpu_runtime_wheel: coralnpu_runtime Python wheel
+#   - coreintnpu_compiler_wheel: coreintnpu_compiler Python wheel
+#   - coreintnpu_runtime_wheel: coreintnpu_runtime Python wheel
 #   - coreintnpu_wheels: builds both wheels
 
 set(_PKG_SCRIPT "${CMAKE_SOURCE_DIR}/build_tools/python_packages/build_wheels.py")
@@ -30,7 +30,7 @@ add_custom_command(
     --output "${_DIST_TAR_OUT}"
     --crt-dir "${CMAKE_BINARY_DIR}/crt"
     --rv32-toolchain-root "${RISCV_TOOLCHAIN_ROOT}"
-    --mpact-so "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_mpact.so"
+    --mpact-so "${CMAKE_BINARY_DIR}/runtime/sim/libcoreintnpu_simulator_mpact.so"
     --lib-iree-compiler "${CMAKE_BINARY_DIR}/third_party/iree/lib/libIREECompiler.so"
     --iree-compile $<TARGET_FILE:iree-compile>
     --iree-opt $<TARGET_FILE:iree-opt>
@@ -38,8 +38,8 @@ add_custom_command(
     --iree-benchmark-module $<TARGET_FILE:iree-benchmark-module>
   DEPENDS
     "${_PKG_SCRIPT}"
-    coralnpu_crt_project
-    coralnpu_simulator_mpact_staged
+    coreintnpu_crt_project
+    coreintnpu_simulator_mpact_staged
     iree-compile
     iree-opt
     iree-run-module
@@ -50,7 +50,7 @@ add_custom_command(
 add_custom_target(coreintnpu_dist_tar DEPENDS "${_DIST_TAR_OUT}")
 
 if(IREE_BUILD_PYTHON_BINDINGS)
-  set(_COMPILER_WHL_OUT "${_PKG_OUT_DIR}/coralnpu_compiler-${_COREINTNPU_PKG_VERSION}-py3-none-any.whl")
+  set(_COMPILER_WHL_OUT "${_PKG_OUT_DIR}/coreintnpu_compiler-${_COREINTNPU_PKG_VERSION}-py3-none-any.whl")
   add_custom_command(
     OUTPUT "${_COMPILER_WHL_OUT}"
     COMMAND "${Python3_EXECUTABLE}" "${_PKG_SCRIPT}"
@@ -62,14 +62,14 @@ if(IREE_BUILD_PYTHON_BINDINGS)
       --rv32-toolchain-root "${RISCV_TOOLCHAIN_ROOT}"
     DEPENDS
       "${_PKG_SCRIPT}"
-      coralnpu_crt_project
+      coreintnpu_crt_project
       IREECompilerPythonModules
-    COMMENT "Building coralnpu_compiler Python wheel"
+    COMMENT "Building coreintnpu_compiler Python wheel"
     VERBATIM
   )
   add_custom_target(coreintnpu_compiler_wheel DEPENDS "${_COMPILER_WHL_OUT}")
 
-  set(_RUNTIME_WHL_OUT "${_PKG_OUT_DIR}/coralnpu_runtime-${_COREINTNPU_PKG_VERSION}-py3-none-any.whl")
+  set(_RUNTIME_WHL_OUT "${_PKG_OUT_DIR}/coreintnpu_runtime-${_COREINTNPU_PKG_VERSION}-py3-none-any.whl")
   add_custom_command(
     OUTPUT "${_RUNTIME_WHL_OUT}"
     COMMAND "${Python3_EXECUTABLE}" "${_PKG_SCRIPT}"
@@ -77,16 +77,16 @@ if(IREE_BUILD_PYTHON_BINDINGS)
       --version "${_COREINTNPU_PKG_VERSION}"
       --output "${_RUNTIME_WHL_OUT}"
       --iree-runtime-py-dir "${CMAKE_BINARY_DIR}/third_party/iree/runtime/bindings/python"
-      --mpact-so "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_mpact.so"
+      --mpact-so "${CMAKE_BINARY_DIR}/runtime/sim/libcoreintnpu_simulator_mpact.so"
       --iree-run-module $<TARGET_FILE:iree-run-module>
       --iree-benchmark-module $<TARGET_FILE:iree-benchmark-module>
     DEPENDS
       "${_PKG_SCRIPT}"
-      coralnpu_simulator_mpact_staged
+      coreintnpu_simulator_mpact_staged
       iree_runtime_bindings_python_runtime
       iree-run-module
       iree-benchmark-module
-    COMMENT "Building coralnpu_runtime Python wheel"
+    COMMENT "Building coreintnpu_runtime Python wheel"
     VERBATIM
   )
   add_custom_target(coreintnpu_runtime_wheel DEPENDS "${_RUNTIME_WHL_OUT}")

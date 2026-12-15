@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -91,7 +92,7 @@ static const iree_hal_executable_library_v0_t kLibrary = {
 };
 
 // Returns the executable library table.
-// TODO: Align crt/coralnpu_main.c and this definition with
+// TODO: Align crt/coreintnpu_main.c and this definition with
 // iree_hal_executable_library_query_fn_t (double pointer).
 const iree_hal_executable_library_header_t* iree_hal_executable_library_query(
     iree_hal_executable_library_version_t max_version,

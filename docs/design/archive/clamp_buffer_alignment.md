@@ -14,7 +14,7 @@ stack `memref.alloca`, and `.rodata` constant global (`memref.global` via
 `IREEBufferizeConstantsPass`) with its 64-byte x86 cache-line default
 (`BufferizationOptions::bufferAlignment = 64`). Similarly, MLIR's
 `VectorTransferFullPartialRewriter` rewrite stamps temporary stack
-`memref.alloca` buffers with 32-byte alignment. CoralNPU has no 64-byte cache
+`memref.alloca` buffers with 32-byte alignment. CoreIntNPU has no 64-byte cache
 lines: current `VLEN = 128` hardware (`Sram_Nx128`-backed DTCM/ITCM,
 `lsuDataBits = 128`, TileLink-UL crossbar, `VLEN = 128` RVV registers) and the
 RISC-V stack ABI (`S128` = 128 bits) all operate on 16-byte beats. Aligning
@@ -26,9 +26,9 @@ stack (with a 3 KB static `alloca` cap), over-aligned `alloca` ops waste up to
 `RISCVFrameLowering` to emit dynamic stack realignment (`andi sp, sp, -64` or
 `-32`).
 
-We lower CoralNPU's buffer alignment target to 16 bytes
+We lower CoreIntNPU's buffer alignment target to 16 bytes
 (`kBufferAlignmentBytes`) across footprint estimation, Zvt scratch-tile
-allocation, and a temporary clamping pass (`CoralNPUClampBufferAlignment`)
+allocation, and a temporary clamping pass (`CoreIntNPUClampBufferAlignment`)
 before local-memory packing, stack-size verification, and LLVM IR optimization.
 
 - **Goals**:
@@ -44,7 +44,7 @@ before local-memory packing, stack-size verification, and LLVM IR optimization.
   - Patching `third_party/iree` or `third_party/llvm-project`: clamping is a
     temporary fix avoiding submodule patches until upstream options land (§4).
   - Changing 4 KB `local_memory` page rounding in IREE's `LibraryBuilder` and
-    [`runtime/driver/coralnpu_command_buffer.c`](../../../runtime/driver/coralnpu_command_buffer.c)
+    [`runtime/driver/coreintnpu_command_buffer.c`](../../../runtime/driver/coreintnpu_command_buffer.c)
     (part of the executable ABI), or 64-byte `local_memory` base alignment (at
     most 48 bytes once per dispatch) and per-binding 64-byte DDR tensor
     alignment (outside DTCM/ITCM) in
@@ -59,8 +59,8 @@ Consider a quantized `i8` matmul dispatch with a fused `16xi8` bias, an inlined
 to the stack. `DTCMFootprintModel` rounds each DTCM slice to 16 bytes instead
 of 64 bytes, fitting larger tiles in the 24 KB DTCM budget. After upstream
 bufferization emits 64-byte `memref.alloc` ops and vector splitting emits a
-32-byte `memref.alloca`, `CoralNPUClampBufferAlignment` runs at the start of
-`beforeLowerToLLVMHook` and clamps both to 16 bytes before CoralNPU hook passes
+32-byte `memref.alloca`, `CoreIntNPUClampBufferAlignment` runs at the start of
+`beforeLowerToLLVMHook` and clamps both to 16 bytes before CoreIntNPU hook passes
 run. Downstream, `LLVMCPUAssignWorkgroupLocalMemoryPass` packs DTCM buffers on
 16-byte boundaries, `LLVMCPUCheckIRBeforeLLVMConversionPass` checks the
 3,072-byte `alloca` cap with 16-byte rounding, and `RISCVFrameLowering` emits a
@@ -72,36 +72,36 @@ second clamping run lowers 64-byte `constant` `llvm.mlir.global` symbols from
   `kBufferAlignmentBytes` (16 bytes) in
   [`compiler/Target/Utils.h`](../../../compiler/Target/Utils.h) and remove the
   local 64-byte constant in
-  [`compiler/Transforms/CoralNPUTileSizeSelectionFootprint.cpp`](../../../compiler/Transforms/CoralNPUTileSizeSelectionFootprint.cpp)
+  [`compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.cpp`](../../../compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.cpp)
   (updating
-  [`compiler/Transforms/CoralNPUTileSizeSelectionFootprint.h`](../../../compiler/Transforms/CoralNPUTileSizeSelectionFootprint.h)
+  [`compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.h`](../../../compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.h)
   and [tiling_and_promotion.md](../tiling_and_promotion.md) §4.3 and §6.3). The
   constant targets current `VLEN = 128` hardware (`Sram_Nx128`,
-  `lsuDataBits = 128`) and RISC-V `S128`; if CoralNPU adopts a 256-bit LSU
+  `lsuDataBits = 128`) and RISC-V `S128`; if CoreIntNPU adopts a 256-bit LSU
   (`Parameters.scala` defaults `lsuDataBits = 256`, splitting a 16-byte-aligned
   32-byte access across 2 beats), DTCM/ITCM alignment can be revisited while
   stack alignment stays bounded by `S128`.
-- **Buffer and constant global clamping (`CoralNPUClampBufferAlignment`)**:
-  Declare module-scoped `CoralNPUClampBufferAlignment`
-  (`--coralnpu-clamp-buffer-alignment`) in
+- **Buffer and constant global clamping (`CoreIntNPUClampBufferAlignment`)**:
+  Declare module-scoped `CoreIntNPUClampBufferAlignment`
+  (`--coreintnpu-clamp-buffer-alignment`) in
   [`compiler/Transforms/Passes.td`](../../../compiler/Transforms/Passes.td) and
   [`compiler/Transforms/Passes.h`](../../../compiler/Transforms/Passes.h), and
   schedule it in
-  [`compiler/Target/CoralNPUTargetBackend.cpp`](../../../compiler/Target/CoralNPUTargetBackend.cpp)
+  [`compiler/Target/CoreIntNPUTargetBackend.cpp`](../../../compiler/Target/CoreIntNPUTargetBackend.cpp)
   (see [tiling_and_promotion.md](../tiling_and_promotion.md) §3, §5.2, and §8.4,
   and [matrix_codegen.md](../matrix_codegen.md) §2.2):
   1. At the start of `beforeLowerToLLVMHook`, walking the module (including
      nested blocks before `HoistStaticallyBoundAllocationsPass`) to clamp
      upstream `memref.alloc`, `memref.alloca`, and `constant` `memref.global`
      ops without touching intentional $\ge 32$-byte allocations from later
-     CoralNPU passes (such as 32-byte `workgroup_local` DMA descriptors).
+     CoreIntNPU passes (such as 32-byte `workgroup_local` DMA descriptors).
   2. On the nested module pass manager right after
      `buildLLVMCPUCodegenPassPipeline` (skipping `llvm.func` bodies in
      pre-order walk) to clamp `constant` `llvm.mlir.global` ops lowered from
      `IREEBufferizeConstantsPass`.
-- **Zvt DTCM scratch tiles (`CoralNPUMatrixCodegen`)**: Update `getScratchTile`
+- **Zvt DTCM scratch tiles (`CoreIntNPUMatrixCodegen`)**: Update `getScratchTile`
   in
-  [`compiler/Transforms/CoralNPUMatrixCodegen.cpp`](../../../compiler/Transforms/CoralNPUMatrixCodegen.cpp)
+  [`compiler/Transforms/CoreIntNPUMatrixCodegen.cpp`](../../../compiler/Transforms/CoreIntNPUMatrixCodegen.cpp)
   to allocate `#iree_codegen.workgroup_local` scratch tiles at
   `kBufferAlignmentBytes` instead of 64 bytes (see
   [tiling_and_promotion.md](../tiling_and_promotion.md) §3 and §7.3).
@@ -112,7 +112,7 @@ second clamping run lowers 64-byte `constant` `llvm.mlir.global` symbols from
 | `alignment` unset, $\le 16$ (`1`–`16`), or non-`constant` global           | Leave unchanged | Preserves `1`–`8` B temporaries and mutable globals; DTCM `alloc`s floor 16 B. |
 | `VectorType`-containing type, or direct `vector.type_cast` on alloc/alloca | Leave unchanged | Avoids `align 32`–`128` vector `LoadInst`/`StoreInst` on `align 16` data.      |
 
-Because `CoralNPUClampBufferAlignment` is a temporary CoralNPU-pipeline pass,
+Because `CoreIntNPUClampBufferAlignment` is a temporary CoreIntNPU-pipeline pass,
 it avoids transitive `ViewLikeOpInterface` walks, `SymbolTable::getSymbolUses`,
 and `llvm.func` scans. Soundness rests on four pipeline invariants:
 `splitVectorTransfersTo != "vector-transfers"` (`"linalg-copy"` or
@@ -148,7 +148,7 @@ vector constants (padding waste, not UB): `InferAlignmentPass` (in
   Rejected. Custom sections still cannot prevent `InstCombine` + `GlobalDCE` +
   `SelectionDAG::getConstantPool` from re-emitting folded vector constants at
   32–128 bytes, disable constant merging, and address only padding waste.
-- **Fold into `CoralNPULowerDTCMCopies` / `CoralNPUMatrixCodegen`, or move
+- **Fold into `CoreIntNPULowerDTCMCopies` / `CoreIntNPUMatrixCodegen`, or move
   `IREEBufferizeConstantsPass` earlier**: Rejected. Both passes have unrelated
   scopes, and running `IREEBufferizeConstantsPass` before
   `ConvertUnsupportedFloatToIntBuffersPass` breaks `bf16` constant globals.
@@ -158,15 +158,15 @@ vector constants (padding waste, not UB): `InferAlignmentPass` (in
 ## 3. Implementation & Verification Plan
 
 - [x] **Step 1 (`compiler/Target/Utils.h`,
-  `compiler/Transforms/CoralNPUTileSizeSelectionFootprint.{h,cpp}`)**: Define
+  `compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.{h,cpp}`)**: Define
   `kBufferAlignmentBytes` (16 bytes) and remove the local 64-byte constant.
 - [x] **Step 2 (`compiler/Transforms/Passes.{td,h}`,
-  `compiler/Transforms/CoralNPUClampBufferAlignment.cpp`,
-  `compiler/Target/CoralNPUTargetBackend.cpp`)**: Implement module-scoped
-  `CoralNPUClampBufferAlignmentPass` per the §2 clamping table and schedule it
+  `compiler/Transforms/CoreIntNPUClampBufferAlignment.cpp`,
+  `compiler/Target/CoreIntNPUTargetBackend.cpp`)**: Implement module-scoped
+  `CoreIntNPUClampBufferAlignmentPass` per the §2 clamping table and schedule it
   at the start of `beforeLowerToLLVMHook` and after
   `buildLLVMCPUCodegenPassPipeline`.
-- [x] **Step 3 (`compiler/Transforms/CoralNPUMatrixCodegen.cpp`)**: Update
+- [x] **Step 3 (`compiler/Transforms/CoreIntNPUMatrixCodegen.cpp`)**: Update
   `getScratchTile` to use `kBufferAlignmentBytes` (16 bytes) instead of 64.
 - [x] **Tests (`tests/transforms/clamp_buffer_alignment.mlir`,
   `tests/transforms/matrix_codegen.mlir`,
@@ -199,9 +199,9 @@ vector constants (padding waste, not UB): `InferAlignmentPass` (in
 
 - [x] **Upstream separated buffer, stack, and vector alignment controls across
   IREE, MLIR, and LLVM** (`tiling_and_promotion.md` |
-  `compiler/Transforms/CoralNPUClampBufferAlignment.cpp`): Split the three
+  `compiler/Transforms/CoreIntNPUClampBufferAlignment.cpp`): Split the three
   conflated alignment concerns upstream so 16-byte alignment is emitted at
-  creation time and `CoralNPUClampBufferAlignment` can be removed:
+  creation time and `CoreIntNPUClampBufferAlignment` can be removed:
   - *Memory / cache-line (`bufferAlignment`)*: Target-configurable option in
     IREE's `CPUCodegenOptions`, `IREEComprehensiveBufferizePass`, and
     `IREEBufferizeConstantsPass` for DTCM `alloc` and `.rodata` `memref.global`.

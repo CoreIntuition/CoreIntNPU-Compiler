@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,7 +28,7 @@
 #include <cstdlib>
 #include <vector>
 
-namespace coralnpu::runtime_test {
+namespace coreintnpu::runtime_test {
 
 // Reads |path| into a byte vector, exiting with status 2 on I/O error.
 inline std::vector<uint8_t> ReadFile(const char* path) {
@@ -71,6 +72,6 @@ inline iree_hal_executable_dispatch_state_v0_t MakeSingleWorkgroupDispatchState(
   }
   return state;
 }
-}  // namespace coralnpu::runtime_test
+}  // namespace coreintnpu::runtime_test
 
 #endif  // TESTS_RUNTIME_TEST_UTILS_H_

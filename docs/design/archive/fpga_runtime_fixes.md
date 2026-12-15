@@ -42,9 +42,9 @@ CRT, and test code plus an 8-line fallback in
 - **Non-Goals**:
   - **Default-memory (`0x30000`) FPGA bitstreams**: Dropped from Metrics
     Roadmap #9 because all Nexus bitstreams (`_NEXUS_CONFIGS` in
-    `third_party/coralnpu/fpga/BUILD`) use the 1024 KiB high-memory map.
-  - **Overriding `coralnpu_exception_handler` for RTL `ebreak` clobber**: Keep
-    `coralnpu_exceptions.cc` untouched so `statusReg == 0x3` and MPACT
+    `third_party/coreintnpu/fpga/BUILD`) use the 1024 KiB high-memory map.
+  - **Overriding `coreintnpu_exception_handler` for RTL `ebreak` clobber**: Keep
+    `coreintnpu_exceptions.cc` untouched so `statusReg == 0x3` and MPACT
     disassembly dumps stay intact (Section 4).
   - **FPGA wiring in `tests/examples/defs.bzl` and Metrics Roadmap #10**:
     Deferred until FPGA example targets and `metrics_fpga_profiling` land.
@@ -64,7 +64,7 @@ normally, firmware has already saved its post-loop `mcycle` counter before
 firmware `total_cycles` because the host cycle delta is zero, and core CSRs are
 never read.
 
-If the dispatch instead traps into `coralnpu_exception_handler` or times out,
+If the dispatch instead traps into `coreintnpu_exception_handler` or times out,
 polling stops on the fault bit (`true`) or at the deadline (`false`). After
 `hooks->after_run`, the runtime calls stateless `ReadCoreState`, which reads
 core and trap CSRs in two coalesced SPI calls and attaches them to the error
@@ -82,9 +82,9 @@ constructor asserts `resetReg = 3` before staging ELF or DTCM memory.
   §1.1's Verilator cycle-counter ordering invariant unconditionally.
 - **96-Byte Mailbox & Post-Loop Cycles**
   ([metrics.md §1.2](../metrics.md#12-firmware-measured-counters-crt),
-  `crt/coralnpu_dispatch.h`):
+  `crt/coreintnpu_dispatch.h`):
   Hardware `CoreAxi` does not clock-gate on `halted`, so host USB-SPI `mcycle`
-  reads inflate by 30k–500k cycles. Growing `coralnpu_dispatch_request_t` from
+  reads inflate by 30k–500k cycles. Growing `coreintnpu_dispatch_request_t` from
   84 to 96 bytes consumes existing `.noinit` 16-byte padding at zero DTCM cost
   and removes `SpiMaster`'s ~1 ms trailing RMW read per dispatch write.
 - **Apache-2.0 Split & Host CI**
@@ -99,10 +99,10 @@ constructor asserts `resetReg = 3` before staging ELF or DTCM memory.
 | Scenario                                                  | Invariant / Fallback Behavior                                                        |
 | :-------------------------------------------------------- | :----------------------------------------------------------------------------------- |
 | Host `cycle_end > cycle_start` (MPACT, Verilator, Spike)  | Host delta wins; firmware `total_cycles` ignored (avoids MPACT cumulative `mcycle`). |
-| Software error (`coralnpu_dispatch_fail`) or FPGA trap    | `valid_mask` stays 0; FPGA omits `cycles.total` instead of inflating counts.         |
-| Clean software error (`CORALNPU_DISPATCH_STATUS_ERROR`)   | Skips `ReadCoreState` (zero extra SPI/AXI reads) and keeps software return code.     |
-| Unsupported `ReadCoreState` (Spike) or SPI read failure   | `coralnpu_simulator_read_core_state` returns `false`; status keeps base error text.  |
-| Trapped exception via `coralnpu_exceptions.cc`            | `ebreak` keeps `mepc`, sets `status=0x3`, `mcause=0x19` (`mtval=0` RTL / PC MPACT).  |
+| Software error (`coreintnpu_dispatch_fail`) or FPGA trap    | `valid_mask` stays 0; FPGA omits `cycles.total` instead of inflating counts.         |
+| Clean software error (`COREINTNPU_DISPATCH_STATUS_ERROR`)   | Skips `ReadCoreState` (zero extra SPI/AXI reads) and keeps software return code.     |
+| Unsupported `ReadCoreState` (Spike) or SPI read failure   | `coreintnpu_simulator_read_core_state` returns `false`; status keeps base error text.  |
+| Trapped exception via `coreintnpu_exceptions.cc`            | `ebreak` keeps `mepc`, sets `status=0x3`, `mcause=0x19` (`mtval=0` RTL / PC MPACT).  |
 | Prebuilt `.vmfb` after 84 -> 96 B struct change           | `simulator_inline.c` ELF symbol-size check rejects mismatch cleanly; recompile VMFB. |
 
 ### Alternatives Considered
@@ -113,12 +113,12 @@ constructor asserts `resetReg = 3` before staging ELF or DTCM memory.
   `Spi2TLULV2` during stack scans. Adding a `resetReg = 2 -> snapshot -> 3`
   state machine is disproportionate complexity for a 30-second hang when
   constructor `resetReg = 3` already resets runaway cores before the next run.
-- **Capture `total_cycles` in `noinline coralnpu_halt()` or a hybrid with
-  `coralnpu_dispatch_fail()`**: A second `mcycle` read costs +48–60 B ITCM and
+- **Capture `total_cycles` in `noinline coreintnpu_halt()` or a hybrid with
+  `coreintnpu_dispatch_fail()`**: A second `mcycle` read costs +48–60 B ITCM and
   ~18–28 RTL cycles (CSR reads drain the retirement buffer in `Decode.scala`).
   Even the hybrid adds +28 B ITCM solely for failed runs excluded from
   `cycles_per_run`.
-- **Override `coralnpu_exception_handler` (`mpause` or snapshot + `ebreak`)**:
+- **Override `coreintnpu_exception_handler` (`mpause` or snapshot + `ebreak`)**:
   `mpause` clears fault bit `0x2` and skips MPACT's disassembly dump; a naked
   snapshot + `ebreak` costs ~+40 B ITCM and a 112 B mailbox (Section 4).
 - **Export firmware cycles via `mcontext0` (`+0x120`) or read host `mcycle`**:
@@ -137,7 +137,7 @@ constructor asserts `resetReg = 3` before staging ELF or DTCM memory.
 
 - [x] **Step 1 (`runtime/sim/simulator_api.h`, `runtime/sim/simulator.cpp`,
   `runtime/sim/simulator_inline.c`)**: Guard null arguments, bridge
-  `coralnpu_simulator_read_core_state`, and annotate timeout, corrupt-request,
+  `coreintnpu_simulator_read_core_state`, and annotate timeout, corrupt-request,
   and non-`COMPLETE`/non-`ERROR` failures after `hooks->after_run` via
   `iree_status_annotate_f` under `IREE_STATUS_FEATURE_ANNOTATIONS`.
 - [x] **Step 2 (`runtime/sim/fpga/simulator.h`,
@@ -148,13 +148,13 @@ constructor asserts `resetReg = 3` before staging ELF or DTCM memory.
   implement constructor `resetReg = 3`, fault/timeout polling (enforcing
   deadline on SPI retries too), null-`state` guard, and stateless 2-call
   `ReadCoreState`.
-- [x] **Step 3 (`crt/coralnpu_dispatch.h`, `crt/coralnpu_main.c`,
-  `metrics/runtime/stats_collector.c`)**: Grow `coralnpu_dispatch_request_t` to
+- [x] **Step 3 (`crt/coreintnpu_dispatch.h`, `crt/coreintnpu_main.c`,
+  `metrics/runtime/stats_collector.c`)**: Grow `coreintnpu_dispatch_request_t` to
   96 bytes, reuse `cycles_end` in `main()` for `total_cycles_{lo,hi}` and
-  `CORALNPU_DISPATCH_VALID_TOTAL_CYCLES`, and add the host-precedence fallback.
+  `COREINTNPU_DISPATCH_VALID_TOTAL_CYCLES`, and add the host-precedence fallback.
 - [x] **Step 4 (`tests/fpga/BUILD.bazel`, `tests/BUILD.bazel`)**: Add
   `licenses = ["notice"]`, remove `> /dev/null`, add `simulator=fpga` to
-  `npu_fpga_tests_%s` and `driver=coralnpu`/`simulator=fpga`/`target=coralnpu`
+  `npu_fpga_tests_%s` and `driver=coreintnpu`/`simulator=fpga`/`target=coreintnpu`
   to `mobilenet_v2_fpga_test`, and uncomment `//tests/fpga:ci`.
 - [x] **Tests (`tests/fpga/fpga_simulator_test.cc`, `tests/fpga/BUILD.bazel`,
   `tests/runtime/simulator_inline_test.cc`,
@@ -173,14 +173,14 @@ constructor asserts `resetReg = 3` before staging ELF or DTCM memory.
     `:local_memory_size_firmware.elf` with `FakeSimulator` and
     `iree_hal_simulator_inline_forget`), verify 7-field `iree_status_format`
     annotations on timeout (`!halted`), corrupt `magic`/`version`, and
-    `CORALNPU_DISPATCH_STATUS_RUNNING`. Also verify passing
-    `CORALNPU_DISPATCH_STATUS_COMPLETE` and clean
-    `CORALNPU_DISPATCH_STATUS_ERROR` make zero `ReadCoreState` calls,
+    `COREINTNPU_DISPATCH_STATUS_RUNNING`. Also verify passing
+    `COREINTNPU_DISPATCH_STATUS_COMPLETE` and clean
+    `COREINTNPU_DISPATCH_STATUS_ERROR` make zero `ReadCoreState` calls,
     `hooks->after_run` runs strictly before `ReadCoreState`, null arguments to
-    `coralnpu_simulator_read_core_state` return `false`, and unsupported
+    `coreintnpu_simulator_read_core_state` return `false`, and unsupported
     `ReadCoreState` keeps base status text. In `dispatch_counters_test`
     (`simulator=mpact`), check `total_cycles` on completion and
-    `valid_mask == 0` on `coralnpu_dispatch_fail` via `after_run`. In
+    `valid_mask == 0` on `coreintnpu_dispatch_fail` via `after_run`. In
     `stats_collector_test`, test zero-host fallback, host precedence,
     `!halted`, `valid_mask == 0`, and corrupt `magic`/`version`.
   - *CI Suite*: Run `bazel test --config=dev //tests:ci` and `bazel build
@@ -201,7 +201,7 @@ constructor asserts `resetReg = 3` before staging ELF or DTCM memory.
 - `tests/runtime/dispatch_counters_test.cc` reuses
   `:local_memory_size_firmware.elf` for both cases: passing `binding_count = 0`
   causes `report_local_memory` to return `1`, exercising
-  `coralnpu_dispatch_fail(1)` (`valid_mask == 0`) on MPACT without adding a
+  `coreintnpu_dispatch_fail(1)` (`valid_mask == 0`) on MPACT without adding a
   second test firmware ELF.
 - `runtime/sim/fpga/fpga_simulator.cpp` uses `std::this_thread::sleep_for`
   (skipped when `duration <= 0ms`, and clamped to `poll_timeout - elapsed` in
@@ -210,7 +210,7 @@ constructor asserts `resetReg = 3` before staging ELF or DTCM memory.
 - Verification: `//tests/fpga:ci`, `//tests/runtime:ci`,
   `//metrics/tests/{compiler,report,runtime,tools}:ci`, `//tests/dma:ci`,
   `//tests/examples:ci`, `//tests/python-bindings:ci`, `//tests/verilator:ci`,
-  `//runtime/sim/fpga:libcoralnpu_simulator_fpga.so`, and
+  `//runtime/sim/fpga:libcoreintnpu_simulator_fpga.so`, and
   `//tests/fpga:fpga_tests_tar` all pass. `runtime/sim/CMakeLists.txt`,
   `BUILD.bazel` (`refresh_compile_commands`), `docs/design/metrics.md`, and
   `docs/design/INDEX.md` are synced, and this doc is archived to
@@ -225,8 +225,8 @@ constructor asserts `resetReg = 3` before staging ELF or DTCM memory.
   Avoid `BankedDtcm`/`Spi2TLULV2` deadlock when clock-gating with 3+ in-flight
   LSU requests (`dQueueEntries = 2` vs. `maxOutstanding = 8`).
 - [ ] **Preserve unclobbered `mcause`/`mtval` on hardware exceptions**
-  (`Buganizer 2161972` | `P2` | `crt/coralnpu_main.c`,
-  `crt/coralnpu_dispatch.h`, `Bru.scala`): Snapshot `mcause`/`mtval` in a naked
+  (`Buganizer 2161972` | `P2` | `crt/coreintnpu_main.c`,
+  `crt/coreintnpu_dispatch.h`, `Bru.scala`): Snapshot `mcause`/`mtval` in a naked
   handler before `ebreak` (or update RTL/MPACT `ebreak`).
 - [ ] **Freeze hardware `mcycle` on `halted` in RTL** (`Buganizer 2161972` |
   `P3` | `CoreAxi.scala`, `Csr.scala`): Gate `mcycle` on `!core.io.halted` so
@@ -236,7 +236,7 @@ constructor asserts `resetReg = 3` before staging ELF or DTCM memory.
   `runtime/sim/fpga/fpga_simulator.cpp`): Support non-zero `start_addr` across
   16-byte SPI beats and `_rom` bitstreams.
 - [ ] **Reset `mcycle` per dispatch on MPACT** (`Buganizer 2161972` | `P3` |
-  `coralnpu_start.S`, `mpact_simulator.cc`): Zero `mcycle` in `Run()` so
+  `coreintnpu_start.S`, `mpact_simulator.cc`): Zero `mcycle` in `Run()` so
   firmware `total_cycles` is per-dispatch on all backends.
 - [ ] **Propagate SPI transport errors on `ReadMem`/`v2_write_lines`**
   (`Buganizer 2161972` | `P2` | `spi_master.cc`,
@@ -259,6 +259,6 @@ constructor asserts `resetReg = 3` before staging ELF or DTCM memory.
   (`metrics.md` | `runtime/sim/simulator_inline.c`,
   `metrics/runtime/stats_collector.c`): Coalesce 4-byte-aligned metadata writes
   (2–4 RMW SPI reads) and reuse one post-run mailbox read in Roadmap #10.
-- [x] **Implement `CoralNPUSpikeSimulator::ReadCoreState`** (`metrics.md` |
+- [x] **Implement `CoreIntNPUSpikeSimulator::ReadCoreState`** (`metrics.md` |
   `runtime/sim/spike/simulator.cpp`): Expose trap CSRs and `minstret` on Spike
   for uniform failure reporting.

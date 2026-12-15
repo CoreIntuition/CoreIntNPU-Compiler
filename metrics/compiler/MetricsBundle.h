@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The compiler metrics bundle of one executable (coralnpu.metrics.v1).
+// The compiler metrics bundle of one executable (coreintnpu.metrics.v1).
 
 #ifndef METRICS_COMPILER_METRICSBUNDLE_H_
 #define METRICS_COMPILER_METRICSBUNDLE_H_
@@ -34,7 +35,7 @@ namespace llvm {
 class raw_ostream;
 }  // namespace llvm
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 // Schema identifier of the metrics bundle. The JSON bundle has the keys
 // below; a key is left out when its value is not known. Adding keys keeps
@@ -45,7 +46,7 @@ namespace mlir::coralnpu_compiler {
 //               num_vector_registers}: MetricsTargetInfo
 //   dispatches  [{name, ordinal, workgroup_size[], binding_count,
 //               constant_count, ...}]: MetricsDispatchInfo; the entries of
-//               the `coralnpu.metrics` attribute of the dispatch function
+//               the `coreintnpu.metrics` attribute of the dispatch function
 //               follow, sorted by key (MetricsAttr.h):
 //               tile_grid  {op, loops[], workgroup[], dtcm[], vector[],
 //                          zvt_grid[]} (RecordTileGridPass.h)
@@ -55,9 +56,9 @@ namespace mlir::coralnpu_compiler {
 //                          RecordZvtLoweringPass.h)
 //   elf         {size_bytes, regions, sections[]}: MetricsElfInfo
 //               (MetricsElf.h)
-inline constexpr llvm::StringLiteral kMetricsSchema = "coralnpu.metrics.v1";
+inline constexpr llvm::StringLiteral kMetricsSchema = "coreintnpu.metrics.v1";
 
-// Target facts derived from the executable target and the CoralNPU options.
+// Target facts derived from the executable target and the CoreIntNPU options.
 struct MetricsTargetInfo {
   std::string triple;
   std::string cpuFeatures;
@@ -77,12 +78,12 @@ struct MetricsDispatchInfo {
   std::optional<std::array<uint32_t, 3>> workgroupSize;
   int64_t bindingCount = 0;
   int64_t constantCount = 0;
-  // Entries of the `coralnpu.metrics` attribute of the dispatch function.
+  // Entries of the `coreintnpu.metrics` attribute of the dispatch function.
   llvm::json::Object extra;
 };
 
 // Holds the compile-time metrics of one executable and writes them as a
-// `coralnpu.metrics.v1` bundle (JSON) or as a human readable summary.
+// `coreintnpu.metrics.v1` bundle (JSON) or as a human readable summary.
 class MetricsBundle {
  public:
   // Creates an empty metrics bundle for |executableName|.
@@ -103,7 +104,7 @@ class MetricsBundle {
   // Sets the size report of the linked ELF.
   void setElf(MetricsElfInfo info) { elf = std::move(info); }
 
-  // Writes the bundle as `coralnpu.metrics.v1` JSON to |os|.
+  // Writes the bundle as `coreintnpu.metrics.v1` JSON to |os|.
   void dumpJson(llvm::raw_ostream &os) const;
 
   // Writes a human-readable summary of the bundle to |os|.
@@ -118,10 +119,10 @@ class MetricsBundle {
 
 // Returns true if |key| is one of the fixed top-level keys of a dispatch entry
 // in the metrics bundle ("name", "ordinal", "workgroup_size",
-// "binding_count", "constant_count") that `coralnpu.metrics` attributes must
+// "binding_count", "constant_count") that `coreintnpu.metrics` attributes must
 // not shadow.
 bool isReservedDispatchKey(llvm::StringRef key);
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 
 #endif  // METRICS_COMPILER_METRICSBUNDLE_H_

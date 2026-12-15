@@ -25,9 +25,9 @@ add_subdirectory(tools)
 
 # Python runtime metrics tests (stats_test, memory_test) depend on iree-compile,
 # iree-check-module, and iree-run-module which are defined after the runtime plugin.
-if(IREE_BUILD_TESTS AND TARGET coralnpu_runtime::sim::simulator_mpact)
+if(IREE_BUILD_TESTS AND TARGET coreintnpu_runtime::sim::simulator_mpact)
   set(_METRICS_RT_LD_PATH
-    "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coralnpu_runtime/sim"
+    "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coreintnpu_runtime/sim"
   )
 
   set(_STATS_VMFB "${CMAKE_CURRENT_BINARY_DIR}/runtime/stats_test_module.vmfb")
@@ -35,7 +35,7 @@ if(IREE_BUILD_TESTS AND TARGET coralnpu_runtime::sim::simulator_mpact)
     OUTPUT "${_STATS_VMFB}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/runtime"
     COMMAND $<TARGET_FILE:iree-compile>
-      "--iree-hal-target-device=coralnpu"
+      "--iree-hal-target-device=coreintnpu"
       "--output-format=vm-bytecode"
       "--mlir-print-op-on-diagnostic=false"
       "--mlir-disable-threading"
@@ -43,7 +43,7 @@ if(IREE_BUILD_TESTS AND TARGET coralnpu_runtime::sim::simulator_mpact)
       -o "${_STATS_VMFB}"
     DEPENDS
       iree-compile
-      coralnpu_crt_project
+      coreintnpu_crt_project
       "${CMAKE_CURRENT_SOURCE_DIR}/runtime/stats_test.mlir"
     COMMENT "Compiling metrics runtime stats_test_module.vmfb"
     VERBATIM
@@ -54,7 +54,7 @@ if(IREE_BUILD_TESTS AND TARGET coralnpu_runtime::sim::simulator_mpact)
     OUTPUT "${_MEMORY_VMFB}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/runtime"
     COMMAND $<TARGET_FILE:iree-compile>
-      "--iree-hal-target-device=coralnpu"
+      "--iree-hal-target-device=coreintnpu"
       "--output-format=vm-bytecode"
       "--mlir-print-op-on-diagnostic=false"
       "--mlir-disable-threading"
@@ -62,7 +62,7 @@ if(IREE_BUILD_TESTS AND TARGET coralnpu_runtime::sim::simulator_mpact)
       -o "${_MEMORY_VMFB}"
     DEPENDS
       iree-compile
-      coralnpu_crt_project
+      coreintnpu_crt_project
       "${CMAKE_CURRENT_SOURCE_DIR}/runtime/memory_test.mlir"
     COMMENT "Compiling metrics runtime memory_test_module.vmfb"
     VERBATIM
@@ -87,7 +87,7 @@ if(IREE_BUILD_TESTS AND TARGET coralnpu_runtime::sim::simulator_mpact)
       "--module=${_STATS_VMFB}"
   )
   set_tests_properties("metrics/tests/runtime/stats_test" PROPERTIES
-    LABELS "ci;driver=coralnpu;simulator=mpact;target=coralnpu;metrics/tests/runtime"
+    LABELS "ci;driver=coreintnpu;simulator=mpact;target=coreintnpu;metrics/tests/runtime"
     ENVIRONMENT "LD_LIBRARY_PATH=${_METRICS_RT_LD_PATH}"
     TIMEOUT 180
   )
@@ -100,7 +100,7 @@ if(IREE_BUILD_TESTS AND TARGET coralnpu_runtime::sim::simulator_mpact)
       "--module=${_MEMORY_VMFB}"
   )
   set_tests_properties("metrics/tests/runtime/memory_test" PROPERTIES
-    LABELS "ci;driver=coralnpu;simulator=mpact;target=coralnpu;metrics/tests/runtime"
+    LABELS "ci;driver=coreintnpu;simulator=mpact;target=coreintnpu;metrics/tests/runtime"
     ENVIRONMENT "LD_LIBRARY_PATH=${_METRICS_RT_LD_PATH}"
     TIMEOUT 180
   )

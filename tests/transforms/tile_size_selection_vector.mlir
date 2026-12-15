@@ -1,8 +1,8 @@
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu \
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu \
 // RUN:   --compile-to=executable-configurations %s | FileCheck %s
 
 // Tests Zvt and RVV vector tile size selection, pipeline selection, and
-// shape/divisor rules in CoralNPUTileSizeSelectionDTCM under the default 32 KB
+// shape/divisor rules in CoreIntNPUTileSizeSelectionDTCM under the default 32 KB
 // DTCM configuration (24 KB tile budget). Multi-budget, buffer-count, and
 // target-feature variations are tested in tile_size_selection_dtcm.mlir.
 

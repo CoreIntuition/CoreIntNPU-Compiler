@@ -15,7 +15,7 @@ latency floor per SPI read) hits four gaps. First, stack paint/scan uses
 stack plus 256 B guard. Second, `.heap` metadata issues three 4-byte-aligned
 writes (2–5 RMW SPI reads), DMA-trace reset writes 4 bytes (1 RMW read), and
 both runner and collector read the 96-byte mailbox (~6–10 ms/dispatch). Third,
-`coralnpu_workload_report` lacks self-contained tarballs for Bazel-less lab
+`coreintnpu_workload_report` lacks self-contained tarballs for Bazel-less lab
 hosts. Fourth, reports omit effective I/O throughput (`B/cyc`).
 
 This change closes Track 4, Item #10 (`metrics_fpga_profiling`) in one CL 2. We
@@ -53,7 +53,7 @@ Consider profiling `mlp_f32_fpga` on a remote Nexus lab host. On the
 workstation, building `//metrics/tests/report:mlp_f32_fpga_lab_tar` compiles
 the high-memory `.vmfb` and `.metrics.json` bundle, then archives them with one
 static `bin/iree-run-module` and a generated pure-Bash `run.sh`. The developer
-extracts the tarball on the lab host, sets `CORALNPU_FPGA_SERIAL`, and runs
+extracts the tarball on the lab host, sets `COREINTNPU_FPGA_SERIAL`, and runs
 `./run.sh`.
 
 Per dispatch on FPGA, the runner writes `.heap` metadata in one 16-byte-padded
@@ -65,26 +65,26 @@ developer copies `results/` back and runs `//metrics/tools:report` locally to
 view `report.md` with effective `B/cyc`.
 
 - **Contiguous Stack Transfers ([metrics.md §1.3](../metrics.md),
-  `metrics/runtime/stack_peak.c`)**: Raise `IREE_HAL_CORALNPU_STACK_CHUNK_WORDS`
+  `metrics/runtime/stack_peak.c`)**: Raise `IREE_HAL_COREINTNPU_STACK_CHUNK_WORDS`
   from `64u` to `4096u` (16 KiB, matching `simulator_elf_loader.c`'s `zeros`)
   and bound the paint loop to painted words. Standard 4–8 KiB stacks plus the
   256 B guard run in 1 write + 1 read with zero header edits or heap allocs.
 - **Beat-Aligned Staging & Run Snapshot ([metrics.md §1.1–1.2](../metrics.md),
-  `runtime/driver/coralnpu_run_hooks.h`)**: `simulator_inline.c` validates
+  `runtime/driver/coreintnpu_run_hooks.h`)**: `simulator_inline.c` validates
   `constant_count` and `binding_count` at runtime, packs `.heap` metadata into
   one 768 B buffer, pads only the wire length to 16 B when `metadata_addr` is
   aligned and fits (`heap_cursor` unchanged), and zeroes 16 B at
-  `CORALNPU_DMA_TRACE_ADDR` (asserting size and alignment). Around the run, it
+  `COREINTNPU_DMA_TRACE_ADDR` (asserting size and alignment). Around the run, it
   samples `cycles` before post-run reads and reads the mailbox once when
-  `halted`, passing both on `iree_hal_coralnpu_run_t` (removing
+  `halted`, passing both on `iree_hal_coreintnpu_run_t` (removing
   `core.cycle_count` and `dispatch_request_addr`, keeping `:run_hooks`
   zero-dep).
 - **Zero-Python Lab Tarballs ([metrics.md §3.2](../metrics.md))**:
-  `coralnpu_workload_report` emits an Apache-2.0 `<name>_workload` provider
-  (`CoralNPUWorkloadInfo`, signature unchanged) and an automatic manual
+  `coreintnpu_workload_report` emits an Apache-2.0 `<name>_workload` provider
+  (`CoreIntNPUWorkloadInfo`, signature unchanged) and an automatic manual
   `<name>_lab_tar` when `"fpga" in simulators`. Hardware tags (`local`,
   `exclusive`) apply only to FPGA `native_test`, keeping compilation and
-  staging sandboxed. `coralnpu_fpga_lab_tar` stages into `pkg_tar` with
+  staging sandboxed. `coreintnpu_fpga_lab_tar` stages into `pkg_tar` with
   manual-only tags (`manual`, no `ci`) on every emitted target so wildcard
   builds never pull LGPL-2.1 `@libftdi1`/`@libusb`, validates unique safe names,
   and emits pure-Bash `run.sh` (see [metrics.md §3.2](../metrics.md)).
@@ -111,11 +111,11 @@ view `report.md` with effective `B/cyc`.
   LOC and noisy emulation times on MPACT/Verilator without measuring silicon.
 - **Ship Python `metrics/tools/*.py` in the lab tarball**: Breaks on older lab
   Python (`baseline.py` uses PEP 585 `list[MetricDiff]`); Bash stays zero-dep.
-- **Per-workload tarballs only (no `CoralNPUWorkloadInfo` suite rule)**: Saves
+- **Per-workload tarballs only (no `CoreIntNPUWorkloadInfo` suite rule)**: Saves
   ~45 LOC of Starlark, but duplicates the ~30 MB static runner per benchmark.
 - **Snoop `core.read_mem` in `simulator_inline.c`**: Avoids header edits, but
   uses brittle `(address, size)` matching and leaves Verilator order unchecked.
-- **Add `highmem = True` to `coralnpu_workload_report`**: Adds a temporary
+- **Add `highmem = True` to `coreintnpu_workload_report`**: Adds a temporary
   parameter ahead of the Starlark deduplication TODO in `metrics.md`.
 - **Add differential `ddr4_stall_share` or `clk_table` `MB/s` now**: Deferred
   to Section 4 to keep CL 2 small, skip `0x40001000` probing on old bitstreams,
@@ -126,9 +126,9 @@ view `report.md` with effective `B/cyc`.
 ## 3. Implementation & Verification Plan
 
 - [x] **Step 1 (`metrics/runtime/stack_peak.c`)**: Raise
-  `IREE_HAL_CORALNPU_STACK_CHUNK_WORDS` to `4096u` (16 KiB) and bound
+  `IREE_HAL_COREINTNPU_STACK_CHUNK_WORDS` to `4096u` (16 KiB) and bound
   `stack_paint`'s fill loop to painted words.
-- [x] **Step 2 (`runtime/driver/coralnpu_run_hooks.h`,
+- [x] **Step 2 (`runtime/driver/coreintnpu_run_hooks.h`,
   `runtime/sim/simulator_inline.c`, `metrics/runtime/stats_collector.{h,c}`)**:
   Validate `constant_count`/`binding_count` at runtime (returning
   `IREE_STATUS_INVALID_ARGUMENT`) and coalesce `.heap` metadata into one 768 B
@@ -138,9 +138,9 @@ view `report.md` with effective `B/cyc`.
   run->dispatch_request != NULL` in `stats_collector.c`, and drop
   `core.cycle_count`, `dispatch_request_addr`, and `cycle_start`.
 - [x] **Step 3 (`metrics/tools/defs.bzl`, `metrics/tests/report/BUILD.bazel`)**:
-  Add `CoralNPUWorkloadInfo`, `_coralnpu_fpga_lab_stage` (returning
+  Add `CoreIntNPUWorkloadInfo`, `_coreintnpu_fpga_lab_stage` (returning
   `DefaultInfo` + `PackageFilegroupInfo` with raw mode dicts, validating names,
-  emitting `run.sh`), and `coralnpu_fpga_lab_tar` (manual-only tags on all
+  emitting `run.sh`), and `coreintnpu_fpga_lab_tar` (manual-only tags on all
   targets). Strip `local`/`exclusive` from module, workload, tarball, and
   updater targets while scoping them to FPGA `native_test`, auto-emit
   `<name>_lab_tar`, and add manual high-memory `mlp_f32_fpga`.
@@ -181,11 +181,11 @@ view `report.md` with effective `B/cyc`.
 - `metrics/runtime/stack_peak.c`: Guarded guard-area extension on
   `stack_start < end` (and added early exits on `start >= end`) so empty and
   sub-word stacks with abutting free heap emit zero memory transfers.
-- `metrics/tools/defs.bzl`: `_coralnpu_fpga_lab_stage` validates workload names
+- `metrics/tools/defs.bzl`: `_coreintnpu_fpga_lab_stage` validates workload names
   against `[A-Za-z0-9._-]` (rejecting empty, `.`, `..`, leading `-`, `/`,
   whitespace, and shell metacharacters) and declares `<stage>_run.sh` mapped to
   `run.sh` in the archive so multiple lab tarballs coexist in one package.
-- `tests/runtime/BUILD.bazel`: Added `//runtime/driver:coralnpu` and
+- `tests/runtime/BUILD.bazel`: Added `//runtime/driver:coreintnpu` and
   `@iree_core//runtime/src/iree/hal/local/elf:elf_module` to
   `simulator_inline_test` deps for ELF symbol lookup and `.heap` boundary
   patching tests.

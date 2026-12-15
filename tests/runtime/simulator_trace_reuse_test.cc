@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -20,7 +21,7 @@
 // Usage:
 //   simulator_trace_reuse_test <dispatch_elf>
 
-#include "runtime/driver/coralnpu_run_hooks.h"
+#include "runtime/driver/coreintnpu_run_hooks.h"
 #include "runtime/sim/simulator_api.h"
 #include "runtime/sim/simulator_inline.h"
 #include "tests/runtime/test_utils.h"
@@ -87,11 +88,11 @@ void OnMemAccess(void* user_data, uint32_t /*address*/, uint32_t size,
 // Scope guard that clears trace and memory callbacks on |sim| upon exit so
 // stack-local capture state is never left dangling on early or normal returns.
 struct CallbackGuard {
-  coralnpu_simulator_t* sim;
+  coreintnpu_simulator_t* sim;
   ~CallbackGuard() {
-    coralnpu_simulator_set_trace_callback(sim, /*callback=*/nullptr,
+    coreintnpu_simulator_set_trace_callback(sim, /*callback=*/nullptr,
                                           /*user_data=*/nullptr);
-    coralnpu_simulator_set_memory_access_callback(sim, /*callback=*/nullptr,
+    coreintnpu_simulator_set_memory_access_callback(sim, /*callback=*/nullptr,
                                                   /*user_data=*/nullptr);
   }
 };
@@ -99,20 +100,20 @@ struct CallbackGuard {
 // Loads |image| at address 0, runs |sim| with trace and memory callbacks, and
 // checks exact PC/encoding sequences and 4B load/store byte totals.
 template <size_t N>
-bool VerifyTracedImage(coralnpu_simulator_t* sim, const uint32_t (&image)[N],
+bool VerifyTracedImage(coreintnpu_simulator_t* sim, const uint32_t (&image)[N],
                        const char* label) {
   TraceCapture capture;
   CallbackGuard clear_callbacks{sim};
-  if (!coralnpu_simulator_set_trace_callback(sim, OnTrace, &capture) ||
-      !coralnpu_simulator_set_memory_access_callback(sim, OnMemAccess,
+  if (!coreintnpu_simulator_set_trace_callback(sim, OnTrace, &capture) ||
+      !coreintnpu_simulator_set_memory_access_callback(sim, OnMemAccess,
                                                      &capture)) {
     std::fprintf(stderr, "FAIL %s: MPACT rejected callback registration\n",
                  label);
     return false;
   }
 
-  coralnpu_simulator_write_mem(sim, /*addr=*/0, image, sizeof(image));
-  if (!coralnpu_simulator_run(sim, /*start_pc=*/0)) {
+  coreintnpu_simulator_write_mem(sim, /*addr=*/0, image, sizeof(image));
+  if (!coreintnpu_simulator_run(sim, /*start_pc=*/0)) {
     std::fprintf(stderr, "FAIL %s: simulator did not halt\n", label);
     return false;
   }
@@ -144,24 +145,24 @@ bool VerifyTracedImage(coralnpu_simulator_t* sim, const uint32_t (&image)[N],
 // Clears callbacks, runs |image| at address 0 untraced, and checks that
 // |verify_addr| contains |expected_word|.
 template <size_t N>
-bool VerifyUntracedImage(coralnpu_simulator_t* sim, const uint32_t (&image)[N],
+bool VerifyUntracedImage(coreintnpu_simulator_t* sim, const uint32_t (&image)[N],
                          uint32_t verify_addr, uint32_t expected_word,
                          const char* label) {
   uint32_t zero = 0;
-  coralnpu_simulator_write_mem(sim, verify_addr, &zero, sizeof(zero));
-  coralnpu_simulator_set_trace_callback(sim, /*callback=*/nullptr,
+  coreintnpu_simulator_write_mem(sim, verify_addr, &zero, sizeof(zero));
+  coreintnpu_simulator_set_trace_callback(sim, /*callback=*/nullptr,
                                         /*user_data=*/nullptr);
-  coralnpu_simulator_set_memory_access_callback(sim, /*callback=*/nullptr,
+  coreintnpu_simulator_set_memory_access_callback(sim, /*callback=*/nullptr,
                                                 /*user_data=*/nullptr);
 
-  coralnpu_simulator_write_mem(sim, /*addr=*/0, image, sizeof(image));
-  if (!coralnpu_simulator_run(sim, /*start_pc=*/0)) {
+  coreintnpu_simulator_write_mem(sim, /*addr=*/0, image, sizeof(image));
+  if (!coreintnpu_simulator_run(sim, /*start_pc=*/0)) {
     std::fprintf(stderr, "FAIL %s: simulator did not halt\n", label);
     return false;
   }
 
   uint32_t actual = 0;
-  coralnpu_simulator_read_mem(sim, verify_addr, &actual, sizeof(actual));
+  coreintnpu_simulator_read_mem(sim, verify_addr, &actual, sizeof(actual));
   if (actual != expected_word) {
     std::fprintf(stderr, "FAIL %s: got mem[0x%x]=%u, want %u\n", label,
                  verify_addr, actual, expected_word);
@@ -172,7 +173,7 @@ bool VerifyUntracedImage(coralnpu_simulator_t* sim, const uint32_t (&image)[N],
 
 // Tests single-image untraced -> traced -> traced -> untraced -> traced reuse.
 bool TestSingleImageReuse() {
-  coralnpu_simulator_t* sim = coralnpu_simulator_mpact_create();
+  coreintnpu_simulator_t* sim = coreintnpu_simulator_mpact_create();
   if (!sim) return false;
 
   bool ok = true;
@@ -182,14 +183,14 @@ bool TestSingleImageReuse() {
   ok &= VerifyUntracedImage(sim, kImageA, kDtcmBase, 42, "single_untraced_2");
   ok &= VerifyTracedImage(sim, kImageA, "single_traced_3");
 
-  coralnpu_simulator_destroy(sim);
+  coreintnpu_simulator_destroy(sim);
   return ok;
 }
 
 // Tests two-image A/B untraced -> A/B traced -> A/B untraced -> B/A traced
 // reuse so invalidation must clear all decode caches, not only the active one.
 bool TestTwoImageReuse() {
-  coralnpu_simulator_t* sim = coralnpu_simulator_mpact_create();
+  coreintnpu_simulator_t* sim = coreintnpu_simulator_mpact_create();
   if (!sim) return false;
 
   bool ok = true;
@@ -202,7 +203,7 @@ bool TestTwoImageReuse() {
   ok &= VerifyTracedImage(sim, kImageB, "ab_traced_B2");
   ok &= VerifyTracedImage(sim, kImageA, "ab_traced_A2");
 
-  coralnpu_simulator_destroy(sim);
+  coreintnpu_simulator_destroy(sim);
   return ok;
 }
 
@@ -224,7 +225,7 @@ void InlineMemCb(void* user_data, uint32_t /*addr*/, uint32_t size,
 }
 
 // Verifies the DDR window and registers callbacks before an inline dispatch.
-void InlineBeforeRun(void* self, const iree_hal_coralnpu_run_t* run) {
+void InlineBeforeRun(void* self, const iree_hal_coreintnpu_run_t* run) {
   auto* state = static_cast<InlineHookState*>(self);
   state->ddr_valid = run->ddr_start >= 0x80000000u && run->ddr_size > 0u;
   if (run->core.set_trace_callback) {
@@ -236,10 +237,10 @@ void InlineBeforeRun(void* self, const iree_hal_coralnpu_run_t* run) {
 }
 
 // Verifies simulator_inline.c populates the DDR window and clears callbacks
-// after coralnpu_simulator_run so a subsequent hookless dispatch does not
+// after coreintnpu_simulator_run so a subsequent hookless dispatch does not
 // invoke callbacks from the prior dispatch.
 bool TestInlinePostRunCallbackClear(const std::vector<uint8_t>& elf) {
-  coralnpu_simulator_t* sim = coralnpu_simulator_mpact_create();
+  coreintnpu_simulator_t* sim = coreintnpu_simulator_mpact_create();
   if (!sim) return false;
 
   uint32_t out[3] = {0, 0, 0};
@@ -259,7 +260,7 @@ bool TestInlinePostRunCallbackClear(const std::vector<uint8_t>& elf) {
   dispatch_state.binding_lengths = binding_lengths;
 
   InlineHookState state;
-  iree_hal_coralnpu_run_hooks_t hooks = {};
+  iree_hal_coreintnpu_run_hooks_t hooks = {};
   hooks.self = &state;
   hooks.before_run = InlineBeforeRun;
   hooks.after_run = nullptr;
@@ -298,7 +299,7 @@ bool TestInlinePostRunCallbackClear(const std::vector<uint8_t>& elf) {
   }
 
   iree_hal_simulator_inline_forget(sim);
-  coralnpu_simulator_destroy(sim);
+  coreintnpu_simulator_destroy(sim);
   return ok;
 }
 
@@ -309,7 +310,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "usage: %s <dispatch_elf>\n", argv[0]);
     return 2;
   }
-  std::vector<uint8_t> elf = coralnpu::runtime_test::ReadFile(argv[1]);
+  std::vector<uint8_t> elf = coreintnpu::runtime_test::ReadFile(argv[1]);
 
   bool ok = true;
   ok &= TestSingleImageReuse();

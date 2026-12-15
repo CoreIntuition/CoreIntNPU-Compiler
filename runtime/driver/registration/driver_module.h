@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,7 +26,7 @@ extern "C" {
 #endif  // __cplusplus
 
 IREE_API_EXPORT iree_status_t
-iree_hal_coralnpu_driver_module_register(iree_hal_driver_registry_t *registry);
+iree_hal_coreintnpu_driver_module_register(iree_hal_driver_registry_t *registry);
 
 #ifdef __cplusplus
 }  // extern "C"

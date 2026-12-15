@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -22,27 +23,27 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/Support/LogicalResult.h"
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 struct DeviceAffinities {
-  iree_compiler::IREE::HAL::DeviceAffinityAttr coralnpu;
+  iree_compiler::IREE::HAL::DeviceAffinityAttr coreintnpu;
   iree_compiler::IREE::HAL::DeviceAffinityAttr host;
-  DictionaryAttr coralnpuTargetConfig;
+  DictionaryAttr coreintnpuTargetConfig;
 };
 
-// Runs HAL DeviceAnalysis on `moduleOp` and resolves the CoralNPU and host
+// Runs HAL DeviceAnalysis on `moduleOp` and resolves the CoreIntNPU and host
 // device affinities from the module's device globals and default stream
 // affinity. Returns failure if DeviceAnalysis fails.
 FailureOr<DeviceAffinities> lookupDeviceAffinities(ModuleOp moduleOp);
 
-// Returns true if `op` is a ModuleOp targeting host devices and not CoralNPU.
+// Returns true if `op` is a ModuleOp targeting host devices and not CoreIntNPU.
 inline bool targetsOnlyHost(Operation *op) {
   auto moduleOp = dyn_cast<ModuleOp>(op);
   if (!moduleOp) return false;
   FailureOr<DeviceAffinities> aff = lookupDeviceAffinities(moduleOp);
-  return succeeded(aff) && aff->host && !aff->coralnpu;
+  return succeeded(aff) && aff->host && !aff->coreintnpu;
 }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 
 #endif  // COMPILER_TRANSFORMS_DEVICEUTILS_H_

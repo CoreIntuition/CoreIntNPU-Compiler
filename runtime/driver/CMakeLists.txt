@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -14,33 +15,33 @@
 
 iree_add_all_subdirs()
 
-if(TARGET coralnpu_runtime::driver::registration)
+if(TARGET coreintnpu_runtime::driver::registration)
   iree_register_external_hal_driver(
     NAME
-      coralnpu
+      coreintnpu
     DRIVER_TARGET
-      coralnpu_runtime::driver::registration
+      coreintnpu_runtime::driver::registration
     REGISTER_FN
-      iree_hal_coralnpu_driver_module_register
+      iree_hal_coreintnpu_driver_module_register
   )
 endif()
 
 iree_cc_library(
   NAME
-    coralnpu
+    coreintnpu
   HDRS
-    "coralnpu_command_buffer.h"
-    "coralnpu_device.h"
-    "coralnpu_driver.h"
-    "coralnpu_exec_backend.h"
-    "coralnpu_executable.h"
-    "coralnpu_executable_cache.h"
+    "coreintnpu_command_buffer.h"
+    "coreintnpu_device.h"
+    "coreintnpu_driver.h"
+    "coreintnpu_exec_backend.h"
+    "coreintnpu_executable.h"
+    "coreintnpu_executable_cache.h"
   SRCS
-    "coralnpu_command_buffer.c"
-    "coralnpu_device.c"
-    "coralnpu_driver.c"
-    "coralnpu_executable.c"
-    "coralnpu_executable_cache.c"
+    "coreintnpu_command_buffer.c"
+    "coreintnpu_device.c"
+    "coreintnpu_driver.c"
+    "coreintnpu_executable.c"
+    "coreintnpu_executable_cache.c"
   DEPS
     ::dispatch_observer
     ::run_hooks
@@ -62,24 +63,24 @@ iree_cc_library(
 )
 
 # The hooks an execution backend calls while it runs a dispatch, through which
-# code outside the driver (e.g. coralnpu_metrics_runtime) observes the run.
+# code outside the driver (e.g. coreintnpu_metrics_runtime) observes the run.
 iree_cc_library(
   NAME
     run_hooks
   HDRS
-    "coralnpu_run_hooks.h"
+    "coreintnpu_run_hooks.h"
   INCLUDES
     "${CMAKE_SOURCE_DIR}"
   PUBLIC
 )
 
 # The interface between a device and the observer of its dispatches (e.g. the
-# statistics writer in coralnpu_metrics_runtime).
+# statistics writer in coreintnpu_metrics_runtime).
 iree_cc_library(
   NAME
     dispatch_observer
   HDRS
-    "coralnpu_dispatch_observer.h"
+    "coreintnpu_dispatch_observer.h"
   INCLUDES
     "${CMAKE_SOURCE_DIR}"
   DEPS

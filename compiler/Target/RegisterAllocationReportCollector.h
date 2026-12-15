@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -25,7 +26,7 @@ class MachineBasicBlock;
 class raw_ostream;
 }  // namespace llvm
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 // Statistics for a single loop.
 struct LoopAllocStats {
@@ -92,6 +93,6 @@ class RegisterAllocationReportCollector {
   std::map<std::string, FunctionAllocStats> stats;
 };
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 
 #endif  // COMPILER_TARGET_REGISTERALLOCATIONREPORTCOLLECTOR_H_

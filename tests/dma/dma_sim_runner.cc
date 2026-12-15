@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Host-side runner for the standalone CoralNPU DMA tests.
+// Host-side runner for the standalone CoreIntNPU DMA tests.
 //
 // Loads a bare-metal riscv32 ELF into the MPACT simulator, runs it to
 // completion, then reads back a result word and the DMA event trace that the
@@ -20,8 +21,8 @@
 // verdict is decided here from the result word.
 //
 // The runtime's ELF loader (runtime/sim/simulator_elf_loader.c) is not used
-// because it requires the `coralnpu_dispatch_request` mailbox symbol, which
-// only dispatch firmware linked against libcoralnpu_iree.a defines. These
+// because it requires the `coreintnpu_dispatch_request` mailbox symbol, which
+// only dispatch firmware linked against libcoreintnpu_iree.a defines. These
 // tests link the CRT alone, so a minimal PT_LOAD loader lives here instead.
 //
 // Usage:
@@ -37,7 +38,7 @@
 #include <string>
 #include <vector>
 
-#include "crt/coralnpu_dma.h"
+#include "crt/coreintnpu_dma.h"
 #include "runtime/sim/simulator_api.h"
 #include "tests/dma/dma_test_common.h"
 
@@ -67,7 +68,7 @@ std::vector<uint8_t> ReadFile(const char* path) {
 
 // Copies every PT_LOAD segment into simulator memory and returns the entry
 // point. Only the ELF32 little-endian RISC-V layout is accepted.
-bool LoadElf(coralnpu_simulator_t* sim, const std::vector<uint8_t>& image,
+bool LoadElf(coreintnpu_simulator_t* sim, const std::vector<uint8_t>& image,
              uint32_t* out_entry) {
   if (image.size() < sizeof(Elf32_Ehdr)) {
     std::fprintf(stderr, "ELF image too small\n");
@@ -101,12 +102,12 @@ bool LoadElf(coralnpu_simulator_t* sim, const std::vector<uint8_t>& image,
       return false;
     }
     if (phdr.p_filesz != 0) {
-      coralnpu_simulator_write_mem(sim, phdr.p_paddr,
+      coreintnpu_simulator_write_mem(sim, phdr.p_paddr,
                                    image.data() + phdr.p_offset, phdr.p_filesz);
     }
     if (phdr.p_memsz > phdr.p_filesz) {
       std::vector<uint8_t> zeros(phdr.p_memsz - phdr.p_filesz, 0);
-      coralnpu_simulator_write_mem(sim, phdr.p_paddr + phdr.p_filesz,
+      coreintnpu_simulator_write_mem(sim, phdr.p_paddr + phdr.p_filesz,
                                    zeros.data(), zeros.size());
     }
     if ((phdr.p_flags & PF_X) != 0 && ehdr.e_entry >= phdr.p_paddr &&
@@ -123,21 +124,21 @@ bool LoadElf(coralnpu_simulator_t* sim, const std::vector<uint8_t>& image,
   return true;
 }
 
-void DumpTrace(coralnpu_simulator_t* sim) {
+void DumpTrace(coreintnpu_simulator_t* sim) {
   uint32_t count = 0;
-  coralnpu_simulator_read_mem(sim, CORALNPU_DMA_TRACE_ADDR, &count,
+  coreintnpu_simulator_read_mem(sim, COREINTNPU_DMA_TRACE_ADDR, &count,
                               sizeof(count));
-  if (count > CORALNPU_DMA_TRACE_CAPACITY) count = CORALNPU_DMA_TRACE_CAPACITY;
-  std::vector<coralnpu_dma_trace_t> records(count);
+  if (count > COREINTNPU_DMA_TRACE_CAPACITY) count = COREINTNPU_DMA_TRACE_CAPACITY;
+  std::vector<coreintnpu_dma_trace_t> records(count);
   if (count != 0) {
-    coralnpu_simulator_read_mem(sim, CORALNPU_DMA_TRACE_ADDR + 4u,
+    coreintnpu_simulator_read_mem(sim, COREINTNPU_DMA_TRACE_ADDR + 4u,
                                 records.data(),
-                                count * sizeof(coralnpu_dma_trace_t));
+                                count * sizeof(coreintnpu_dma_trace_t));
   }
   std::fprintf(stderr, "dma trace: %u record(s)\n", count);
   for (const auto& rec : records) {
-    const char* phase = rec.phase == CORALNPU_DMA_EVENT_START  ? "start"
-                        : rec.phase == CORALNPU_DMA_EVENT_DONE ? "done"
+    const char* phase = rec.phase == COREINTNPU_DMA_EVENT_START  ? "start"
+                        : rec.phase == COREINTNPU_DMA_EVENT_DONE ? "done"
                                                                : "?";
     std::fprintf(stderr, "  seq=%u %-5s bytes=%u stamp=%u\n", rec.seq, phase,
                  rec.bytes, rec.stamp);
@@ -168,7 +169,7 @@ int main(int argc, char** argv) {
 
   std::vector<uint8_t> image = ReadFile(argv[1]);
 
-  coralnpu_simulator_t* sim = coralnpu_simulator_mpact_create();
+  coreintnpu_simulator_t* sim = coreintnpu_simulator_mpact_create();
   if (sim == nullptr) {
     std::fprintf(stderr, "failed to create MPACT simulator\n");
     return 2;
@@ -176,35 +177,35 @@ int main(int argc, char** argv) {
 
   uint32_t entry = 0;
   if (!LoadElf(sim, image, &entry)) {
-    coralnpu_simulator_destroy(sim);
+    coreintnpu_simulator_destroy(sim);
     return 2;
   }
 
   // Clear the result words and the trace count so nothing stale is read back.
   const uint32_t zeros[2] = {0, 0};
-  coralnpu_simulator_write_mem(sim, kResultAddr, zeros, sizeof(zeros));
+  coreintnpu_simulator_write_mem(sim, kResultAddr, zeros, sizeof(zeros));
   const uint32_t zero = 0;
-  coralnpu_simulator_write_mem(sim, CORALNPU_DMA_TRACE_ADDR, &zero,
+  coreintnpu_simulator_write_mem(sim, COREINTNPU_DMA_TRACE_ADDR, &zero,
                                sizeof(zero));
 
-  if (!coralnpu_simulator_run(sim, entry)) {
+  if (!coreintnpu_simulator_run(sim, entry)) {
     std::fprintf(stderr, "core did not halt\n");
   }
 
   uint32_t result = 0;
-  coralnpu_simulator_read_mem(sim, kResultAddr, &result, sizeof(result));
+  coreintnpu_simulator_read_mem(sim, kResultAddr, &result, sizeof(result));
   uint32_t aux = 0;
-  coralnpu_simulator_read_mem(sim, kResultAddr + 4u, &aux, sizeof(aux));
-  const uint64_t cycles = coralnpu_simulator_get_cycle_count(sim);
+  coreintnpu_simulator_read_mem(sim, kResultAddr + 4u, &aux, sizeof(aux));
+  const uint64_t cycles = coreintnpu_simulator_get_cycle_count(sim);
   std::fprintf(stderr, "result=0x%08x aux=%u cycles=%llu\n", result, aux,
                static_cast<unsigned long long>(cycles));
 
   // uint32_t dbg[3] = {0};
-  // coralnpu_simulator_read_mem(sim, kResultAddr + 4u, dbg, sizeof(dbg));
+  // coreintnpu_simulator_read_mem(sim, kResultAddr + 4u, dbg, sizeof(dbg));
   // std::fprintf(stderr, "STATUS=0x%08x dtcm_buf[0]=0x%08x len_flags=0x%08x\n",
   //           dbg[0], dbg[1], dbg[2]);
   DumpTrace(sim);
-  coralnpu_simulator_destroy(sim);
+  coreintnpu_simulator_destroy(sim);
 
   if (mode == "--expect-nonzero-low16") {
     // The guest reports a count (or a flag) in the low half; zero is failure.

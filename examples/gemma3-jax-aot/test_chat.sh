@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -66,32 +67,32 @@ main() {
       -o "${PWD}/gemma3_270m_cpu.vmfb"
   else
     echo
-    echo "=== Phase 2: (building IREE and) Compiling to CoralNPU + CPU VMFB ==="
+    echo "=== Phase 2: (building IREE and) Compiling to CoreIntNPU + CPU VMFB ==="
     echo '| inputs:'
     echo '|   gemma3_270m.mlir'
     echo '|   gemma3_270m_prefill.mlir'
     echo '|   gemma3_270m_decode.mlir'
     echo '| outputs:'
-    echo '|   gemma3_270m.vmfb (CoralNPU + CPU)'
-    echo '|   gemma3_270m_prefill.vmfb (CoralNPU + CPU)'
-    echo '|   gemma3_270m_decode.vmfb (CoralNPU + CPU)'
+    echo '|   gemma3_270m.vmfb (CoreIntNPU + CPU)'
+    echo '|   gemma3_270m_prefill.vmfb (CoreIntNPU + CPU)'
+    echo '|   gemma3_270m_decode.vmfb (CoreIntNPU + CPU)'
 
     bazel build --config=dev \
       @iree_core//tools:iree-compile \
-      //crt:coralnpu_tcm_highmem_ld
+      //crt:coreintnpu_tcm_highmem_ld
 
     local -a compile_options=()
     compile_options+=('--iree-hal-target-device=local')
     compile_options+=('--iree-hal-local-target-device-backends=llvm-cpu')
     compile_options+=('--iree-llvmcpu-target-cpu=host')
-    compile_options+=('--iree-hal-target-device=coralnpu')
-    compile_options+=('--coralnpu-dump-affinity-profile-format=pretty')
-    # Must match the DTCM size of //crt:coralnpu_tcm_highmem_ld (1 MiB).
-    compile_options+=('--coralnpu-dtcm-size-kb=1024')
-    local ld_path="${ROOT_DIR}/bazel-bin/crt/coralnpu_tcm_highmem.ld"
-    compile_options+=("--coralnpu-linker-script-path=${ld_path}")
+    compile_options+=('--iree-hal-target-device=coreintnpu')
+    compile_options+=('--coreintnpu-dump-affinity-profile-format=pretty')
+    # Must match the DTCM size of //crt:coreintnpu_tcm_highmem_ld (1 MiB).
+    compile_options+=('--coreintnpu-dtcm-size-kb=1024')
+    local ld_path="${ROOT_DIR}/bazel-bin/crt/coreintnpu_tcm_highmem.ld"
+    compile_options+=("--coreintnpu-linker-script-path=${ld_path}")
 
-    echo "Compiling to CoralNPU + CPU..."
+    echo "Compiling to CoreIntNPU + CPU..."
     local -a pids=()
     for stem in gemma3_270m gemma3_270m_prefill gemma3_270m_decode; do
       "${ROOT_DIR}/bazel-bin/external/iree_core+/tools/iree-compile" \
@@ -118,11 +119,11 @@ main() {
     echo '| input:'
     echo '|   gemma3_270m_cpu.vmfb (CPU)'
   else
-    echo "=== Phase 4: Running on CoralNPU + CPU ==="
+    echo "=== Phase 4: Running on CoreIntNPU + CPU ==="
     echo '| inputs:'
-    echo '|   gemma3_270m.vmfb (CoralNPU + CPU)'
-    echo '|   gemma3_270m_prefill.vmfb (CoralNPU + CPU)'
-    echo '|   gemma3_270m_decode.vmfb (CoralNPU + CPU)'
+    echo '|   gemma3_270m.vmfb (CoreIntNPU + CPU)'
+    echo '|   gemma3_270m_prefill.vmfb (CoreIntNPU + CPU)'
+    echo '|   gemma3_270m_decode.vmfb (CoreIntNPU + CPU)'
     extra_chat_args=(
       --prefill_vmfb_path "${PWD}/gemma3_270m_prefill.vmfb"
       --decode_vmfb_path "${PWD}/gemma3_270m_decode.vmfb"

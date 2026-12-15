@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -38,9 +39,9 @@ _FULL_TARGET = {
 
 
 def _make_bundle(executable, dispatches, itcm_used=2000, dtcm_used=256):
-  """Returns a compiler metrics bundle matching `coralnpu.metrics.v1`."""
+  """Returns a compiler metrics bundle matching `coreintnpu.metrics.v1`."""
   return {
-      "schema": "coralnpu.metrics.v1",
+      "schema": "coreintnpu.metrics.v1",
       "executable": executable,
       "target": dict(_FULL_TARGET),
       "dispatches": dispatches,
@@ -89,9 +90,9 @@ def _make_record(executable,
                  overflow=False,
                  inst_mix=None,
                  mem_traffic=None):
-  """Returns a runtime stats record matching `coralnpu.stats.v1`."""
+  """Returns a runtime stats record matching `coreintnpu.stats.v1`."""
   record = {
-      "schema": "coralnpu.stats.v1",
+      "schema": "coreintnpu.stats.v1",
       "dispatch": {
           "executable": executable,
           "name": name,
@@ -175,7 +176,7 @@ def _make_mem_traffic(ddr_read=12416, ddr_write=2048):
 
 
 def _make_full_report():
-  """Builds a healthy multi-executable, multi-simulator `coralnpu.report.v1`."""
+  """Builds a healthy multi-executable, multi-simulator `coreintnpu.report.v1`."""
   bundles = [
       _make_bundle(
           "exe_b",
@@ -1049,7 +1050,7 @@ class BaselineTest(unittest.TestCase):
       # JSON NaN, malformed body, and duplicate dispatch keys fail with exit 2.
       nan_path = os.path.join(tmp, "nan.json")
       with open(nan_path, "w") as f:
-        f.write('{"schema": "coralnpu.baseline.v1", "target": {"vlen": NaN}}')
+        f.write('{"schema": "coreintnpu.baseline.v1", "target": {"vlen": NaN}}')
       bad_body_path = os.path.join(tmp, "bad_body.json")
       with open(bad_body_path, "w") as f:
         json.dump({"schema": baseline.SCHEMA, "dispatches": {}}, f)

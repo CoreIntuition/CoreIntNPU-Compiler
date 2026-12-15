@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -14,7 +15,7 @@
 
 iree_setup_c_src_root(
   PACKAGE_ROOT_PREFIX
-    coralnpu_compiler
+    coreintnpu_compiler
 )
 
 add_subdirectory(Pipelines)
