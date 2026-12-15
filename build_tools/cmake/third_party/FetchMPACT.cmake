@@ -45,8 +45,16 @@ function(coreintnpu_fetch_mpact)
   endif()
 
   # Hash commits + patch file contents so each unique configuration shares one
-  # cached build/install directory across all build trees.
-  set(_fp_data "${_ARG_MPACT_SIM_COMMIT}|${_ARG_MPACT_RISCV_COMMIT}|${_ARG_CORALNPU_MPACT_COMMIT}|${CMAKE_CXX_COMPILER}|${_ARG_PYBIND_SRC}")
+  # cached install directory across all checkouts and build trees.
+  set(_has_pybind "0")
+  if(_ARG_PYBIND_SRC)
+    set(_has_pybind "1")
+  endif()
+  set(_has_so "0")
+  if(_ARG_OUT_SO_VAR)
+    set(_has_so "1")
+  endif()
+  set(_fp_data "${_ARG_MPACT_SIM_COMMIT}|${_ARG_MPACT_RISCV_COMMIT}|${_ARG_CORALNPU_MPACT_COMMIT}|${CMAKE_CXX_COMPILER}|pybind=${_has_pybind}|so=${_has_so}")
   foreach(_p IN LISTS _ARG_MPACT_SIM_PATCHES _ARG_MPACT_RISCV_PATCHES _ARG_CORALNPU_MPACT_PATCHES)
     if(EXISTS "${_p}")
       file(SHA256 "${_p}" _ph)
@@ -85,28 +93,45 @@ function(coreintnpu_fetch_mpact)
   endif()
 
   if(NOT TARGET coreintnpu_mpact_external)
-    ExternalProject_Add(coreintnpu_mpact_external
-      SOURCE_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/mpact"
-      BINARY_DIR "${_mpact_prefix}/build"
-      INSTALL_DIR "${_mpact_prefix}/install"
-      LIST_SEPARATOR "|"
-      CMAKE_GENERATOR "Ninja"
-      CMAKE_ARGS
-        -DCMAKE_BUILD_TYPE=Release
-        -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
-        -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
-        -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
-        -DCOREINTNPU_DEPS_CACHE_DIR=${_ARG_CACHE_DIR}
-        -DCOREINTNPU_MPACT_SIM_COMMIT=${_ARG_MPACT_SIM_COMMIT}
-        -DCOREINTNPU_MPACT_RISCV_COMMIT=${_ARG_MPACT_RISCV_COMMIT}
-        -DCOREINTNPU_CORALNPU_MPACT_COMMIT=${_ARG_CORALNPU_MPACT_COMMIT}
-        -DCOREINTNPU_MPACT_SIM_PATCHES=${_sim_patches_esc}
-        -DCOREINTNPU_MPACT_RISCV_PATCHES=${_riscv_patches_esc}
-        -DCOREINTNPU_CORALNPU_MPACT_PATCHES=${_coral_patches_esc}
-        ${_extra_cmake_args}
-      BUILD_BYPRODUCTS ${_byproducts}
-      USES_TERMINAL_BUILD TRUE
-    )
+    set(_cache_hit TRUE)
+    if(NOT _byproducts)
+      set(_cache_hit FALSE)
+    endif()
+    foreach(_bp IN LISTS _byproducts)
+      if(NOT EXISTS "${_bp}")
+        set(_cache_hit FALSE)
+      endif()
+    endforeach()
+
+    if(_cache_hit)
+      message(STATUS "[CoreIntNPU MPACT] Using cached install at ${_mpact_prefix}/install")
+      add_custom_target(coreintnpu_mpact_external)
+    else()
+      # Build in a per-workspace binary dir so multiple checkouts sharing
+      # COREINTNPU_DEPS_CACHE_DIR never collide on CMakeCache.txt SOURCE_DIR.
+      ExternalProject_Add(coreintnpu_mpact_external
+        SOURCE_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/mpact"
+        BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/coreintnpu_mpact_build_${_fp_short}"
+        INSTALL_DIR "${_mpact_prefix}/install"
+        LIST_SEPARATOR "|"
+        CMAKE_GENERATOR "Ninja"
+        CMAKE_ARGS
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+          -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+          -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
+          -DCOREINTNPU_DEPS_CACHE_DIR=${_ARG_CACHE_DIR}
+          -DCOREINTNPU_MPACT_SIM_COMMIT=${_ARG_MPACT_SIM_COMMIT}
+          -DCOREINTNPU_MPACT_RISCV_COMMIT=${_ARG_MPACT_RISCV_COMMIT}
+          -DCOREINTNPU_CORALNPU_MPACT_COMMIT=${_ARG_CORALNPU_MPACT_COMMIT}
+          -DCOREINTNPU_MPACT_SIM_PATCHES=${_sim_patches_esc}
+          -DCOREINTNPU_MPACT_RISCV_PATCHES=${_riscv_patches_esc}
+          -DCOREINTNPU_CORALNPU_MPACT_PATCHES=${_coral_patches_esc}
+          ${_extra_cmake_args}
+        BUILD_BYPRODUCTS ${_byproducts}
+        USES_TERMINAL_BUILD TRUE
+      )
+    endif()
   endif()
 
   if(_ARG_OUT_SO_VAR)

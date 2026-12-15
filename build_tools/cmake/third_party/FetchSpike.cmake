@@ -108,41 +108,46 @@ function(coreintnpu_fetch_spike)
   set(_PATCH_SCRIPT "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/mpact/patch_and_prepare.py")
 
   if(NOT TARGET coreintnpu_spike_external)
-    ExternalProject_Add(coreintnpu_spike_external
-      PREFIX "${_PREFIX}"
-      URL "${_ARCHIVE}"
-      URL_HASH "SHA256=${_SPIKE_SHA256}"
-      DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-      SOURCE_DIR "${_PREFIX}/source"
-      STAMP_DIR "${_PREFIX}/stamp"
-      BINARY_DIR "${_PREFIX}/build"
-      INSTALL_DIR "${_INSTALL_DIR}"
-      PATCH_COMMAND
-        "${Python3_EXECUTABLE}" "${_PATCH_SCRIPT}"
-          --src-dir "<SOURCE_DIR>"
-          --patches ${_SPIKE_PATCHES}
-      CONFIGURE_COMMAND
-        ${CMAKE_COMMAND} -E env
-          "CC=${CMAKE_C_COMPILER}"
-          "CXX=${CMAKE_CXX_COMPILER}"
-          "CFLAGS=-O3 -fPIC -w"
-          "CXXFLAGS=-O3 -std=c++20 -fPIC -w"
-        "<SOURCE_DIR>/configure"
-          "--prefix=<INSTALL_DIR>"
-          "--enable-commitlog"
-          "--with-isa=rv32imf_zve32f_zvl128b_zicsr_zifencei_zbb_zicclsm_zfbfmin_zvfbfmin_zvfbfwma_zvfbfa_zvt16t_zvti8i32mm_zvti16i32mm_zvtbf16fmm_zvtfmm"
-      BUILD_COMMAND
-        make -j${_NPROC}
-      INSTALL_COMMAND
-        sh -c "make install && cp lib*.a '${_LIB_DIR}/'"
-      BUILD_BYPRODUCTS
-        "${_LIB_RISCV}"
-        "${_LIB_SOFTFLOAT}"
-        "${_LIB_FESVR}"
-        "${_LIB_DISASM}"
-        "${_LIB_FDT}"
-      USES_TERMINAL_BUILD TRUE
-    )
+    if(EXISTS "${_LIB_RISCV}" AND EXISTS "${_LIB_SOFTFLOAT}" AND EXISTS "${_LIB_FESVR}" AND EXISTS "${_LIB_DISASM}" AND EXISTS "${_LIB_FDT}")
+      message(STATUS "[CoreIntNPU Spike] Using cached install at ${_INSTALL_DIR}")
+      add_custom_target(coreintnpu_spike_external)
+    else()
+      ExternalProject_Add(coreintnpu_spike_external
+        PREFIX "${_PREFIX}"
+        URL "${_ARCHIVE}"
+        URL_HASH "SHA256=${_SPIKE_SHA256}"
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_DIR "${_PREFIX}/source"
+        STAMP_DIR "${_PREFIX}/stamp"
+        BINARY_DIR "${_PREFIX}/build"
+        INSTALL_DIR "${_INSTALL_DIR}"
+        PATCH_COMMAND
+          "${Python3_EXECUTABLE}" "${_PATCH_SCRIPT}"
+            --src-dir "<SOURCE_DIR>"
+            --patches ${_SPIKE_PATCHES}
+        CONFIGURE_COMMAND
+          ${CMAKE_COMMAND} -E env
+            "CC=${CMAKE_C_COMPILER}"
+            "CXX=${CMAKE_CXX_COMPILER}"
+            "CFLAGS=-O3 -fPIC -w"
+            "CXXFLAGS=-O3 -std=c++20 -fPIC -w"
+          "<SOURCE_DIR>/configure"
+            "--prefix=<INSTALL_DIR>"
+            "--enable-commitlog"
+            "--with-isa=rv32imf_zve32f_zvl128b_zicsr_zifencei_zbb_zicclsm_zfbfmin_zvfbfmin_zvfbfwma_zvfbfa_zvt16t_zvti8i32mm_zvti16i32mm_zvtbf16fmm_zvtfmm"
+        BUILD_COMMAND
+          make -j${_NPROC}
+        INSTALL_COMMAND
+          sh -c "make install && cp lib*.a '${_LIB_DIR}/'"
+        BUILD_BYPRODUCTS
+          "${_LIB_RISCV}"
+          "${_LIB_SOFTFLOAT}"
+          "${_LIB_FESVR}"
+          "${_LIB_DISASM}"
+          "${_LIB_FDT}"
+        USES_TERMINAL_BUILD TRUE
+      )
+    endif()
   endif()
 
   foreach(_pair
