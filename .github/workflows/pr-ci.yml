@@ -78,3 +78,39 @@ jobs:
               //metrics/tests/tools:ci \
               //tests:check_generated
           fi
+
+  cmake-ci:
+    runs-on: [self-hosted, linux, x64, coreint-builder]
+    timeout-minutes: 180
+    steps:
+      - name: Checkout (without nested submodules)
+        uses: actions/checkout@v4
+        with:
+          clean: false
+          submodules: false
+
+      - name: Sync submodules and apply third-party patches
+        run: |
+          set -euo pipefail
+          git submodule foreach --quiet 'git reset --hard HEAD && git clean -fd' || true
+          git submodule sync --recursive
+          git submodule update --init --depth=1 -j "$(nproc)" --force -- .
+          git -C third_party/iree submodule update --init --depth=1 -j "$(nproc)" --force -- . ":(exclude)third_party/llvm-project"
+          ./scripts/patch-third_party.sh --restore-first all
+
+      - name: Configure, build, and test via pure CMake
+        run: |
+          set -euo pipefail
+          if [[ -d "${HOME}/venv/bin" ]]; then
+            export PATH="${HOME}/venv/bin:${PATH}"
+          fi
+          cmake --preset ci
+          python3 tools/cmake/verify_test_parity.py --preset ci
+
+          if [[ "${{ github.event_name }}" == "schedule" || "${{ inputs.suite }}" == "full" ]]; then
+            cmake --build --preset ci --target iree-test-deps -j "$(nproc)"
+            ctest --preset ci -L ci -j "$(nproc)" --output-on-failure
+          else
+            cmake --build --preset ci --target coreintnpu_pr_ci_deps -j "$(nproc)"
+            ctest --preset ci -R "^(tests/(transforms|runtime|dma|fpga|spike|python-bindings)/|metrics/tests/|tests/models/.*/check_generated$)" -j "$(nproc)" --output-on-failure
+          fi

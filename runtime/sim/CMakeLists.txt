@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -14,73 +15,111 @@
 
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
 
-  # MPACT is always required; Spike, Verilator and FPGA are opt-in. Prebuilt
-  # MPACT/Spike/Verilator libraries come from CORALNPU_<NAME>_SIMULATOR_LIB or
-  # bazel-bin and are built with Bazel if missing; FPGA is built from source.
+  # MPACT is always built purely via CMake (or supplied via CORALNPU_MPACT_SIMULATOR_LIB);
+  # Spike, Verilator and FPGA are opt-in and built/located purely via CMake (zero Bazel).
 
-  # Sets |var| to the library matching |glob|, building Bazel |target| first
-  # if needed. A preset cache value for |var| wins if that file exists.
-  function(coralnpu_find_bazel_simulator var name target glob)
-    set(${var} "" CACHE FILEPATH "Path to the ${name} simulator library")
-    if(${var} AND EXISTS "${${var}}")
-      return()
-    endif()
-    foreach(_attempt RANGE 1)
-      file(GLOB _found "${glob}")
-      if(_found)
-        list(GET _found 0 _found)
-        set(${var} "${_found}" PARENT_SCOPE)
-        return()
-      endif()
-      if(_attempt EQUAL 1)
-        message(FATAL_ERROR "[CoralNPU Runtime] ${name} simulator library was built, but ${glob} does not exist.")
-      endif()
-      message(STATUS "[CoralNPU Runtime] ${name} simulator library not found. Building with Bazel (${target})...")
-      execute_process(
-        COMMAND sh -c "cd ${CMAKE_SOURCE_DIR} && export PWD=${CMAKE_SOURCE_DIR} && USE_BAZEL_VERSION=9.1.0 bazel build --config=dev ${target}"
-        RESULT_VARIABLE _result
-      )
-      if(NOT _result EQUAL 0)
-        message(FATAL_ERROR "[CoralNPU Runtime] Failed to build ${name} simulator library via Bazel.")
-      endif()
-    endforeach()
-  endfunction()
-
-  # MPACT
-  coralnpu_find_bazel_simulator(CORALNPU_MPACT_SIMULATOR_LIB MPACT
-    "@coralnpu_mpact//sim/hw_sim:libcoralnpu_simulator_mpact.so"
-    "${CMAKE_SOURCE_DIR}/bazel-bin/external/*coralnpu_mpact*/sim/hw_sim/libcoralnpu_simulator_mpact.so")
-
+  # MPACT (built purely via CMake unless user supplies CORALNPU_MPACT_SIMULATOR_LIB)
+  set(CORALNPU_MPACT_SIMULATOR_LIB "" CACHE FILEPATH "Optional prebuilt MPACT simulator library")
   set(MPACT_CMAKE_LIB "${CMAKE_CURRENT_BINARY_DIR}/libcoralnpu_simulator_mpact.so")
-  configure_file("${CORALNPU_MPACT_SIMULATOR_LIB}" "${MPACT_CMAKE_LIB}" COPYONLY)
-  # The tests' LD_LIBRARY_PATH has ${CMAKE_BINARY_DIR}/runtime/sim first; keep
-  # that copy fresh too, so a leftover there cannot shadow this one.
-  configure_file("${CORALNPU_MPACT_SIMULATOR_LIB}" "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_mpact.so" COPYONLY)
+  set(MPACT_RUNTIME_LIB "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_mpact.so")
+
+  if(CORALNPU_MPACT_SIMULATOR_LIB AND EXISTS "${CORALNPU_MPACT_SIMULATOR_LIB}")
+    add_custom_command(
+      OUTPUT "${MPACT_CMAKE_LIB}" "${MPACT_RUNTIME_LIB}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/runtime/sim"
+      COMMAND ${CMAKE_COMMAND} -E copy "${CORALNPU_MPACT_SIMULATOR_LIB}" "${MPACT_CMAKE_LIB}"
+      COMMAND ${CMAKE_COMMAND} -E copy "${CORALNPU_MPACT_SIMULATOR_LIB}" "${MPACT_RUNTIME_LIB}"
+      DEPENDS "${CORALNPU_MPACT_SIMULATOR_LIB}"
+      COMMENT "Staging prebuilt libcoralnpu_simulator_mpact.so"
+    )
+  else()
+    include("${CMAKE_SOURCE_DIR}/build_tools/cmake/third_party/FetchMPACT.cmake")
+    coreintnpu_fetch_mpact(
+      MPACT_SIM_COMMIT "de9982fbec0e116ccd4e9cd88f5dfddc7fcdebb3"
+      MPACT_RISCV_COMMIT "3351913edacf2d1d0255190b00b9902a9552debe"
+      CORALNPU_MPACT_COMMIT "0b9e64a0eaed694f77de9a4cf7580eeead8cdb44"
+      MPACT_RISCV_PATCHES
+        "${CMAKE_SOURCE_DIR}/mpact-riscv-0001-round-vector-fp-to-int-converts.patch"
+        "${CMAKE_SOURCE_DIR}/mpact-riscv-0002-zvt-bf16-rounding.patch"
+        "${CMAKE_SOURCE_DIR}/mpact-riscv-0003-zvt-i16-matmul.patch"
+        "${CMAKE_SOURCE_DIR}/mpact-riscv-0004-speed-up-emulation.patch"
+      CORALNPU_MPACT_PATCHES
+        "${CMAKE_SOURCE_DIR}/coralnpu-mpact-0001-vme-m4-decoder.patch"
+        "${CMAKE_SOURCE_DIR}/coralnpu-mpact-0002-dma-core.patch"
+      OUT_SO_VAR _BUILT_MPACT_SO
+    )
+    add_custom_command(
+      OUTPUT "${MPACT_CMAKE_LIB}" "${MPACT_RUNTIME_LIB}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/runtime/sim"
+      COMMAND ${CMAKE_COMMAND} -E copy "${_BUILT_MPACT_SO}" "${MPACT_CMAKE_LIB}"
+      COMMAND ${CMAKE_COMMAND} -E copy "${_BUILT_MPACT_SO}" "${MPACT_RUNTIME_LIB}"
+      DEPENDS coreintnpu_mpact_external "${_BUILT_MPACT_SO}"
+      COMMENT "Staging CMake-built libcoralnpu_simulator_mpact.so"
+    )
+  endif()
+
+  add_custom_target(coralnpu_simulator_mpact_staged ALL
+    DEPENDS "${MPACT_CMAKE_LIB}" "${MPACT_RUNTIME_LIB}"
+  )
+
+  add_library(coralnpu_simulator_mpact_imported SHARED IMPORTED GLOBAL)
+  set_target_properties(coralnpu_simulator_mpact_imported PROPERTIES
+    IMPORTED_LOCATION "${MPACT_CMAKE_LIB}"
+  )
+  add_dependencies(coralnpu_simulator_mpact_imported coralnpu_simulator_mpact_staged)
 
   iree_cc_library(
     NAME
       simulator_mpact
     DEPS
-      "${MPACT_CMAKE_LIB}"
+      coralnpu_simulator_mpact_imported
     PUBLIC
   )
 
-  # Spike, Verilator and FPGA are dlopen'd from LD_LIBRARY_PATH; copy them to
+  # Spike, Verilator and FPGA are dlopen'd from LD_LIBRARY_PATH; place them in
   # ${CMAKE_BINARY_DIR}/runtime/sim.
   if(CORALNPU_ENABLE_SPIKE)
-    # Spike
-    coralnpu_find_bazel_simulator(CORALNPU_SPIKE_SIMULATOR_LIB Spike
-      "//runtime/sim/spike:libcoralnpu_simulator_spike.so"
-      "${CMAKE_SOURCE_DIR}/bazel-bin/runtime/sim/spike/libcoralnpu_simulator_spike.so")
-    configure_file("${CORALNPU_SPIKE_SIMULATOR_LIB}" "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_spike.so" COPYONLY)
+    set(CORALNPU_SPIKE_SIMULATOR_LIB "" CACHE FILEPATH "Optional prebuilt Spike simulator library")
+    if(CORALNPU_SPIKE_SIMULATOR_LIB AND EXISTS "${CORALNPU_SPIKE_SIMULATOR_LIB}")
+      configure_file("${CORALNPU_SPIKE_SIMULATOR_LIB}" "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_spike.so" COPYONLY)
+    else()
+      add_subdirectory(spike)
+    endif()
   endif()
 
   if(CORALNPU_ENABLE_VERILATOR)
-    # Verilator
-    coralnpu_find_bazel_simulator(CORALNPU_VERILATOR_SIMULATOR_LIB Verilator
-      "@coralnpu_hw//hw_sim:libcoralnpu_simulator_vme.so"
-      "${CMAKE_SOURCE_DIR}/bazel-bin/external/*coralnpu_hw*/hw_sim/libcoralnpu_simulator_vme.so")
-    configure_file("${CORALNPU_VERILATOR_SIMULATOR_LIB}" "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_vme.so" COPYONLY)
+    # Verilator RTL simulator built by CoreIntNPU CMake (hw_sim/libcoralnpu_simulator_vme.so).
+    set(CORALNPU_VERILATOR_SIMULATOR_LIB "" CACHE FILEPATH
+        "Path to CMake-built libcoralnpu_simulator_vme.so from CoreIntNPU")
+    if(NOT CORALNPU_VERILATOR_SIMULATOR_LIB OR NOT EXISTS "${CORALNPU_VERILATOR_SIMULATOR_LIB}")
+      foreach(_cand
+          "${CMAKE_SOURCE_DIR}/third_party/coralnpu/build/dev/hw_sim/libcoralnpu_simulator_vme.so"
+          "${CMAKE_SOURCE_DIR}/third_party/coralnpu/build/ci/hw_sim/libcoralnpu_simulator_vme.so"
+          "${CMAKE_SOURCE_DIR}/third_party/coralnpu/build/release/hw_sim/libcoralnpu_simulator_vme.so")
+        if(EXISTS "${_cand}")
+          set(CORALNPU_VERILATOR_SIMULATOR_LIB "${_cand}" CACHE FILEPATH
+              "Path to CMake-built libcoralnpu_simulator_vme.so from CoreIntNPU" FORCE)
+          break()
+        endif()
+      endforeach()
+    endif()
+    if(NOT CORALNPU_VERILATOR_SIMULATOR_LIB OR NOT EXISTS "${CORALNPU_VERILATOR_SIMULATOR_LIB}")
+      message(FATAL_ERROR
+        "[CoralNPU Runtime] CORALNPU_ENABLE_VERILATOR=ON requires libcoralnpu_simulator_vme.so. "
+        "Build it with CMake in CoreIntNPU (`cmake --build --preset dev --target coralnpu_simulator_vme`) "
+        "and pass -DCORALNPU_VERILATOR_SIMULATOR_LIB=/path/to/libcoralnpu_simulator_vme.so.")
+    endif()
+    set(_STAGED_VME_SO "${CMAKE_BINARY_DIR}/runtime/sim/libcoralnpu_simulator_vme.so")
+    add_custom_command(
+      OUTPUT "${_STAGED_VME_SO}"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/runtime/sim"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CORALNPU_VERILATOR_SIMULATOR_LIB}"
+        "${_STAGED_VME_SO}"
+      DEPENDS "${CORALNPU_VERILATOR_SIMULATOR_LIB}"
+      COMMENT "[CoralNPU Runtime] Staging libcoralnpu_simulator_vme.so"
+    )
+    add_custom_target(coralnpu_simulator_vme_staged ALL DEPENDS "${_STAGED_VME_SO}")
   endif()
 
   if(CORALNPU_ENABLE_FPGA)

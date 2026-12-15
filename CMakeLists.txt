@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -14,9 +15,19 @@
 
 cmake_minimum_required(VERSION 3.26)
 
-# Set default compilers
-set(CMAKE_C_COMPILER "/usr/bin/clang-19" CACHE PATH "C compiler" FORCE)
-set(CMAKE_CXX_COMPILER "/usr/bin/clang++-19" CACHE PATH "C++ compiler" FORCE)
+# Set default compilers (prefer clang-19 when present, fall back to clang)
+if(NOT CMAKE_C_COMPILER)
+  find_program(_COREINT_C_COMPILER NAMES clang-19 clang)
+  if(_COREINT_C_COMPILER)
+    set(CMAKE_C_COMPILER "${_COREINT_C_COMPILER}" CACHE PATH "C compiler")
+  endif()
+endif()
+if(NOT CMAKE_CXX_COMPILER)
+  find_program(_COREINT_CXX_COMPILER NAMES clang++-19 clang++)
+  if(_COREINT_CXX_COMPILER)
+    set(CMAKE_CXX_COMPILER "${_COREINT_CXX_COMPILER}" CACHE PATH "C++ compiler")
+  endif()
+endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING "Build type" FORCE)
@@ -112,6 +123,7 @@ set(IREE_COMPILER_PLUGINS
 # Add our custom CMake modules directory to the module path
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/build_tools/cmake")
 
+include(CheckThirdPartyPatches)
 include(ManageRV32Toolchain)
 
 set(RISCV_TOOLCHAIN_ROOT "${CMAKE_BINARY_DIR}/toolchain_rv32" CACHE PATH
@@ -152,3 +164,59 @@ if(TARGET coralnpu_runtime::driver::registration)
 endif()
 add_subdirectory(tests)
 add_subdirectory(metrics/tests)
+include(Packaging)
+
+# Ensure full `iree-test-deps` also builds dynamically-loaded simulator libraries.
+if(TARGET iree-test-deps)
+  foreach(_sim_tgt coralnpu_simulator_mpact_staged coralnpu_simulator_spike coralnpu_simulator_vme_staged)
+    if(TARGET "${_sim_tgt}")
+      add_dependencies(iree-test-deps "${_sim_tgt}")
+    endif()
+  endforeach()
+endif()
+
+# Aggregate target for fast PR CI (all non-model CI tests + check_generated).
+add_custom_target(coreintnpu_pr_ci_deps)
+foreach(_pr_tgt
+  iree-compile
+  iree-run-module
+  iree-check-module
+  iree-opt
+  FileCheck
+  not
+  coralnpu_crt_project
+  coralnpu_simulator_mpact_staged
+  coralnpu_simulator_spike
+  coralnpu_simulator_vme_staged
+  tests_dma_sim_runner
+  tests_dma_dispatch_test
+  tests_runtime_local_memory_size_test
+  tests_runtime_simulator_inline_test
+  tests_runtime_dispatch_counters_test
+  tests_runtime_simulator_trace_reuse_test
+  tests_fpga_npu_compile_tests
+  tests_fpga_simulator_test
+  tests_spike_abs_f32_4_8_spike_test
+  tests_spike_add_i32_4_8-4_8_spike_test
+  tests_spike_matmul_f32_4_8-8_4_spike_test
+  tests_spike_matmul_f32_16_8-8_16_spike_test
+  tests_spike_matmul_i8_4_8-8_4_spike_test
+  tests_spike_matmul_i8_i32_16_8-8_16_spike_test
+  tests_spike_matmul_i16_i32_16_8-8_16_spike_test
+  tests_spike_matmul_i16_i32_16_8-8_16_mpact_test
+  metrics_tests_runtime_inst_decode_test
+  metrics_tests_runtime_stack_peak_test
+  metrics_tests_runtime_stats_collector_test
+  metrics_tests_runtime_stats_json_test
+  metrics_tests_runtime_stats_pretty_test
+  metrics_tests_runtime_stats_writer_test
+  metrics_tests_runtime_py_modules
+  metrics_tests_tools_mock_fpga_lab_tar
+  metrics_report_mlp_f32_module
+  IREECompilerPythonModules
+  iree_runtime_bindings_python_runtime
+)
+  if(TARGET "${_pr_tgt}")
+    add_dependencies(coreintnpu_pr_ci_deps "${_pr_tgt}")
+  endif()
+endforeach()
