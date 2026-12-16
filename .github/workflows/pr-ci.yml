@@ -40,6 +40,9 @@ jobs:
           git submodule foreach --quiet 'git reset --hard HEAD && git clean -fd' || true
           git submodule sync --recursive
           git submodule update --init --depth=1 -j "$(nproc)" --force -- .
+          git -C third_party/coreintnpu config --local url."git@github.com:CoreIntuition/".insteadOf "https://github.com/CoreIntuition/"
+          git -C third_party/coreintnpu submodule sync --recursive
+          git -C third_party/coreintnpu submodule update --init --depth=1 --force -- .
           git -C third_party/iree submodule update --init --depth=1 -j "$(nproc)" --force -- . ":(exclude)third_party/llvm-project"
           ./scripts/patch-third_party.sh --restore-first all
 
