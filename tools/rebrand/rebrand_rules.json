@@ -9,7 +9,7 @@
     ["Coral-NPU", "CoreInt-NPU"],
     ["CoralNPU", "CoreIntNPU"],
     ["CoralNpu", "CoreIntNpu"],
-    ["Coralnpu", "CoreIntNPU"],
+    ["Coralnpu", "Coreintnpu"],
     ["coralnpu", "coreintnpu"],
     ["CORALNPU", "COREINTNPU"],
     ["coral_npu", "coreint_npu"],
@@ -25,6 +25,8 @@
     ["_coral.vmfb", "_coreint.vmfb"],
     ["Coral plugin activated", "CoreIntNPU plugin activated"],
     ["Coralboard", "CoreInt board"],
+    ["CoralMemoryTarget", "CoreIntMemoryTarget"],
+    ["coral_n_p_u_", "core_int_n_p_u_"],
     ["Hello Coral!", "Hello CoreInt!"],
     ["Coral_Logo", "CoreInt_Logo"]
   ],
