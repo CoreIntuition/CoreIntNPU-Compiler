@@ -74,14 +74,15 @@ jobs:
           )"
 
           PR_TITLE="chore: sync upstream ${UPSTREAM_REPO} main (rebranded)"
-          EXISTING="$(gh pr list --base main --head upstream-rebranded --state open --json number --jq '.[0].number // empty')"
+          EXISTING="$(gh pr list --repo "${GITHUB_REPOSITORY}" --base main --head upstream-rebranded --state open --json number --jq '.[0].number // empty')"
           if [[ -n "${EXISTING}" ]]; then
-            gh pr edit "${EXISTING}" --title "${PR_TITLE}" --body "${BODY}"
+            gh pr edit "${EXISTING}" --repo "${GITHUB_REPOSITORY}" --title "${PR_TITLE}" --body "${BODY}"
             echo "Sync PR #${EXISTING} is already open and its body has been updated."
             exit 0
           fi
 
           gh pr create \
+            --repo "${GITHUB_REPOSITORY}" \
             --base main \
             --head upstream-rebranded \
             --title "${PR_TITLE}" \

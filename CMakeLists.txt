@@ -162,6 +162,10 @@ ExternalProject_Add(
 if(TARGET coreintnpu_runtime::driver::registration)
   add_subdirectory(pjrt_plugin)
 endif()
+# Aggregate target for nightly/full CoreIntNPU CI (populated by coreintnpu_check_test
+# and coreintnpu_pr_ci_deps; excludes unrelated upstream IREE local-task e2e targets).
+add_custom_target(coreintnpu_full_ci_deps)
+
 add_subdirectory(tests)
 add_subdirectory(metrics/tests)
 include(Packaging)
@@ -220,3 +224,5 @@ foreach(_pr_tgt
     add_dependencies(coreintnpu_pr_ci_deps "${_pr_tgt}")
   endif()
 endforeach()
+
+add_dependencies(coreintnpu_full_ci_deps coreintnpu_pr_ci_deps)
