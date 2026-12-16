@@ -37,15 +37,13 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     coreintnpu_fetch_mpact(
       MPACT_SIM_COMMIT "de9982fbec0e116ccd4e9cd88f5dfddc7fcdebb3"
       MPACT_RISCV_COMMIT "3351913edacf2d1d0255190b00b9902a9552debe"
-      COREINTNPU_MPACT_COMMIT "0b9e64a0eaed694f77de9a4cf7580eeead8cdb44"
       MPACT_RISCV_PATCHES
         "${CMAKE_SOURCE_DIR}/mpact-riscv-0001-round-vector-fp-to-int-converts.patch"
         "${CMAKE_SOURCE_DIR}/mpact-riscv-0002-zvt-bf16-rounding.patch"
         "${CMAKE_SOURCE_DIR}/mpact-riscv-0003-zvt-i16-matmul.patch"
         "${CMAKE_SOURCE_DIR}/mpact-riscv-0004-speed-up-emulation.patch"
       COREINTNPU_MPACT_PATCHES
-        "${CMAKE_SOURCE_DIR}/coralnpu-mpact-0001-vme-m4-decoder.patch"  # coreintnpu-rebrand: keep-upstream
-        "${CMAKE_SOURCE_DIR}/coralnpu-mpact-0002-dma-core.patch"  # coreintnpu-rebrand: keep-upstream
+        "${CMAKE_SOURCE_DIR}/coreintnpu-mpact-0001-vme-m4-and-dma.patch"
       OUT_SO_VAR _BUILT_MPACT_SO
     )
     add_custom_command(
