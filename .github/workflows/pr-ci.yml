@@ -4,8 +4,8 @@ on:
   pull_request:
     branches: [main]
   schedule:
-    # Nightly full regression at 19:00 UTC (03:00 CST)
-    - cron: "0 19 * * *"
+    # Daily full regression at 01:00 UTC (09:00 CST)
+    - cron: "0 1 * * *"
   workflow_dispatch:
     inputs:
       suite:
@@ -63,7 +63,7 @@ jobs:
           python3 tools/cmake/verify_test_parity.py --preset ci
 
           if [[ "${{ github.event_name }}" == "schedule" || "${{ inputs.suite }}" == "full" ]]; then
-            cmake --build --preset ci --target iree-test-deps -j "$(nproc)"
+            cmake --build --preset ci --target coreintnpu_full_ci_deps -j "$(nproc)"
             ctest --preset ci -L ci -j "$(nproc)" --output-on-failure
           else
             cmake --build --preset ci --target coreintnpu_pr_ci_deps -j "$(nproc)"
