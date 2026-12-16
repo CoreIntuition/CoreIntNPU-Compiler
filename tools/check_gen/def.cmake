@@ -74,6 +74,9 @@ function(coreintnpu_check_test)
   add_custom_target("${_NAME}" ALL)
   add_dependencies("${_NAME}" "${_NAME}_module" "iree-check-module")
   add_dependencies(iree-test-deps "${_NAME}")
+  if(TARGET coreintnpu_full_ci_deps)
+    add_dependencies(coreintnpu_full_ci_deps "${_NAME}")
+  endif()
 
   iree_native_test(
     NAME
