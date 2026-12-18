@@ -3,8 +3,9 @@
 This document covers the offline profiling utilities in `tools/profiling/` that
 consume compiler metrics bundles (`coralnpu.metrics.v1`), affinity profiles, and
 runtime dispatch traces (`coralnpu.stats.v1`) produced by
-[metrics.md](metrics.md). Dependencies stay strictly one-way
-(`tools/profiling/` -> `metrics/tools/`).
+[metrics.md](metrics.md) and cached model exports from
+[benchmarks.md](benchmarks.md). Dependencies stay strictly one-way
+(`tools/profiling/` -> `metrics/tools/`, `tests/examples/`).
 
 ---
 
@@ -47,6 +48,33 @@ integer RVV `LMUL` settings (`1, 2, 4, 8`):
   `R(L) = C_kernel_ddr(L) / C_kernel_sram(L)`, per-beat cycles
   `t_mem(L) = C_kernel(L) / 2048`, and overhead-cancelled DDR4 stall delta
   `(C_kernel_ddr(L) - C_kernel_sram(L)) / 2048`.
+
+---
+
+## 2. Portable High-Memory MobileNetV1 FPGA Profiling Targets
+
+To profile INT8 `MobileNetV1 0.25` on zero-Python Nexus FPGA lab hosts without
+disturbing `//tests:ci`, `tools/profiling/BUILD.bazel` wires two `manual`
+forced-offload (`--coralnpu-roofline-speedup-threshold=0`)
+`coralnpu_bytecode_module` + `coralnpu_workload` pairs reusing public
+`//tests/examples:mobilenetv1_tflite_test.mlir`. Both use portable `generic`
+host codegen (`--iree-llvmcpu-target-cpu=generic`), disable binding
+optimization for `4 MiB` SRAM fit, capture `<w>.metrics.json` and
+`<w>.affinity.json`, and run with region-neutral exact splat flags
+(`--device=local-sync`, `--device=coralnpu`, `--input=1x224x224x3xi8=1`,
+`--equality_mode=exact`, `--expected_output=1x5xi8=[-85 -69 -78 -89 -64]`):
+
+| Workload Name (`:<w>_module` / `:<w>_workload`) | Configuration                                                               |
+| :---------------------------------------------- | :-------------------------------------------------------------------------- |
+| `mobilenetv1_tflite_8k32k_forced`               | `coralnpu_tcm_highmem_8k_32k_ld`, default `32 KiB` DTCM (`highmem = False`) |
+| `mobilenetv1_tflite_highmem_forced`             | `coralnpu_tcm_highmem_ld`, `1024 KiB` DTCM (`highmem = True`)               |
+
+- **Combined 3-Workload Lab Tarball (`mobilenetv1_tflite_fpga_lab_tar`)**: A
+  `manual` `coralnpu_fpga_lab_tar` bundles `:latency_probe_i32_workload` first
+  (calibrating Nexus FPGA's DDR4-vs-SRAM latency ratio on the same bitstream and
+  clock), followed by both MobileNetV1 workloads. Build `bazel build
+  --config=dev //tools/profiling:mobilenetv1_tflite_fpga_lab_tar`, unpack, and
+  collect `fpga/sram`, `fpga/ddr`, and `mpact/ddr` into one `--output-dir`.
 
 ---
 

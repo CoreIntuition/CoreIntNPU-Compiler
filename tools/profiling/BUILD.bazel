@@ -100,3 +100,87 @@ py_test(
     ),
     deps = ["//metrics/tools:report_lib"],
 )
+
+# Portable high-memory MobileNetV1 FPGA profiling targets and combined lab
+# tarball (docs/design/profiling.md §2). Reuses
+# //tests/examples:mobilenetv1_tflite_test.mlir so compilation stays
+# network-sandboxed.
+_MOBILENETV1_TFLITE_FPGA_COMPILE_FLAGS = [
+    "--iree-hal-target-device=local",
+    "--iree-hal-local-target-device-backends=llvm-cpu",
+    "--iree-llvmcpu-target-cpu=generic",
+    "--iree-hal-target-device=coralnpu",
+    "--coralnpu-roofline-speedup-threshold=0",
+]
+
+_MOBILENETV1_TFLITE_FPGA_INPUTS = ["1x224x224x3xi8=1"]
+
+# Matches the pinned dummy-weight model's reference.npy under (q + 128) / 256.
+# Staging region is selected by run.sh --staging-region (ddr or sram).
+_MOBILENETV1_TFLITE_FPGA_RUN_FLAGS = [
+    "--device=local-sync",
+    "--device=coralnpu",
+    "--equality_mode=exact",
+    "--expected_output=1x5xi8=[-85 -69 -78 -89 -64]",
+]
+
+# Forced-offload high-memory variants (8/32 KiB production TCM vs. 1 MiB
+# highmem); highmem = True already sets the 1 MiB script, DTCM=1024, and
+# --iree-scheduling-optimize-bindings=false.
+_MOBILENETV1_TFLITE_FPGA_VARIANTS = [
+    (
+        "mobilenetv1_tflite_8k32k_forced",
+        False,
+        [
+            "--coralnpu-linker-script-path=$(execpath //crt:coralnpu_tcm_highmem_8k_32k_ld)",
+            # Bind only used ranges so each dispatch fits in Nexus FPGA's 4 MiB SRAM.
+            "--iree-scheduling-optimize-bindings=false",
+        ],
+        ["//crt:coralnpu_tcm_highmem_8k_32k_ld"],
+    ),
+    (
+        "mobilenetv1_tflite_highmem_forced",
+        True,
+        [],
+        [],
+    ),
+]
+
+[
+    coralnpu_bytecode_module(
+        name = "%s_module" % workload_name,
+        src = "//tests/examples:mobilenetv1_tflite_test.mlir",
+        affinity_profile_name = "%s.affinity.json" % workload_name,
+        flags = _MOBILENETV1_TFLITE_FPGA_COMPILE_FLAGS + extra_flags,
+        highmem = use_highmem,
+        metrics_name = "%s.metrics.json" % workload_name,
+        tags = ["manual"],
+        deps = extra_deps,
+    )
+    for workload_name, use_highmem, extra_flags, extra_deps in _MOBILENETV1_TFLITE_FPGA_VARIANTS
+]
+
+[
+    coralnpu_workload(
+        name = "%s_workload" % workload_name,
+        affinity_profile = ":%s.affinity.json" % workload_name,
+        compiler_metrics = ":%s.metrics.json" % workload_name,
+        inputs = _MOBILENETV1_TFLITE_FPGA_INPUTS,
+        module = ":%s_module.vmfb" % workload_name,
+        run_module_flags = _MOBILENETV1_TFLITE_FPGA_RUN_FLAGS,
+        tags = ["manual"],
+        workload_name = workload_name,
+    )
+    for workload_name, _, _, _ in _MOBILENETV1_TFLITE_FPGA_VARIANTS
+]
+
+coralnpu_fpga_lab_tar(
+    name = "mobilenetv1_tflite_fpga_lab_tar",
+    tags = ["manual"],
+    workloads = [
+        ":latency_probe_i32_workload",
+    ] + [
+        ":%s_workload" % workload_name
+        for workload_name, _, _, _ in _MOBILENETV1_TFLITE_FPGA_VARIANTS
+    ],
+)

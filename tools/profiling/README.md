@@ -2,7 +2,8 @@
 
 This directory holds offline CoralNPU hardware profiling utilities built on top
 of the measurement primitives in [metrics/](../../metrics/README.md).
-Dependencies go strictly one way (`tools/profiling/` -> `metrics/tools/`).
+Dependencies go strictly one way (`tools/profiling/` -> `metrics/tools/`,
+`tests/examples/`).
 
 ## Hardware Memory-Latency Probe (`latency_probe_i32`)
 
@@ -20,3 +21,14 @@ bazel test --config=dev //tools/profiling:latency_probe_i32_test
 
 See [docs/design/profiling.md](../../docs/design/profiling.md) for the probe
 design and calibration formulas.
+
+## MobileNetV1 FPGA Lab Tarball (`mobilenetv1_tflite_fpga_lab_tar`)
+
+The `manual` target `//tools/profiling:mobilenetv1_tflite_fpga_lab_tar` bundles
+`:latency_probe_i32_workload` alongside portable forced-offload `8/32 KiB` and
+`highmem` (`1024 KiB`) INT8 `MobileNetV1 0.25` workloads (reusing
+`//tests/examples:mobilenetv1_tflite_test.mlir`):
+
+```shell
+bazel build --config=dev //tools/profiling:mobilenetv1_tflite_fpga_lab_tar
+```

@@ -38,6 +38,10 @@ def coralnpu_example_test(
         tags = []):
     """Exports, compiles, and verifies a CoralNPU AOT example under metrics gating.
 
+    Public macro outputs include `:<name>_mlir` (`:<name>.mlir`), allowing
+    downstream packages (such as `//tools/profiling`) to reuse the cached MLIR
+    export without duplicating the network-requiring export action.
+
     Args:
       name: Base name of the test target (and `<name>_update_baseline` when
         |baseline| is set).
