@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -26,7 +27,7 @@ import jax.numpy as jnp
 import numpy as np
 
 # ---------------------------------------------------------------------------
-# Fast RoPE, Einsum & Attention Monkey-Patching for CoralNPU
+# Fast RoPE, Einsum & Attention Monkey-Patching for CoreIntNPU
 # ---------------------------------------------------------------------------
 
 
@@ -78,7 +79,7 @@ def fast_rope(
 
 
 def patch_fast_rope():
-  """Monkey-patches Gemma RoPE, attention mask, and Einsum for CoralNPU."""
+  """Monkey-patches Gemma RoPE, attention mask, and Einsum for CoreIntNPU."""
   _pe.apply_rope = fast_rope
   _mod.apply_rope = fast_rope
   _mod.K_MASK = -1e4

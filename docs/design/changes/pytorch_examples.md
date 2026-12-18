@@ -12,13 +12,13 @@ The repository provides ahead-of-time (AOT) examples for JAX/Flax, Keras, and
 TFLite models in [`examples/`](../../../examples/), but has no PyTorch examples.
 IREE's C++ `input_torch` plugin is disabled in CMake
 ([`CMakeLists.txt`](../../../CMakeLists.txt)) and absent from IREE's Bazel
-build, and CoralNPU's preprocessing, Data Tightly-Coupled Memory (`DTCM`)
+build, and CoreIntNPU's preprocessing, Data Tightly-Coupled Memory (`DTCM`)
 tiling, and `16x16` Zvt matrix codegen require static-shape StableHLO or TOSA
 inputs.
 
 This change traces PyTorch `nn.Module` graphs on the host into StableHLO MLIR
 via `torch` and `torchax`, then compiles and runs `.vmfb` modules across
-CoralNPU (`coralnpu`) and host CPU (`local-sync`). It adds two AOT examples:
+CoreIntNPU (`coreintnpu`) and host CPU (`local-sync`). It adds two AOT examples:
 **`DeiT-Tiny`** (`facebook/deit-tiny-patch16-224`, single-pass Vision
 Transformer (`ViT`) classification) and **`SmolLM2-135M`**
 (`HuggingFaceTB/SmolLM2-135M-Instruct`, multi-turn Grouped-Query Attention
@@ -29,18 +29,18 @@ Transformer (`ViT`) classification) and **`SmolLM2-135M`**
     StableHLO on the host using the CUDA-free `torch` wheel (`whl/cpu`, for
     host-side export and weight loading) and `torchax`, without adding PyTorch
     runfiles to existing JAX/TFLite examples.
-  - Run `DeiT-Tiny` image classification across CoralNPU + host CPU on the
+  - Run `DeiT-Tiny` image classification across CoreIntNPU + host CPU on the
     default 32 KB DTCM build in CI (`atol=1e-2` vs. `reference.npy`).
   - Run 3-bucket (`16`-, `32`-, and `1`-token) `SmolLM2-135M` multi-turn chat
-    across CoralNPU + host CPU within the default 8 KB ITCM / 32 KB DTCM budget
+    across CoreIntNPU + host CPU within the default 8 KB ITCM / 32 KB DTCM budget
     with zero runtime weight transposes.
 - **Non-Goals**:
   - Enabling C++ `IREE_INPUT_TORCH` / `torch-mlir` plugins in `iree-compile`:
     host-side `torchax` tracing emits static StableHLO directly without new C++
     compiler dependencies.
-  - Dynamic sequence-length or dynamic-batch compilation: CoralNPU affinity
+  - Dynamic sequence-length or dynamic-batch compilation: CoreIntNPU affinity
     annotation, DTCM tiling, and Zvt codegen require static tensor dimensions.
-  - Direct PyTorch PJRT JIT execution via `libiree_pjrt_coralnpu_dylib.so`:
+  - Direct PyTorch PJRT JIT execution via `libiree_pjrt_coreintnpu_dylib.so`:
     deferred as a separate cross-component follow-up (`§4`).
 
 ---
@@ -50,7 +50,7 @@ Transformer (`ViT`) classification) and **`SmolLM2-135M`**
 An exporter script lifts an evaluation-mode `torch.nn.Module` on the host into a
 JAX-traceable `(params, apply_fn)` pair via `torchax` and emits static-shape
 StableHLO `.mlir`. `iree-compile` then compiles the `.mlir` into heterogeneous
-`local-sync` + `coralnpu` `.vmfb` modules executed through the IREE Python
+`local-sync` + `coreintnpu` `.vmfb` modules executed through the IREE Python
 runtime, documented in [`aot_examples.md`](../aot_examples.md) (indexed in
 [`INDEX.md`](../INDEX.md)). Below, `[M, K] @ [K, N]` denotes a 2D contraction of
 `M` rows and reduction `K` into `N` output columns, `B` batch size, and `L` step
@@ -87,8 +87,8 @@ across all encoder blocks. Reshaping the `16x16` patch `Conv2d` into
 `(B, 196, 768) @ (768, 192)` (since `ConvolutionToIGEMM` is inactive;
 [`matrix_codegen.md`](../matrix_codegen.md) §2.0) and slicing token `0`
 preserves host FP32 probabilities within rounding. On the default 32 KB DTCM
-build, CoralNPU output matches `reference.npy` within `atol=1e-2` under default
-`--coralnpu-fast-math`.
+build, CoreIntNPU output matches `reference.npy` within `atol=1e-2` under default
+`--coreintnpu-fast-math`.
 
 ### `SmolLM2-135M` Step & `(K, N)` Weights (`examples/smollm2-torch-aot/`)
 
@@ -96,7 +96,7 @@ build, CoralNPU output matches `reference.npy` within `atol=1e-2` under default
 `1536`, 9 Q and 3 KV heads of dim `64`). Zvt and `vecmat` contractions stream
 along `K` without promoting operands into DTCM, allocating at most one `4 KB`
 `workgroup_local_memory` scratch drain tile. Under default compiler flags
-(`24 KB` tile budget, `--coralnpu-fast-math`), all `1`-, `16`-, and `32`-token
+(`24 KB` tile budget, `--coreintnpu-fast-math`), all `1`-, `16`-, and `32`-token
 dispatches fit within the default 8 KB ITCM / 32 KB DTCM budget (`3,712 B` peak
 ITCM and `4 KB` `workgroup_local_memory`). Full `32x32` Zvt tiles (`8.1 KiB`
 modeled footprint) step down to `16x32` at an `8 KB` tile budget and `16x16` at
@@ -111,7 +111,7 @@ broadcast-multiply-add to avoid `stablehlo.concatenate` host fallbacks on
 `[49152, 576]` `embed_tokens` on host CPU as a contiguous row-wise reduction
 without `49152x576` weight transposes. Its `54.0 MiB` footprint
 (`49152 * 576 * 2 B`) exceeds the `16 MiB` non-Zvt I/O cap in
-`compiler/Transforms/CoralNPUAffinityAnnotation.cpp`.
+`compiler/Transforms/CoreIntNPUAffinityAnnotation.cpp`.
 Sequence-major `[1, 128, 3, 64]` KV caches update via `dynamic_update_slice` to
 match `gemma_common`, accepting per-layer `[128, 3, 64] -> [3, 128, 64]` cache
 transposes (`§4`).
@@ -178,7 +178,7 @@ transposes (`§4`).
   verify:
   - *Positive*: `deit_tiny_test` matches `reference.npy` (`atol=1e-2`) and
     `torch_examples_test` covers `torch_utils` and `DeiTTiny` (`B = 2`).
-  - *Negative / Fallback*: `test_deit_tiny.sh` asserts `Affinity: coralnpu` and
+  - *Negative / Fallback*: `test_deit_tiny.sh` asserts `Affinity: coreintnpu` and
     `Affinity: local`, and `torch_examples_test` checks `ValueError`/dunder
     rejections.
 
@@ -197,10 +197,10 @@ transposes (`§4`).
   `export_smollm2.py`, interactive `chat.py`, generalized `--full-history` help
   text in `gemma_common.py`, and verify via `test_chat.sh`:
   - *Positive*: `test_chat.sh` (`--dummy_weights` and `--cpu --dummy_weights`)
-    exports `16`/`32`/`1`-token `.mlir` steps, compiles CPU and CoralNPU
+    exports `16`/`32`/`1`-token `.mlir` steps, compiles CPU and CoreIntNPU
     `.vmfb`s, and completes 2-turn non-stop chat runs (`>= 2` `Model:` lines).
-  - *Negative / Fallback*: `test_chat.sh` asserts `Affinity: coralnpu` and
-    `Affinity: local` (in CoralNPU mode), zero `transpose_49152x576` dispatches
+  - *Negative / Fallback*: `test_chat.sh` asserts `Affinity: coreintnpu` and
+    `Affinity: local` (in CoreIntNPU mode), zero `transpose_49152x576` dispatches
     in compiled `.vmfb`s, and no `^ERROR:` lines in `chat.log`.
 - [ ] **Doc & Archive Sync (`README.md`, `examples/gemma_common/README.md`,
   `docs/design/aot_examples.md`)**: Update docs and `## 5. TODOs` in
@@ -219,5 +219,5 @@ transposes (`§4`).
       dispatches.
 - [ ] **PyTorch PJRT JIT Example via `torchax`** (`Buganizer 2161972` | `P3` |
       `examples/`, `pjrt_plugin/`): Run a `torchax`-wrapped `torch.nn.Module`
-      directly via `libiree_pjrt_coralnpu_dylib.so` without ahead-of-time
+      directly via `libiree_pjrt_coreintnpu_dylib.so` without ahead-of-time
       `.mlir` export.

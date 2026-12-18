@@ -1,46 +1,46 @@
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu \
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu \
 // RUN:   --compile-to=executable-sources %s -o %t.sources.mlir
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu \
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu \
 // RUN:   --compile-from=executable-sources \
 // RUN:   --compile-to=executable-configurations %t.sources.mlir \
 // RUN:   | FileCheck %s
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu \
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu \
 // RUN:   --compile-from=executable-sources \
 // RUN:   --compile-to=executable-configurations \
-// RUN:   --coralnpu-dtcm-buffers-per-operand=2 %t.sources.mlir \
+// RUN:   --coreintnpu-dtcm-buffers-per-operand=2 %t.sources.mlir \
 // RUN:   | FileCheck %s --check-prefix=DOUBLE
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu \
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu \
 // RUN:   --compile-from=executable-sources \
-// RUN:   --compile-to=executable-configurations --coralnpu-dtcm-size-kb=12 \
+// RUN:   --compile-to=executable-configurations --coreintnpu-dtcm-size-kb=12 \
 // RUN:   %t.sources.mlir 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=SMALL --implicit-check-not=warning:
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu \
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu \
 // RUN:   --compile-from=executable-sources \
-// RUN:   --compile-to=executable-configurations --coralnpu-dtcm-size-kb=1024 \
+// RUN:   --compile-to=executable-configurations --coreintnpu-dtcm-size-kb=1024 \
 // RUN:   %t.sources.mlir \
 // RUN:   | FileCheck %s --check-prefix=HIGHMEM
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu \
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu \
 // RUN:   --compile-to=executable-sources \
-// RUN:   --coralnpu-target-cpu-features=+m,+f,+zvl128b,+zve32f %s \
+// RUN:   --coreintnpu-target-cpu-features=+m,+f,+zvl128b,+zve32f %s \
 // RUN:   -o %t.nozvt.sources.mlir
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu \
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu \
 // RUN:   --compile-from=executable-sources \
 // RUN:   --compile-to=executable-configurations %t.nozvt.sources.mlir \
 // RUN:   | FileCheck %s --check-prefix=NOZVT
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu \
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu \
 // RUN:   --compile-from=executable-sources \
 // RUN:   --compile-to=executable-configurations \
-// RUN:   --coralnpu-stack-size-kb=16 --coralnpu-dtcm-reserve-kb=12 \
+// RUN:   --coreintnpu-stack-size-kb=16 --coreintnpu-dtcm-reserve-kb=12 \
 // RUN:   %t.nozvt.sources.mlir 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=SMALL_NOZVT \
 // RUN:     --implicit-check-not=warning:
 
-// CoralNPUTileSizeSelectionDTCM runs after LLVMCPUSelectLoweringStrategyPass.
+// CoreIntNPUTileSizeSelectionDTCM runs after LLVMCPUSelectLoweringStrategyPass.
 // It refines the vector tile sizes (Zvt or RVV), sets the DTCM tile sizes
 // (cache_parallel, cache_reduction), and sets the distribution tile sizes to
 // cache_parallel.
 // For an RVV contraction, the DTCM pass also sets promote_operands, so that
-// CoralNPUPromoteOperands copies the tiles to DTCM (promote_operands.mlir).
+// CoreIntNPUPromoteOperands copies the tiles to DTCM (promote_operands.mlir).
 //
 // The DTCM tile budget is the DTCM size minus the stack (4 KB) and the reserve
 // (4 KB), rounded down to 4 KB: 24 KB for the default 32 KB DTCM (CHECK and
@@ -52,7 +52,7 @@
 // contraction or a convolution that the Zvt asm can take is a Zvt root: it gets
 // Zvt vector tiles and no promotion. A Zvt root and a convolution stream their
 // reduction loops: the DTCM tile does not split them, and the input slices hold
-// one vector step of them. CoralNPUMatrixCodegen can also lower the vector
+// one vector step of them. CoreIntNPUMatrixCodegen can also lower the vector
 // tiles of an RVV contraction with Zvt asm. The footprint then also counts the
 // scratch tiles to which the asm drains the accumulators of a result that a
 // fused op reads.

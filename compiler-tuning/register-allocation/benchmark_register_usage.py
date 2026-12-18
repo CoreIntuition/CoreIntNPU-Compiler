@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -12,7 +13,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Dynamic register usage benchmarking and spill analysis script for CoralNPU.
+"""Dynamic register usage benchmarking and spill analysis script for CoreIntNPU.
 
 Analyzes generated JSON register allocation reports produced by Bazel rules,
 aggregates multi-dimensional statistics, performs root-cause diagnostic
@@ -27,7 +28,7 @@ import re
 import sys
 from pathlib import Path
 
-# Register utilization classification statuses based on CoralNPU 32-reg budget.
+# Register utilization classification statuses based on CoreIntNPU 32-reg budget.
 #  - <8 regs: Under-Utilized (potential for aggressive unrolling/tiling)
 #  - 8-16 regs: Moderate utilization
 #  - 17-32 regs: Optimal utilization
@@ -42,7 +43,7 @@ STATUS_HOST_NOT_NPU = "◻ HOST (Not NPU)"
 
 def parse_args():
   parser = argparse.ArgumentParser(
-      description="Benchmark & analyze CoralNPU register allocation & spills.")
+      description="Benchmark & analyze CoreIntNPU register allocation & spills.")
   parser.add_argument(
       "inputs",
       nargs="+",
@@ -348,7 +349,7 @@ def generate_markdown_report(stats, args=None):
   """Generates formatted markdown report with root-cause diagnosis."""
   total = stats["total_dispatches"]
   lines = [
-      "# CoralNPU Register Allocation & Spill Report\n",
+      "# CoreIntNPU Register Allocation & Spill Report\n",
       f"**Total Dispatches Analyzed**: {total}\n",
   ]
 

@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -41,7 +42,7 @@ def make_bundle(executable, dispatches, itcm_used=1000, dtcm_used=100):
   |dispatches| are (name, candidate, lowered) tuples.
   """
   return {
-      "schema": "coralnpu.metrics.v1",
+      "schema": "coreintnpu.metrics.v1",
       "executable": executable,
       "target": _TARGET,
       "dispatches": [{
@@ -79,7 +80,7 @@ def make_bundle(executable, dispatches, itcm_used=1000, dtcm_used=100):
 def make_record(executable, name, code="OK", simulator="mpact", **values):
   """Returns a runtime stats record; |values| are its optional keys."""
   record = {
-      "schema": "coralnpu.stats.v1",
+      "schema": "coreintnpu.stats.v1",
       "dispatch": {
           "executable": executable,
           "name": name,
@@ -107,8 +108,8 @@ def _write_fake_runner(path, record, extra_lines=()):
       "    --fail) fail=1 ;;",
       "  esac",
       "done",
-      "if [ -n \"${CORALNPU_STATS_FILE:-}\" ]; then",
-      f"  printf '%s\\n' '{record_json}' >> \"$CORALNPU_STATS_FILE\"",
+      "if [ -n \"${COREINTNPU_STATS_FILE:-}\" ]; then",
+      f"  printf '%s\\n' '{record_json}' >> \"$COREINTNPU_STATS_FILE\"",
       "fi",
       "exit ${fail:-0}",
   ]
@@ -708,7 +709,7 @@ class ReportTest(unittest.TestCase):
     """Tests CLI loading of concatenated bundles and JSON Lines stats."""
     with tempfile.TemporaryDirectory() as tmp:
       bundles_path = os.path.join(tmp, "bundles.json")
-      # The bundles one after the other, as with --coralnpu-dump-metrics-dir=-.
+      # The bundles one after the other, as with --coreintnpu-dump-metrics-dir=-.
       with open(bundles_path, "w") as f:
         f.write(json.dumps(make_bundle("a", [("d", True, True)]), indent=2))
         f.write("\n")
@@ -729,7 +730,7 @@ class ReportTest(unittest.TestCase):
       self.assertEqual(
           report.main([f"--compiler-metrics={os.path.join(tmp, 'missing')}"]),
           2)
-    self.assertEqual(merged["schema"], "coralnpu.report.v1")
+    self.assertEqual(merged["schema"], "coreintnpu.report.v1")
     self.assertEqual(merged["simulators"], ["mpact"])
     self.assertEqual(
         [executable["executable"] for executable in merged["executables"]],
@@ -750,8 +751,8 @@ class ReportTest(unittest.TestCase):
           extra_lines=(
               f"printf '%s\\n' \"$@\" > '{args_path}'",
               f"printf 'FORMAT=%s\\nCOLLECT=%s\\n' "
-              "\"${CORALNPU_STATS_FORMAT:-<UNSET>}\" "
-              f"\"${{CORALNPU_STATS_COLLECT:-<UNSET>}}\" > '{env_path}'",
+              "\"${COREINTNPU_STATS_FORMAT:-<UNSET>}\" "
+              f"\"${{COREINTNPU_STATS_COLLECT:-<UNSET>}}\" > '{env_path}'",
               "echo 'runner stdout line'",
               "echo 'runner stderr line' >&2",
           ),
@@ -793,7 +794,7 @@ class ReportTest(unittest.TestCase):
         runner_log = f.read()
       self.assertIn("runner stdout line", runner_log)
       self.assertIn("runner stderr line", runner_log)
-      # Relative --output-dir still injects an absolute CORALNPU_STATS_FILE so a
+      # Relative --output-dir still injects an absolute COREINTNPU_STATS_FILE so a
       # child runner that changes working directory writes to the expected file.
       rel_dir = os.path.relpath(tmp, os.getcwd())
       stats_file_capture = os.path.join(tmp, "stats_file_env.txt")
@@ -802,7 +803,7 @@ class ReportTest(unittest.TestCase):
           make_record("a", "d"),
           extra_lines=(
               "cd /",
-              f"printf '%s' \"$CORALNPU_STATS_FILE\" > '{stats_file_capture}'",
+              f"printf '%s' \"$COREINTNPU_STATS_FILE\" > '{stats_file_capture}'",
           ),
       )
       self.assertEqual(
@@ -841,7 +842,7 @@ class ReportTest(unittest.TestCase):
         json.dump(make_bundle("a", [("d", True, True)]), f)
       capture_path = os.path.join(tmp, "captures.jsonl")
       # Fake runner that records its simulator arg and key env vars, and emits
-      # a matching coralnpu.stats.v1 line for the canonical simulator.
+      # a matching coreintnpu.stats.v1 line for the canonical simulator.
       runner_path = os.path.join(tmp, "env_runner.sh")
       with open(runner_path, "w") as f:
         f.write("\n".join([
@@ -854,29 +855,29 @@ class ReportTest(unittest.TestCase):
             "done",
             f"printf '%s|%s|%s|%s|%s|%s|%s|%s|%s\\n' \\",
             "  \"$sim\" \\",
-            "  \"${CORALNPU_SIMULATOR:-<UNSET>}\" \\",
-            "  \"${CORALNPU_STATS_FORMAT:-<UNSET>}\" \\",
-            "  \"${CORALNPU_STATS_COLLECT:-<UNSET>}\" \\",
-            "  \"${CORALNPU_STATS_EXTRA:-<UNSET>}\" \\",
-            "  \"${CORALNPU_FPGA_SERIAL:-<UNSET>}\" \\",
+            "  \"${COREINTNPU_SIMULATOR:-<UNSET>}\" \\",
+            "  \"${COREINTNPU_STATS_FORMAT:-<UNSET>}\" \\",
+            "  \"${COREINTNPU_STATS_COLLECT:-<UNSET>}\" \\",
+            "  \"${COREINTNPU_STATS_EXTRA:-<UNSET>}\" \\",
+            "  \"${COREINTNPU_FPGA_SERIAL:-<UNSET>}\" \\",
             "  \"${RUNFILES_DIR:-<UNSET>}\" \\",
             "  \"${RUNFILES_MANIFEST_FILE:-<UNSET>}\" \\",
             f"  \"${{RUNFILES_MANIFEST_ONLY:-<UNSET>}}\" >> '{capture_path}'",
-            "printf '{\"schema\":\"coralnpu.stats.v1\","
+            "printf '{\"schema\":\"coreintnpu.stats.v1\","
             "\"dispatch\":{\"executable\":\"a\",\"name\":\"d\",\"ordinal\":0},"
             "\"backend\":{\"simulator\":\"%s\"},"
             "\"status\":{\"code\":\"OK\"}}\\n' \"$sim\" "
-            ">> \"$CORALNPU_STATS_FILE\"",
+            ">> \"$COREINTNPU_STATS_FILE\"",
         ]) + "\n")
       os.chmod(runner_path, 0o755)
 
       poisoned_env = {
-          "CORALNPU_SIMULATOR": "ambient_bad",
-          "CORALNPU_STATS_FORMAT": "pretty",
-          "CORALNPU_STATS_FILE": "/tmp/poison.jsonl",
-          "CORALNPU_STATS_COLLECT": "stack",
-          "CORALNPU_STATS_EXTRA": "poison",
-          "CORALNPU_FPGA_SERIAL": "NEXUS_7",
+          "COREINTNPU_SIMULATOR": "ambient_bad",
+          "COREINTNPU_STATS_FORMAT": "pretty",
+          "COREINTNPU_STATS_FILE": "/tmp/poison.jsonl",
+          "COREINTNPU_STATS_COLLECT": "stack",
+          "COREINTNPU_STATS_EXTRA": "poison",
+          "COREINTNPU_FPGA_SERIAL": "NEXUS_7",
           "RUNFILES_DIR": "/fake/runfiles",
           "RUNFILES_MANIFEST_FILE": "/fake/manifest",
           "RUNFILES_MANIFEST_ONLY": "1",
@@ -920,7 +921,7 @@ class ReportTest(unittest.TestCase):
       for sim in ("mpact", "verilator", "fpga"):
         self.assertTrue(os.path.exists(os.path.join(tmp, f"runner_{sim}.log")))
 
-      # Global empty --stats-collect= omits CORALNPU_STATS_COLLECT for all sims.
+      # Global empty --stats-collect= omits COREINTNPU_STATS_COLLECT for all sims.
       os.remove(capture_path)
       with mock.patch.dict(os.environ, poisoned_env):
         code = workload_report.main([
@@ -1827,7 +1828,7 @@ class ReportTest(unittest.TestCase):
       self.assertEqual(code, 0)
       with open(os.path.join(tmp, "out.json")) as f:
         doc = json.load(f)
-      self.assertEqual(doc["schema"], "coralnpu.report.v1")
+      self.assertEqual(doc["schema"], "coreintnpu.report.v1")
       self.assertEqual(doc["simulators"], ["mpact"])
 
 

@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,9 +18,9 @@ import json
 
 
 def make_mock_stats_record(executable, dispatch_name, simulator):
-  """Returns a valid coralnpu.stats.v1 JSON string for |simulator|."""
+  """Returns a valid coreintnpu.stats.v1 JSON string for |simulator|."""
   return json.dumps({
-      "schema": "coralnpu.stats.v1",
+      "schema": "coreintnpu.stats.v1",
       "dispatch": {
           "executable": executable,
           "name": dispatch_name,

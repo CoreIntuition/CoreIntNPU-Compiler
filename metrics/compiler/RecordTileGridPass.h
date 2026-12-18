@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -25,9 +26,9 @@
 // Standard library:
 #include <memory>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
-// Returns a pass that records, in the `coralnpu.metrics` attribute of each
+// Returns a pass that records, in the `coreintnpu.metrics` attribute of each
 // dispatch function (MetricsAttr.h), the tile grid of the root op as
 // `tile_grid {op, loops, workgroup, dtcm, vector, zvt_grid}`: the loop ranges
 // of the root op and its workgroup, DTCM and vector tile sizes, one per loop.
@@ -43,6 +44,6 @@ std::unique_ptr<InterfacePass<FunctionOpInterface>> createRecordTileGridPass();
 // Registers `RecordTileGridPass` with the MLIR pass registry.
 void registerRecordTileGridPass();
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
 
 #endif  // METRICS_COMPILER_RECORDTILEGRIDPASS_H_

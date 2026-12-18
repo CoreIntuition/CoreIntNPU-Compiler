@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -22,7 +23,7 @@ from tosa_converter_for_tflite import (
 )
 from examples import utils
 
-MODEL_URL = ("https://github.com/google-coral/coralnpu/raw/"
+MODEL_URL = ("https://github.com/CoreIntuition/CoreIntNPU/raw/"
              "4d82d87019790b061176893e254309f942bfb01e/"
              "tests/cocotb/tutorial/tfmicro/models/"
              "mobilenet_v1_0.25_224_int8_dummy.tflite")

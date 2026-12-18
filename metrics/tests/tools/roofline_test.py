@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -11,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Tests the CoralNPU roofline lower-bound and efficiency model."""
+"""Tests the CoreIntNPU roofline lower-bound and efficiency model."""
 
 import copy
 import unittest
@@ -35,7 +36,7 @@ def _gemm(dtype, m, n, k, b=1, acc_bits=32):
 
 
 def _raw_work(read_bytes=0, write_bytes=0, gemms=None, vector_ops=None):
-  """Returns one raw compiler `coralnpu.metrics.v1` `work` dict."""
+  """Returns one raw compiler `coreintnpu.metrics.v1` `work` dict."""
   work = {"read_bytes": read_bytes, "write_bytes": write_bytes}
   if gemms is not None:
     work["gemms"] = gemms
@@ -96,9 +97,9 @@ def _make_dispatch(name,
 
 
 def _make_report(dispatches, sim_summaries, zvt_summary, target=_ZVT_128):
-  """Returns a minimal `coralnpu.report.v1` dict for `attach_roofline` tests."""
+  """Returns a minimal `coreintnpu.report.v1` dict for `attach_roofline` tests."""
   return {
-      "schema": "coralnpu.report.v1",
+      "schema": "coreintnpu.report.v1",
       "target": dict(target),
       "simulators": list(sim_summaries),
       "dispatches": dispatches,

@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -115,12 +116,12 @@ def resolve_vmfb_path(
 
 
 def _create_context(cpu: bool) -> ireert.SystemContext:
-  """Creates a local-sync or multi-device (CPU + CoralNPU) SystemContext."""
+  """Creates a local-sync or multi-device (CPU + CoreIntNPU) SystemContext."""
   if cpu:
     return ireert.SystemContext(config=ireert.Config("local-sync"))
   instance = ireert.VmInstance()
   cpu_device = ireert.get_device("local-sync")
-  npu_device = ireert.get_device("coralnpu")
+  npu_device = ireert.get_device("coreintnpu")
   hal = ireert.create_hal_module(instance, devices=[cpu_device, npu_device])
   config = types.SimpleNamespace(device=cpu_device,
                                  vm_instance=instance,
@@ -140,7 +141,7 @@ def load_step_funcs(
   script_dir = os.path.dirname(os.path.abspath(script_file))
   example_dir = os.path.join("examples", os.path.basename(script_dir))
   primary = f"{stem}_cpu.vmfb" if cpu else f"{stem}.vmfb"
-  fallback = None if cpu else f"{stem}_coralnpu.vmfb"
+  fallback = None if cpu else f"{stem}_coreintnpu.vmfb"
   main_path = resolve_vmfb_path(vmfb_path, primary, fallback, example_dir,
                                 script_dir)
   step_paths = [(common.SEQ_LEN, main_path)]
@@ -149,7 +150,7 @@ def load_step_funcs(
     if p is not None:
       step_paths.append((seq_len, resolve_vmfb_path(p)))
   ctx = _create_context(cpu)
-  mode = "local-sync" if cpu else "CPU + CoralNPU"
+  mode = "local-sync" if cpu else "CPU + CoreIntNPU"
   steps = {}
   for seq_len, path in step_paths:
     print(f"Loading {path} ({mode})...")

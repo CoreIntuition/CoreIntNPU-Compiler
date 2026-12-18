@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -14,12 +15,12 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(coralnpu_crt LANGUAGES C CXX ASM)
+project(coreintnpu_crt LANGUAGES C CXX ASM)
 
 # Generate linker scripts without modifying the upstream template.
-function(generate_coralnpu_linker_script out_file itcm_length dtcm_origin dtcm_length csr_origin)
+function(generate_coreintnpu_linker_script out_file itcm_length dtcm_origin dtcm_length csr_origin)
   file(READ
-    "${CMAKE_CURRENT_LIST_DIR}/../third_party/coralnpu/toolchain/coralnpu_tcm.ld.tpl"
+    "${CMAKE_CURRENT_LIST_DIR}/../third_party/coreintnpu/toolchain/coreintnpu_tcm.ld.tpl"
     script
   )
 
@@ -40,29 +41,29 @@ function(generate_coralnpu_linker_script out_file itcm_length dtcm_origin dtcm_l
   file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/${out_file}" "${script}")
 endfunction()
 
-generate_coralnpu_linker_script("coralnpu_tcm.ld" "8" "0x00010000" "32" "0x00030000")
-generate_coralnpu_linker_script("coralnpu_tcm_highmem.ld" "1024" "0x00100000" "1024" "0x00200000")
+generate_coreintnpu_linker_script("coreintnpu_tcm.ld" "8" "0x00010000" "32" "0x00030000")
+generate_coreintnpu_linker_script("coreintnpu_tcm_highmem.ld" "1024" "0x00100000" "1024" "0x00200000")
 
-add_library(coralnpu_crt STATIC
-  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coralnpu/toolchain/crt/crt.S"
-  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coralnpu/toolchain/crt/coralnpu_start.S"
-  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coralnpu/toolchain/crt/coralnpu_exceptions.cc"
-  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coralnpu/toolchain/crt/cxx_guards.cc"
-  coralnpu_dma.c
+add_library(coreintnpu_crt STATIC
+  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coreintnpu/toolchain/crt/crt.S"
+  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coreintnpu/toolchain/crt/coreintnpu_start.S"
+  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coreintnpu/toolchain/crt/coreintnpu_exceptions.cc"
+  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coreintnpu/toolchain/crt/cxx_guards.cc"
+  coreintnpu_dma.c
 )
 
-add_library(coralnpu_iree STATIC
-  coralnpu_main.c
+add_library(coreintnpu_iree STATIC
+  coreintnpu_main.c
 )
 
-target_include_directories(coralnpu_iree
+target_include_directories(coreintnpu_iree
   PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/../third_party/iree/runtime/src"
 )
 
 foreach(target
-    coralnpu_crt
-    coralnpu_iree
+    coreintnpu_crt
+    coreintnpu_iree
 )
   target_include_directories(${target}
     PRIVATE

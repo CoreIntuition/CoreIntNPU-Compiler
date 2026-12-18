@@ -1,4 +1,4 @@
-// RUN: iree-opt --pass-pipeline='builtin.module(func.func(coralnpu-approximate-math))' %s | FileCheck %s
+// RUN: iree-opt --pass-pipeline='builtin.module(func.func(coreintnpu-approximate-math))' %s | FileCheck %s
 
 // CHECK-LABEL: func.func @fast_tanh
 // CHECK: %[[X:.*]] = arith.extf %arg0 : vector<16xbf16> to vector<16xf32>

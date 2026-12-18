@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -19,7 +20,7 @@ set(LINALG_MANUAL_PATTERNS
 )
 
 foreach(TYPE f32 bf16 i16 i32 i8)
-  coralnpu_add_static_check_tests(
+  coreintnpu_add_static_check_tests(
     TYPE ${TYPE}
     COMPILER_FLAGS ${_COMMON_COMPILER_FLAGS}
     RUNNER_ARGS ${_COMMON_RUNNER_ARGS}
@@ -27,5 +28,5 @@ foreach(TYPE f32 bf16 i16 i32 i8)
   )
 endforeach()
 
-coralnpu_check_generated_sync_test()
+coreintnpu_check_generated_sync_test()
 

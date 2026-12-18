@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -37,7 +38,7 @@ typedef struct stats_range_t {
 
 // Aggregated statistics of one exported function, or of all exports combined
 // for the grand-total row.
-struct iree_hal_coralnpu_stats_entry_t {
+struct iree_hal_coreintnpu_stats_entry_t {
   // Stored after the entry in the same allocation (empty on totals).
   iree_string_view_t executable_name;
   iree_string_view_t export_name;
@@ -55,9 +56,9 @@ struct iree_hal_coralnpu_stats_entry_t {
   uint32_t stack_peak_max;
   bool stack_overflow;
   uint64_t inst_mix_count;
-  iree_hal_coralnpu_inst_mix_t inst_mix;
+  iree_hal_coreintnpu_inst_mix_t inst_mix;
   uint64_t mem_traffic_count;
-  iree_hal_coralnpu_mem_traffic_t mem_traffic;
+  iree_hal_coreintnpu_mem_traffic_t mem_traffic;
 };
 
 // Inclusive column span [lo, hi] sharing one two-row banner header.
@@ -100,35 +101,35 @@ static const stats_col_group_t kMainGroups[] = {
 };
 
 // Numeric columns of the Instruction mix sub-table (total + 11 ISA buckets).
-#define INST_COL_COUNT (1 + IREE_HAL_CORALNPU_INST_CLASS_COUNT)
+#define INST_COL_COUNT (1 + IREE_HAL_COREINTNPU_INST_CLASS_COUNT)
 
 static const char *const kInstHeaders[INST_COL_COUNT] = {
     [0] = "total",
-    [1 + IREE_HAL_CORALNPU_INST_ZVT_MAC] = "mac",
-    [1 + IREE_HAL_CORALNPU_INST_ZVT_MOVE] = "move",
-    [1 + IREE_HAL_CORALNPU_INST_ZVT_CONFIG] = "cfg",
-    [1 + IREE_HAL_CORALNPU_INST_RVV_COMPUTE] = "cmp",
-    [1 + IREE_HAL_CORALNPU_INST_RVV_LOAD] = "ld",
-    [1 + IREE_HAL_CORALNPU_INST_RVV_STORE] = "st",
-    [1 + IREE_HAL_CORALNPU_INST_RVV_CONFIG] = "cfg",
-    [1 + IREE_HAL_CORALNPU_INST_SCALAR_COMPUTE] = "cmp",
-    [1 + IREE_HAL_CORALNPU_INST_SCALAR_LOAD] = "ld",
-    [1 + IREE_HAL_CORALNPU_INST_SCALAR_STORE] = "st",
-    [1 + IREE_HAL_CORALNPU_INST_SCALAR_OTHER] = "oth",
+    [1 + IREE_HAL_COREINTNPU_INST_ZVT_MAC] = "mac",
+    [1 + IREE_HAL_COREINTNPU_INST_ZVT_MOVE] = "move",
+    [1 + IREE_HAL_COREINTNPU_INST_ZVT_CONFIG] = "cfg",
+    [1 + IREE_HAL_COREINTNPU_INST_RVV_COMPUTE] = "cmp",
+    [1 + IREE_HAL_COREINTNPU_INST_RVV_LOAD] = "ld",
+    [1 + IREE_HAL_COREINTNPU_INST_RVV_STORE] = "st",
+    [1 + IREE_HAL_COREINTNPU_INST_RVV_CONFIG] = "cfg",
+    [1 + IREE_HAL_COREINTNPU_INST_SCALAR_COMPUTE] = "cmp",
+    [1 + IREE_HAL_COREINTNPU_INST_SCALAR_LOAD] = "ld",
+    [1 + IREE_HAL_COREINTNPU_INST_SCALAR_STORE] = "st",
+    [1 + IREE_HAL_COREINTNPU_INST_SCALAR_OTHER] = "oth",
 };
 
 static const stats_col_group_t kInstGroups[] = {
-    {"zvt", 1 + IREE_HAL_CORALNPU_INST_ZVT_MAC,
-     1 + IREE_HAL_CORALNPU_INST_ZVT_CONFIG},
-    {"rvv", 1 + IREE_HAL_CORALNPU_INST_RVV_COMPUTE,
-     1 + IREE_HAL_CORALNPU_INST_RVV_CONFIG},
-    {"scalar", 1 + IREE_HAL_CORALNPU_INST_SCALAR_COMPUTE,
-     1 + IREE_HAL_CORALNPU_INST_SCALAR_OTHER},
+    {"zvt", 1 + IREE_HAL_COREINTNPU_INST_ZVT_MAC,
+     1 + IREE_HAL_COREINTNPU_INST_ZVT_CONFIG},
+    {"rvv", 1 + IREE_HAL_COREINTNPU_INST_RVV_COMPUTE,
+     1 + IREE_HAL_COREINTNPU_INST_RVV_CONFIG},
+    {"scalar", 1 + IREE_HAL_COREINTNPU_INST_SCALAR_COMPUTE,
+     1 + IREE_HAL_COREINTNPU_INST_SCALAR_OTHER},
 };
 
 // Numeric columns of the Memory traffic sub-table (rd/wr for each of 4
 // regions).
-#define MEM_COL_COUNT (2 * IREE_HAL_CORALNPU_MEM_REGION_COUNT)
+#define MEM_COL_COUNT (2 * IREE_HAL_COREINTNPU_MEM_REGION_COUNT)
 
 static const char *const kMemHeaders[MEM_COL_COUNT] = {
     "rd", "wr", "rd", "wr", "rd", "wr", "rd", "wr",
@@ -155,8 +156,8 @@ typedef struct stats_table_layout_t {
 
 // Merges |src| into |dst| using monoidal sum, range, and max reductions so
 // per-export recording and grand-total rollups share one reduction path.
-static void entry_merge(iree_hal_coralnpu_stats_entry_t *dst,
-                        const iree_hal_coralnpu_stats_entry_t *src) {
+static void entry_merge(iree_hal_coreintnpu_stats_entry_t *dst,
+                        const iree_hal_coreintnpu_stats_entry_t *src) {
   dst->dispatch_count += src->dispatch_count;
   dst->failure_count += src->failure_count;
   // Skip empty ranges so zero-initialized bounds do not corrupt min/max.
@@ -185,11 +186,11 @@ static void entry_merge(iree_hal_coralnpu_stats_entry_t *dst,
   dst->stack_peak_max = iree_max(dst->stack_peak_max, src->stack_peak_max);
   dst->stack_overflow = dst->stack_overflow || src->stack_overflow;
   dst->inst_mix_count += src->inst_mix_count;
-  for (int i = 0; i < IREE_HAL_CORALNPU_INST_CLASS_COUNT; ++i) {
+  for (int i = 0; i < IREE_HAL_COREINTNPU_INST_CLASS_COUNT; ++i) {
     dst->inst_mix.counts[i] += src->inst_mix.counts[i];
   }
   dst->mem_traffic_count += src->mem_traffic_count;
-  for (int i = 0; i < IREE_HAL_CORALNPU_MEM_REGION_COUNT; ++i) {
+  for (int i = 0; i < IREE_HAL_COREINTNPU_MEM_REGION_COUNT; ++i) {
     dst->mem_traffic.regions[i].read_bytes +=
         src->mem_traffic.regions[i].read_bytes;
     dst->mem_traffic.regions[i].write_bytes +=
@@ -199,11 +200,11 @@ static void entry_merge(iree_hal_coralnpu_stats_entry_t *dst,
 
 // Returns the entry for |info|, creating it in first-seen order if needed.
 static iree_status_t find_or_add_entry(
-    iree_hal_coralnpu_stats_pretty_t *pretty,
-    const iree_hal_coralnpu_dispatch_info_t *info,
-    iree_hal_coralnpu_stats_entry_t **out_entry) {
+    iree_hal_coreintnpu_stats_pretty_t *pretty,
+    const iree_hal_coreintnpu_dispatch_info_t *info,
+    iree_hal_coreintnpu_stats_entry_t **out_entry) {
   for (iree_host_size_t i = 0; i < pretty->entry_count; ++i) {
-    iree_hal_coralnpu_stats_entry_t *e = pretty->entries[i];
+    iree_hal_coreintnpu_stats_entry_t *e = pretty->entries[i];
     if (e->export_ordinal == info->export_ordinal &&
         iree_string_view_equal(e->export_name, info->export_name) &&
         iree_string_view_equal(e->executable_name, info->executable_name)) {
@@ -219,7 +220,7 @@ static iree_status_t find_or_add_entry(
         (void **)&pretty->entries));
   }
 
-  iree_hal_coralnpu_stats_entry_t *e = NULL;
+  iree_hal_coreintnpu_stats_entry_t *e = NULL;
   IREE_RETURN_IF_ERROR(iree_allocator_malloc_with_trailing(
       pretty->host_allocator, sizeof(*e),
       info->executable_name.size + info->export_name.size, (void **)&e));
@@ -352,7 +353,7 @@ static iree_status_t append_cell(iree_string_builder_t *b, int gap, int width,
 
 // Appends the trailing row label: "(total)" or "<executable>::<export>".
 static iree_status_t append_row_label(iree_string_builder_t *b,
-                                      const iree_hal_coralnpu_stats_entry_t *e,
+                                      const iree_hal_coreintnpu_stats_entry_t *e,
                                       bool is_total) {
   if (is_total) return iree_string_builder_append_cstring(b, "  (total)\n");
   IREE_RETURN_IF_ERROR(iree_string_builder_append_cstring(b, "  "));
@@ -363,10 +364,10 @@ static iree_status_t append_row_label(iree_string_builder_t *b,
 }
 
 // Row measurement and rendering hooks for the shared two-pass table driver.
-typedef void (*stats_measure_row_fn_t)(const iree_hal_coralnpu_stats_entry_t *e,
+typedef void (*stats_measure_row_fn_t)(const iree_hal_coreintnpu_stats_entry_t *e,
                                        bool is_total, int *widths);
 typedef iree_status_t (*stats_append_row_fn_t)(
-    iree_string_builder_t *b, const iree_hal_coralnpu_stats_entry_t *e,
+    iree_string_builder_t *b, const iree_hal_coreintnpu_stats_entry_t *e,
     bool is_total, const stats_table_layout_t *layout);
 
 // Runs the two-pass dynamic-width layout and formats one grouped table section
@@ -375,8 +376,8 @@ typedef iree_status_t (*stats_append_row_fn_t)(
 static iree_status_t format_table_section(
     iree_string_builder_t *b, const char *title_line,
     const char *const *headers, int col_count, const stats_col_group_t *groups,
-    int group_count, const iree_hal_coralnpu_stats_pretty_t *pretty,
-    const iree_hal_coralnpu_stats_entry_t *totals,
+    int group_count, const iree_hal_coreintnpu_stats_pretty_t *pretty,
+    const iree_hal_coreintnpu_stats_entry_t *totals,
     stats_measure_row_fn_t measure_row, stats_append_row_fn_t append_row) {
   stats_table_layout_t layout;
   for (int i = 0; i < col_count; ++i) {
@@ -401,7 +402,7 @@ static iree_status_t format_table_section(
 }
 
 // Updates |widths| with the rendered widths of one main-table row.
-static void measure_main_row(const iree_hal_coralnpu_stats_entry_t *e,
+static void measure_main_row(const iree_hal_coreintnpu_stats_entry_t *e,
                              bool is_total, int *widths) {
   const bool has_cycles = e->cycles_total.count == e->dispatch_count;
   const bool has_kcycles = e->cycles_kernel.count == e->dispatch_count;
@@ -450,7 +451,7 @@ static void measure_main_row(const iree_hal_coralnpu_stats_entry_t *e,
 
 // Appends one main-table row for |e|.
 static iree_status_t append_main_row(iree_string_builder_t *b,
-                                     const iree_hal_coralnpu_stats_entry_t *e,
+                                     const iree_hal_coreintnpu_stats_entry_t *e,
                                      bool is_total,
                                      const stats_table_layout_t *layout) {
   const int *w = layout->widths;
@@ -520,21 +521,21 @@ static iree_status_t append_main_row(iree_string_builder_t *b,
 }
 
 // Returns the sum across all 11 instruction-mix buckets of |mix|.
-static uint64_t inst_mix_total(const iree_hal_coralnpu_inst_mix_t *mix) {
+static uint64_t inst_mix_total(const iree_hal_coreintnpu_inst_mix_t *mix) {
   uint64_t total = 0;
-  for (int i = 0; i < IREE_HAL_CORALNPU_INST_CLASS_COUNT; ++i) {
+  for (int i = 0; i < IREE_HAL_COREINTNPU_INST_CLASS_COUNT; ++i) {
     total += mix->counts[i];
   }
   return total;
 }
 
 // Updates |widths| with the rendered widths of one Instruction mix row.
-static void measure_inst_row(const iree_hal_coralnpu_stats_entry_t *e,
+static void measure_inst_row(const iree_hal_coreintnpu_stats_entry_t *e,
                              bool is_total, int *widths) {
   (void)is_total;
   if (e->inst_mix_count != e->dispatch_count) return;
   widths[0] = iree_max(widths[0], uint64_width(inst_mix_total(&e->inst_mix)));
-  for (int i = 0; i < IREE_HAL_CORALNPU_INST_CLASS_COUNT; ++i) {
+  for (int i = 0; i < IREE_HAL_COREINTNPU_INST_CLASS_COUNT; ++i) {
     widths[i + 1] =
         iree_max(widths[i + 1], uint64_width(e->inst_mix.counts[i]));
   }
@@ -542,14 +543,14 @@ static void measure_inst_row(const iree_hal_coralnpu_stats_entry_t *e,
 
 // Appends one Instruction mix sub-table row for |e|.
 static iree_status_t append_inst_row(iree_string_builder_t *b,
-                                     const iree_hal_coralnpu_stats_entry_t *e,
+                                     const iree_hal_coreintnpu_stats_entry_t *e,
                                      bool is_total,
                                      const stats_table_layout_t *layout) {
   // Atomic completeness: show all 12 cells only when every dispatch reported.
   const bool valid = e->inst_mix_count == e->dispatch_count;
   IREE_RETURN_IF_ERROR(append_cell(b, layout->gaps[0], layout->widths[0], valid,
                                    valid ? inst_mix_total(&e->inst_mix) : 0));
-  for (int i = 0; i < IREE_HAL_CORALNPU_INST_CLASS_COUNT; ++i) {
+  for (int i = 0; i < IREE_HAL_COREINTNPU_INST_CLASS_COUNT; ++i) {
     const int col = i + 1;
     IREE_RETURN_IF_ERROR(append_cell(b, layout->gaps[col], layout->widths[col],
                                      valid, e->inst_mix.counts[i]));
@@ -558,11 +559,11 @@ static iree_status_t append_inst_row(iree_string_builder_t *b,
 }
 
 // Updates |widths| with the rendered widths of one Memory traffic row.
-static void measure_mem_row(const iree_hal_coralnpu_stats_entry_t *e,
+static void measure_mem_row(const iree_hal_coreintnpu_stats_entry_t *e,
                             bool is_total, int *widths) {
   (void)is_total;
   if (e->mem_traffic_count != e->dispatch_count) return;
-  for (int i = 0; i < IREE_HAL_CORALNPU_MEM_REGION_COUNT; ++i) {
+  for (int i = 0; i < IREE_HAL_COREINTNPU_MEM_REGION_COUNT; ++i) {
     widths[2 * i] = iree_max(
         widths[2 * i], uint64_width(e->mem_traffic.regions[i].read_bytes));
     widths[2 * i + 1] = iree_max(
@@ -572,12 +573,12 @@ static void measure_mem_row(const iree_hal_coralnpu_stats_entry_t *e,
 
 // Appends one Memory traffic sub-table row for |e|.
 static iree_status_t append_mem_row(iree_string_builder_t *b,
-                                    const iree_hal_coralnpu_stats_entry_t *e,
+                                    const iree_hal_coreintnpu_stats_entry_t *e,
                                     bool is_total,
                                     const stats_table_layout_t *layout) {
   // Atomic completeness: show all 8 cells only when every dispatch reported.
   const bool valid = e->mem_traffic_count == e->dispatch_count;
-  for (int i = 0; i < IREE_HAL_CORALNPU_MEM_REGION_COUNT; ++i) {
+  for (int i = 0; i < IREE_HAL_COREINTNPU_MEM_REGION_COUNT; ++i) {
     const int rd_col = 2 * i;
     const int wr_col = rd_col + 1;
     IREE_RETURN_IF_ERROR(append_cell(b, layout->gaps[rd_col],
@@ -590,15 +591,15 @@ static iree_status_t append_mem_row(iree_string_builder_t *b,
   return append_row_label(b, e, is_total);
 }
 
-void iree_hal_coralnpu_stats_pretty_initialize(
+void iree_hal_coreintnpu_stats_pretty_initialize(
     iree_allocator_t host_allocator,
-    iree_hal_coralnpu_stats_pretty_t *out_pretty) {
+    iree_hal_coreintnpu_stats_pretty_t *out_pretty) {
   memset(out_pretty, 0, sizeof(*out_pretty));
   out_pretty->host_allocator = host_allocator;
 }
 
-void iree_hal_coralnpu_stats_pretty_deinitialize(
-    iree_hal_coralnpu_stats_pretty_t *pretty) {
+void iree_hal_coreintnpu_stats_pretty_deinitialize(
+    iree_hal_coreintnpu_stats_pretty_t *pretty) {
   if (!pretty) return;
   for (iree_host_size_t i = 0; i < pretty->entry_count; ++i) {
     iree_allocator_free(pretty->host_allocator, pretty->entries[i]);
@@ -607,57 +608,57 @@ void iree_hal_coralnpu_stats_pretty_deinitialize(
   memset(pretty, 0, sizeof(*pretty));
 }
 
-iree_status_t iree_hal_coralnpu_stats_pretty_record(
-    iree_hal_coralnpu_stats_pretty_t *pretty,
-    const iree_hal_coralnpu_dispatch_info_t *info,
-    const iree_hal_coralnpu_dispatch_stats_t *dispatch_stats,
+iree_status_t iree_hal_coreintnpu_stats_pretty_record(
+    iree_hal_coreintnpu_stats_pretty_t *pretty,
+    const iree_hal_coreintnpu_dispatch_info_t *info,
+    const iree_hal_coreintnpu_dispatch_stats_t *dispatch_stats,
     iree_status_code_t status_code) {
   IREE_ASSERT_ARGUMENT(pretty);
   IREE_ASSERT_ARGUMENT(info);
   IREE_ASSERT_ARGUMENT(dispatch_stats);
 
-  iree_hal_coralnpu_stats_entry_t *e = NULL;
+  iree_hal_coreintnpu_stats_entry_t *e = NULL;
   IREE_RETURN_IF_ERROR(find_or_add_entry(pretty, info, &e));
 
-  iree_hal_coralnpu_stats_entry_t delta = {
+  iree_hal_coreintnpu_stats_entry_t delta = {
       .dispatch_count = 1,
       .failure_count = status_code != IREE_STATUS_OK ? 1 : 0,
   };
   const uint32_t valid = dispatch_stats->valid_fields;
   if (iree_all_bits_set(valid,
-                        IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL)) {
+                        IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_TOTAL)) {
     delta.cycles_total = (stats_range_t){1, dispatch_stats->cycles_total,
                                          dispatch_stats->cycles_total,
                                          dispatch_stats->cycles_total};
   }
   if (iree_all_bits_set(valid,
-                        IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_CYCLES_KERNEL)) {
+                        IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_CYCLES_KERNEL)) {
     delta.cycles_kernel = (stats_sum_t){1, dispatch_stats->cycles_kernel};
   }
   if (iree_all_bits_set(
-          valid, IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INSTRET_KERNEL)) {
+          valid, IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INSTRET_KERNEL)) {
     delta.instret_kernel = (stats_sum_t){1, dispatch_stats->instret_kernel};
   }
-  const iree_hal_coralnpu_memory_stats_t *m = &dispatch_stats->memory;
-  if (iree_all_bits_set(valid, IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEMORY)) {
+  const iree_hal_coreintnpu_memory_stats_t *m = &dispatch_stats->memory;
+  if (iree_all_bits_set(valid, IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEMORY)) {
     delta.memory_count = 1;
     delta.itcm_used_max = m->itcm.used;
     delta.dtcm_used_max = m->dtcm.used;
     delta.heap_used_max = m->heap.used;
   }
   if (iree_all_bits_set(valid,
-                        IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_STACK_PEAK)) {
+                        IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_STACK_PEAK)) {
     delta.stack_peak_count = 1;
     delta.stack_peak_max = m->stack.used;
     delta.stack_overflow = m->stack_overflow;
   }
   if (iree_all_bits_set(valid,
-                        IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_INST_MIX)) {
+                        IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_INST_MIX)) {
     delta.inst_mix_count = 1;
     delta.inst_mix = dispatch_stats->inst_mix;
   }
   if (iree_all_bits_set(valid,
-                        IREE_HAL_CORALNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC)) {
+                        IREE_HAL_COREINTNPU_DISPATCH_STATS_FIELD_MEM_TRAFFIC)) {
     delta.mem_traffic_count = 1;
     delta.mem_traffic = dispatch_stats->mem_traffic;
   }
@@ -665,15 +666,15 @@ iree_status_t iree_hal_coralnpu_stats_pretty_record(
   return iree_ok_status();
 }
 
-iree_status_t iree_hal_coralnpu_stats_pretty_format(
+iree_status_t iree_hal_coreintnpu_stats_pretty_format(
     iree_string_view_t backend_name,
-    const iree_hal_coralnpu_stats_pretty_t *pretty,
+    const iree_hal_coreintnpu_stats_pretty_t *pretty,
     iree_string_builder_t *out_builder) {
   IREE_ASSERT_ARGUMENT(pretty);
   IREE_ASSERT_ARGUMENT(out_builder);
 
   IREE_RETURN_IF_ERROR(iree_string_builder_append_cstring(
-      out_builder, "CoralNPU dispatch stats (backend: "));
+      out_builder, "CoreIntNPU dispatch stats (backend: "));
   IREE_RETURN_IF_ERROR(append_sv(out_builder, backend_name));
   IREE_RETURN_IF_ERROR(iree_string_builder_append_cstring(out_builder, ")\n"));
 
@@ -682,7 +683,7 @@ iree_status_t iree_hal_coralnpu_stats_pretty_format(
                                               "  (no dispatches)\n");
   }
 
-  iree_hal_coralnpu_stats_entry_t totals;
+  iree_hal_coreintnpu_stats_entry_t totals;
   memset(&totals, 0, sizeof(totals));
   for (iree_host_size_t i = 0; i < pretty->entry_count; ++i) {
     entry_merge(&totals, pretty->entries[i]);

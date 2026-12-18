@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -11,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Multi-file py_binary mock runner for coralnpu_metrics_gate integration tests."""
+"""Multi-file py_binary mock runner for coreintnpu_metrics_gate integration tests."""
 
 import argparse
 import os
@@ -21,7 +22,7 @@ from metrics.tests.tools import mock_py_runner_helper
 
 
 def main():
-  """Verifies $(rootpath) data, CORALNPU_STATS_*, and PYTHONPATH isolation."""
+  """Verifies $(rootpath) data, COREINTNPU_STATS_*, and PYTHONPATH isolation."""
   parser = argparse.ArgumentParser()
   parser.add_argument("--data-file", required=True)
   parser.add_argument("--simulator", required=True)
@@ -39,13 +40,13 @@ def main():
     print(f"unexpected data payload: {payload!r}", file=sys.stderr)
     return 1
 
-  if os.environ.get("CORALNPU_STATS_FORMAT") != "json":
-    print("missing CORALNPU_STATS_FORMAT=json", file=sys.stderr)
+  if os.environ.get("COREINTNPU_STATS_FORMAT") != "json":
+    print("missing COREINTNPU_STATS_FORMAT=json", file=sys.stderr)
     return 1
-  if os.environ.get("CORALNPU_STATS_COLLECT", "") != args.expected_collect:
+  if os.environ.get("COREINTNPU_STATS_COLLECT", "") != args.expected_collect:
     print(
-        f"unexpected CORALNPU_STATS_COLLECT: "
-        f"{os.environ.get('CORALNPU_STATS_COLLECT')!r}",
+        f"unexpected COREINTNPU_STATS_COLLECT: "
+        f"{os.environ.get('COREINTNPU_STATS_COLLECT')!r}",
         file=sys.stderr,
     )
     return 1
@@ -67,9 +68,9 @@ def main():
     )
     return 1
 
-  stats_file = os.environ.get("CORALNPU_STATS_FILE")
+  stats_file = os.environ.get("COREINTNPU_STATS_FILE")
   if not stats_file:
-    print("missing CORALNPU_STATS_FILE", file=sys.stderr)
+    print("missing COREINTNPU_STATS_FILE", file=sys.stderr)
     return 1
 
   record = mock_py_runner_helper.make_mock_stats_record("mock_exe",

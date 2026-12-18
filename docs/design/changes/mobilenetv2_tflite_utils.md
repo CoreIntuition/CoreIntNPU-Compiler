@@ -9,9 +9,9 @@
 
 ## 1. Summary & Motivation
 
-Most CoralNPU ahead-of-time (AOT) examples share
+Most CoreIntNPU ahead-of-time (AOT) examples share
 [`examples/utils.py`](../../../examples/utils.py) and run automated MPACT
-checks through `coralnpu_example_test` in
+checks through `coreintnpu_example_test` in
 [`tests/examples/BUILD.bazel`](../../../tests/examples/BUILD.bazel). Today,
 `examples/mobilenetv2-tflite-aot/` hand-rolls both export and inference. Its
 exporter
@@ -31,7 +31,7 @@ This change migrates `examples/mobilenetv2-tflite-aot/` onto `//examples:utils`,
 matching the TFLite pattern in `examples/mobilenetv1-tflite-aot/`. We stage the
 downloaded `.tflite` archive in a temporary directory and emit TOSA MLIR
 bytecode to `--output`. We then route VMFB loading and result checking through
-shared helpers and wire an automated `coralnpu_example_test` target against an
+shared helpers and wire an automated `coreintnpu_example_test` target against an
 independent host-FP32 `reference.npy`.
 
 - **Goals**:
@@ -39,7 +39,7 @@ independent host-FP32 `reference.npy`.
     path without leaving untracked `.tflite` files in the git worktree.
   - Expose the uniform `//examples:utils` inference CLI with consistent 0..999
     ImageNet indices across online and offline display paths.
-  - Verify CoralNPU MPACT inference automatically via `coralnpu_example_test`
+  - Verify CoreIntNPU MPACT inference automatically via `coreintnpu_example_test`
     against an independent host-FP32 `reference.npy` covering all 1001 classes.
   - Keep `./examples/mobilenetv2-tflite-aot/test_classify.sh` working end to
     end so [`README.md`](../../../README.md) stays valid untouched.
@@ -62,9 +62,9 @@ Running `bazel test --config=dev //tests/examples:mobilenetv2_tflite_test` (or
 `./examples/mobilenetv2-tflite-aot/test_classify.sh`) drives three stages on
 `cat.jpg`. First, `download_and_convert` fetches `mobilenet_v2_1.0_224.tgz`,
 extracts `mobilenet_v2_1.0_224.tflite` into an ephemeral temp directory, and
-writes TOSA MLIR bytecode to `--output`. Next, `coralnpu_bytecode_module`
+writes TOSA MLIR bytecode to `--output`. Next, `coreintnpu_bytecode_module`
 compiles that bytecode to a `.vmfb` targeting host `local` (`llvm-cpu`) and
-`coralnpu`.
+`coreintnpu`.
 
 Finally, `classify` loads `module.main` via `utils.load_vmfb()`, resizes
 `cat.jpg` to `224x224` RGB scaled to `[-1, 1]` `float32`, and runs inference.
@@ -96,13 +96,13 @@ top-5 ImageNet predictions, then passes the full `(1, 1001)` tensor to
   `"${SCRIPT_DIR}/..."` paths, removing unused `ROOT_DIR`.
 - **Host Reference & Bazel Test (`reference.npy`,
   `tests/examples/BUILD.bazel`)**: Compile exported bytecode to a CPU-only VMFB
-  (`local`/`llvm-cpu`/`host`, omitting `coralnpu`) in `./agent-temp/`. Run
+  (`local`/`llvm-cpu`/`host`, omitting `coreintnpu`) in `./agent-temp/`. Run
   `classify --vmfb <abs_cpu_vmfb> --export-results <abs_ref>` with
-  `CORALNPU_STATS_FORMAT=pretty` to confirm zero CoralNPU dispatches (falling
+  `COREINTNPU_STATS_FORMAT=pretty` to confirm zero CoreIntNPU dispatches (falling
   back to `ireert.Config("local-sync")` only if needed). Gate `reference.npy`
   (`(1, 1001)` `float32`, ~4.1 KB) on `abs(sum - 1.0) < 1e-4`, near-zero
   channel `0`, and top-1 cat/`tabby` label. Register `mobilenetv2_tflite_test`
-  via `coralnpu_example_test`, tagging `ci` only if compile + MPACT stays well
+  via `coreintnpu_example_test`, tagging `ci` only if compile + MPACT stays well
   under `120s` (else `manual` with timings; `timeout = "long"` only near
   `300s`).
 
@@ -155,7 +155,7 @@ top-5 ImageNet predictions, then passes the full `(1, 1001)` tensor to
 - [ ] **Step 4 (`examples/mobilenetv2-tflite-aot/reference.npy`,
   `tests/examples/BUILD.bazel`)**: Generate `(1, 1001)` `float32`
   `reference.npy` via `classify --export-results` on a CPU-only VMFB in
-  `./agent-temp/` with `CORALNPU_STATS_FORMAT=pretty` (0 NPU dispatches). Pass
+  `./agent-temp/` with `COREINTNPU_STATS_FORMAT=pretty` (0 NPU dispatches). Pass
   the softmax/cat gate, add `mobilenetv2_tflite_test`, and set `ci` vs.
   `manual` from measured timings.
 - [ ] **Tests (`tests/examples/BUILD.bazel`,

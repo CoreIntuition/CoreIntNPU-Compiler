@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,17 +18,17 @@
 #ifndef RUNTIME_SIM_SIMULATOR_BACKEND_H_
 #define RUNTIME_SIM_SIMULATOR_BACKEND_H_
 
-#include "runtime/driver/coralnpu_exec_backend.h"
+#include "runtime/driver/coreintnpu_exec_backend.h"
 #include "runtime/sim/simulator_api.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif  // __cplusplus
 
-// Constructs an iree_hal_coralnpu_exec_backend_t named |name| (e.g. "mpact"),
+// Constructs an iree_hal_coreintnpu_exec_backend_t named |name| (e.g. "mpact"),
 // wrapping the given simulator factory function.
-iree_hal_coralnpu_exec_backend_t iree_hal_coralnpu_simulator_backend_make(
-    coralnpu_simulator_create_fn_t factory, iree_string_view_t name);
+iree_hal_coreintnpu_exec_backend_t iree_hal_coreintnpu_simulator_backend_make(
+    coreintnpu_simulator_create_fn_t factory, iree_string_view_t name);
 
 #ifdef __cplusplus
 }  // extern "C"

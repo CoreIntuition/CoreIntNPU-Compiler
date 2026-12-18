@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -11,12 +12,12 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Workload report: runs a CoralNPU workload runner and reports its metrics.
+"""Workload report: runs a CoreIntNPU workload runner and reports its metrics.
 
 For one workload with compiler metrics bundles (from iree-compile
---coralnpu-dump-metrics-format=json), this tool executes an arbitrary --runner
+--coreintnpu-dump-metrics-format=json), this tool executes an arbitrary --runner
 with repeatable --runner-arg arguments (substituting "{simulator}" with each
-canonical simulator name), injects CORALNPU_STATS_* environment variables and
+canonical simulator name), injects COREINTNPU_STATS_* environment variables and
 scoped LD_LIBRARY_PATH entries, and merges the compiler bundles with the
 runtime stats via report.py.
 
@@ -24,7 +25,7 @@ It prints the report and output summary to stdout, prints baseline diffs and
 refresh hints to stderr, and writes these files to --output-dir (default
 $TEST_UNDECLARED_OUTPUTS_DIR under `bazel test`):
   report.md                the report, as printed
-  report.json              the report (schema "coralnpu.report.v1")
+  report.json              the report (schema "coreintnpu.report.v1")
   diff.md                  the baseline diff (only when --baseline differs)
   stats_<simulator>.jsonl  the runtime stats of each simulator
   runner_<simulator>.log   combined stdout/stderr of the runner
@@ -40,7 +41,7 @@ Usage:
       --simulator mpact --simulator verilator \\
       --stats-collect mpact:stack,inst,mem --stats-collect verilator: \\
       --runner-arg=--module=model.vmfb --runner-arg=--function=main \\
-      --runner-arg=--simulator={simulator} --runner-arg=--device=coralnpu \\
+      --runner-arg=--simulator={simulator} --runner-arg=--device=coreintnpu \\
       [--simulator-lib lib.so] [--baseline model.baseline.json] \\
       [--baseline-scope {dispatch,summary}] [--baseline-tolerance 0.05] \\
       [--update-hint 'bazel run --config=dev //pkg:target_update_baseline']
@@ -58,7 +59,7 @@ from metrics.tools import report
 
 # Default opt-in collectors of the runtime stats.
 # Keep _VALID_STATS_COLLECTORS in sync with
-# iree_hal_coralnpu_stats_collect_parse in metrics/runtime/stats_writer.c.
+# iree_hal_coreintnpu_stats_collect_parse in metrics/runtime/stats_writer.c.
 _DEFAULT_STATS_COLLECT = "stack,inst,mem"
 _VALID_STATS_COLLECTORS = frozenset(("stack", "inst", "mem"))
 
@@ -121,21 +122,21 @@ def _parse_stats_collect(specs, simulators):
 def _build_runner_env(simulator_libs, stats_path, stats_collect):
   """Builds the subprocess env for the workload runner.
 
-  Strips ambient CORALNPU_SIMULATOR, CORALNPU_STATS_*, and RUNFILES_MANIFEST_*
-  variables (preserving CORALNPU_FPGA_SERIAL and RUNFILES_DIR), injects
-  CORALNPU_STATS_FORMAT/FILE (and CORALNPU_STATS_COLLECT when non-empty), and
+  Strips ambient COREINTNPU_SIMULATOR, COREINTNPU_STATS_*, and RUNFILES_MANIFEST_*
+  variables (preserving COREINTNPU_FPGA_SERIAL and RUNFILES_DIR), injects
+  COREINTNPU_STATS_FORMAT/FILE (and COREINTNPU_STATS_COLLECT when non-empty), and
   prepends unique parent directories of |simulator_libs| to LD_LIBRARY_PATH.
   """
   env = {
       k: v
       for k, v in os.environ.items()
-      if k != "CORALNPU_SIMULATOR" and not k.startswith("CORALNPU_STATS_") and
+      if k != "COREINTNPU_SIMULATOR" and not k.startswith("COREINTNPU_STATS_") and
       not k.startswith("RUNFILES_MANIFEST_")
   }
-  env["CORALNPU_STATS_FORMAT"] = "json"
-  env["CORALNPU_STATS_FILE"] = os.path.abspath(stats_path)
+  env["COREINTNPU_STATS_FORMAT"] = "json"
+  env["COREINTNPU_STATS_FILE"] = os.path.abspath(stats_path)
   if stats_collect:
-    env["CORALNPU_STATS_COLLECT"] = stats_collect
+    env["COREINTNPU_STATS_COLLECT"] = stats_collect
 
   lib_dirs = list(
       dict.fromkeys(
@@ -229,7 +230,7 @@ def _parse_args(argv):
                       "<sim>:<fields> (per-simulator override; repeatable, "
                       "default stack,inst,mem).")
   parser.add_argument("--baseline",
-                      help="Checked-in coralnpu.baseline.v1 JSON to check "
+                      help="Checked-in coreintnpu.baseline.v1 JSON to check "
                       "against.")
   parser.add_argument("--baseline-scope",
                       help="Expected scope of --baseline (dispatch or "

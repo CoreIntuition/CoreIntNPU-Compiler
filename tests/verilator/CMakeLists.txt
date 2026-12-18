@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -12,7 +13,7 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
-if(CORALNPU_ENABLE_VERILATOR)
+if(COREINTNPU_ENABLE_VERILATOR)
   foreach(_VERILATOR_TEST
       "abs_f32_4_8.mlir"
       "add_i32_4_8-4_8.mlir"
@@ -22,15 +23,15 @@ if(CORALNPU_ENABLE_VERILATOR)
       "matmul_i8_i32_16_8-8_16.mlir"
       "matmul_i16_i32_16_8-8_16.mlir")
     get_filename_component(_BASE_NAME "${_VERILATOR_TEST}" NAME_WE)
-    coralnpu_check_test(
+    coreintnpu_check_test(
       NAME
         "${_BASE_NAME}_verilator_test"
       SRC
         "${_VERILATOR_TEST}"
       COMPILER_FLAGS
-        "--iree-hal-target-device=coralnpu"
+        "--iree-hal-target-device=coreintnpu"
       RUNNER_ARGS
-        "--device=coralnpu"
+        "--device=coreintnpu"
         "--simulator=verilator"
       LABELS
         "ci"

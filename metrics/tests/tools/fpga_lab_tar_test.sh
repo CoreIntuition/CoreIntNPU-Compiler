@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Integration tests for coralnpu_fpga_lab_tar using an Apache-2.0 mock runner.
+# Integration tests for coreintnpu_fpga_lab_tar using an Apache-2.0 mock runner.
 # Verifies tarball layout/modes, run.sh CLI options, ambient env stripping,
 # rerun stats overwrite, subset filtering, and non-zero exits on bad filters
 # or runner failures.
@@ -67,26 +68,26 @@ tar -xzf "$TARBALL" -C "$EXTRACT_DIR"
 list_out="$("${EXTRACT_DIR}/run.sh" --list)"
 assert_eq "$(printf 'alpha\nbeta')" "$list_out" "--list output"
 
-# 3. Full run with poisoned ambient CORALNPU_SIMULATOR / CORALNPU_STATS_* env
-#    and preserved CORALNPU_FPGA_SERIAL.
+# 3. Full run with poisoned ambient COREINTNPU_SIMULATOR / COREINTNPU_STATS_* env
+#    and preserved COREINTNPU_FPGA_SERIAL.
 OUT_DIR="${WORK_DIR}/results"
 LOG_FILE="${WORK_DIR}/invocations.log"
 run_stdout="$(
-  CORALNPU_SIMULATOR=ambient_poison \
-    CORALNPU_STATS_FORMAT=pretty \
-    CORALNPU_STATS_FILE=/tmp/poison.jsonl \
-    CORALNPU_STATS_COLLECT=none \
-    CORALNPU_STATS_CUSTOM=poison \
-    CORALNPU_FPGA_SERIAL=NEXUS_42 \
+  COREINTNPU_SIMULATOR=ambient_poison \
+    COREINTNPU_STATS_FORMAT=pretty \
+    COREINTNPU_STATS_FILE=/tmp/poison.jsonl \
+    COREINTNPU_STATS_COLLECT=none \
+    COREINTNPU_STATS_CUSTOM=poison \
+    COREINTNPU_FPGA_SERIAL=NEXUS_42 \
     MOCK_INVOCATION_LOG="$LOG_FILE" \
     "${EXTRACT_DIR}/run.sh" --output-dir="$OUT_DIR"
 )"
 
 assert_eq "2" "$(wc -l <"$LOG_FILE" | tr -d ' ')" "full run invocation count"
-grep -q "SERIAL=NEXUS_42 " "$LOG_FILE" || fail "CORALNPU_FPGA_SERIAL not preserved"
-grep -q -- "--function=main --simulator=fpga --coralnpu_stats_format=json" "$LOG_FILE" \
+grep -q "SERIAL=NEXUS_42 " "$LOG_FILE" || fail "COREINTNPU_FPGA_SERIAL not preserved"
+grep -q -- "--function=main --simulator=fpga --coreintnpu_stats_format=json" "$LOG_FILE" \
   || fail "missing default fpga/json flags for alpha"
-grep -q -- "--coralnpu_stats_collect=stack,inst,mem --device=coralnpu --input=4x8xf32=1" "$LOG_FILE" \
+grep -q -- "--coreintnpu_stats_collect=stack,inst,mem --device=coreintnpu --input=4x8xf32=1" "$LOG_FILE" \
   || fail "missing collect/device/input flags for alpha"
 grep -q -- "--function=infer --simulator=fpga" "$LOG_FILE" \
   || fail "missing custom --function=infer for beta"
@@ -106,7 +107,7 @@ done
 
 # 4. Rerun overwrite and workload subset filter: inject a stale line into
 #    alpha's stats_fpga.jsonl and rerun alpha only.
-printf '{"schema":"coralnpu.stats.v1","stale":true}\n' >>"${OUT_DIR}/alpha/stats_fpga.jsonl"
+printf '{"schema":"coreintnpu.stats.v1","stale":true}\n' >>"${OUT_DIR}/alpha/stats_fpga.jsonl"
 assert_eq "2" "$(wc -l <"${OUT_DIR}/alpha/stats_fpga.jsonl" | tr -d ' ')" "pre-rerun stale line count"
 
 RERUN_LOG="${WORK_DIR}/rerun.log"
@@ -128,7 +129,7 @@ MPACT_LOG="${WORK_DIR}/mpact.log"
 MOCK_INVOCATION_LOG="$MPACT_LOG" \
   "${EXTRACT_DIR}/run.sh" --simulator=mpact --collect=stack --output-dir="$OUT_DIR" alpha >/dev/null
 grep -q -- "--simulator=mpact" "$MPACT_LOG" || fail "--simulator=mpact not passed"
-grep -q -- "--coralnpu_stats_collect=stack " "$MPACT_LOG" || fail "--collect=stack not passed"
+grep -q -- "--coreintnpu_stats_collect=stack " "$MPACT_LOG" || fail "--collect=stack not passed"
 [ -f "${OUT_DIR}/alpha/stats_mpact.jsonl" ] || fail "stats_mpact.jsonl not created"
 
 # 6. Negative: bad workload filter exits non-zero without invoking runner.

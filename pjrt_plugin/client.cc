@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,13 +25,13 @@
 #include "iree/hal/drivers/local_sync/registration/driver_module.h"
 #include "runtime/driver/registration/driver_module.h"
 
-namespace iree::pjrt::coralnpu {
+namespace iree::pjrt::coreintnpu {
 namespace {
 
 // Sub-driver names and exposed device infos, indexed by device id.
 const iree_string_view_t kDriverNames[] = {
     IREE_SVL("local-sync"),
-    IREE_SVL("coralnpu"),
+    IREE_SVL("coreintnpu"),
 };
 const iree_hal_device_info_t kDeviceInfos[] = {
     {
@@ -40,8 +41,8 @@ const iree_hal_device_info_t kDeviceInfos[] = {
     },
     {
         .device_id = 1,
-        .path = IREE_SVL("coralnpu"),
-        .name = IREE_SVL("coralnpu"),
+        .path = IREE_SVL("coreintnpu"),
+        .name = IREE_SVL("coreintnpu"),
     },
 };
 constexpr iree_host_size_t kDeviceCount = IREE_ARRAYSIZE(kDeviceInfos);
@@ -187,18 +188,18 @@ const iree_hal_driver_vtable_t iree_hal_composite_driver_vtable = {
 
 }  // namespace
 
-CoralNPUClientInstance::CoralNPUClientInstance(
+CoreIntNPUClientInstance::CoreIntNPUClientInstance(
     std::unique_ptr<Platform> platform)
     : ClientInstance(std::move(platform)) {
-  cached_platform_name_ = "iree_coralnpu";
+  cached_platform_name_ = "iree_coreintnpu";
 }
 
-iree_status_t CoralNPUClientInstance::CreateDriver(
+iree_status_t CoreIntNPUClientInstance::CreateDriver(
     iree_hal_driver_t** out_driver) {
   IREE_RETURN_IF_ERROR(
       iree_hal_local_sync_driver_module_register(driver_registry_));
   IREE_RETURN_IF_ERROR(
-      iree_hal_coralnpu_driver_module_register(driver_registry_));
+      iree_hal_coreintnpu_driver_module_register(driver_registry_));
 
   iree_hal_composite_driver_t* driver = nullptr;
   IREE_RETURN_IF_ERROR(
@@ -222,7 +223,7 @@ iree_status_t CoralNPUClientInstance::CreateDriver(
   return iree_ok_status();
 }
 
-iree_status_t CoralNPUClientInstance::PopulateVMModules(
+iree_status_t CoreIntNPUClientInstance::PopulateVMModules(
     std::vector<iree::vm::ref<iree_vm_module_t>>& modules,
     iree_hal_device_t* hal_device,
     iree::vm::ref<iree_vm_module_t>& main_module) {
@@ -237,7 +238,7 @@ iree_status_t CoralNPUClientInstance::PopulateVMModules(
   return iree_ok_status();
 }
 
-bool CoralNPUClientInstance::SetCompilerFlags(
+bool CoreIntNPUClientInstance::SetCompilerFlags(
     CompilerJob* compiler_job, const xla::CompileOptionsProto& options) {
   int target_dev = -1;
   const auto& build_options = options.executable_build_options();
@@ -262,22 +263,22 @@ bool CoralNPUClientInstance::SetCompilerFlags(
            compiler_job->SetFlag("--iree-llvmcpu-target-cpu=host");
   };
 
-  auto set_coralnpu_flags = [&]() {
-    return compiler_job->SetFlag("--iree-hal-target-device=coralnpu");
+  auto set_coreintnpu_flags = [&]() {
+    return compiler_job->SetFlag("--iree-hal-target-device=coreintnpu");
   };
 
   // A committed single device compiles for that device only.
   if (!is_uncommitted && target_dev == 0) return set_cpu_flags();
-  if (!is_uncommitted && target_dev == 1) return set_coralnpu_flags();
+  if (!is_uncommitted && target_dev == 1) return set_coreintnpu_flags();
 
-  // Multi-device: target both so CoralNPUAffinityAnnotation partitions ops
-  // between CPU and CoralNPU.
-  return set_cpu_flags() && set_coralnpu_flags();
+  // Multi-device: target both so CoreIntNPUAffinityAnnotation partitions ops
+  // between CPU and CoreIntNPU.
+  return set_cpu_flags() && set_coreintnpu_flags();
 }
 
-bool CoralNPUClientInstance::SetDefaultCompilerFlags(
+bool CoreIntNPUClientInstance::SetDefaultCompilerFlags(
     CompilerJob* compiler_job) {
   return SetCompilerFlags(compiler_job, xla::CompileOptionsProto());
 }
 
-}  // namespace iree::pjrt::coralnpu
+}  // namespace iree::pjrt::coreintnpu

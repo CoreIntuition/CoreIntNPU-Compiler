@@ -1,17 +1,17 @@
-# CoralNPU Benchmark Suites & Coverage Map
+# CoreIntNPU Benchmark Suites & Coverage Map
 
-This document is the living coverage map and design reference for CoralNPU's
+This document is the living coverage map and design reference for CoreIntNPU's
 curated micro-benchmarks (`metrics/tests/report/`) and baselined AOT model
 examples (`tests/examples/`). For runtime telemetry, compiler metrics, report
 formatting, and baseline tooling (`workload_report.py`, `baseline.py`,
-`coralnpu_metrics_gate`), see [metrics.md](metrics.md).
+`coreintnpu_metrics_gate`), see [metrics.md](metrics.md).
 
 ---
 
 ## 1. Curated Micro-Benchmark Suite (`metrics/tests/report/`)
 
 Offline, self-contained kernels in `metrics/tests/report/` act as the primary
-presubmit coverage map for CoralNPU codegen, tiling, and memory regressions on
+presubmit coverage map for CoreIntNPU codegen, tiling, and memory regressions on
 both MPACT and Verilator.
 
 ### 1.1 Selection Principles & Execution Layout
@@ -28,7 +28,7 @@ both MPACT and Verilator.
   dependencies in `metrics/`. Non-uniform indexing and permutation tests live in
   `//tests/models/linalg:ci` and `//tests/verilator:ci`.
 - **Combined Targets & Baselines**: Each kernel is declared via
-  `coralnpu_workload_report` in `metrics/tests/report/BUILD.bazel` with
+  `coreintnpu_workload_report` in `metrics/tests/report/BUILD.bazel` with
   `simulators = ["mpact", "verilator"]` and one `<w>.baseline.json`. Targets set
   `stats_collect = {"mpact": "stack,inst,mem", "verilator": ""}` because MPACT
   ratchets byte-exact `stack_peak` on the identical ELF. A `manual`
@@ -76,7 +76,7 @@ both MPACT and Verilator.
    closed-form `--expected_output=` (exact equality for integers and exact
    dyadic floats, or an explicit threshold for approximate transcendentals) in
    `run_module_flags`.
-3. Declare `coralnpu_workload_report(name = "<name>", ...)` in
+3. Declare `coreintnpu_workload_report(name = "<name>", ...)` in
    `metrics/tests/report/BUILD.bazel` and wire `:<name>_update_baseline` into
    `update_baselines`.
 4. Bootstrap baselines with `bazel run --config=dev
@@ -98,7 +98,7 @@ both MPACT and Verilator.
   drains, and zero-filled `outs` init with zero extra tooling.
 - **Why combine `mpact` and `verilator` in one target and skip Verilator
   `stack`?** Running `simulators = ["mpact", "verilator"]` in one
-  `coralnpu_workload_report` keeps 7 baselines instead of 14 mostly-duplicate
+  `coreintnpu_workload_report` keeps 7 baselines instead of 14 mostly-duplicate
   files, preserves side-by-side `report.md` tables, and avoids a custom wrapper
   macro. Setting `stats_collect = {"mpact": "stack,inst,mem", "verilator": ""}`
   ratchets byte-exact `stack_peak` from MPACT on the identical RV32 ELF without
@@ -108,13 +108,13 @@ both MPACT and Verilator.
 
 ## 2. AOT Example Model Baselines (`tests/examples/`)
 
-End-to-end multi-device (`local` + `coralnpu`) models in `tests/examples/`
+End-to-end multi-device (`local` + `coreintnpu`) models in `tests/examples/`
 provide full-graph MPACT regression coverage on top of the micro-benchmarks:
 
-- **Zero-Coupling Integration**: `coralnpu_example_test`
+- **Zero-Coupling Integration**: `coreintnpu_example_test`
   (`tests/examples/defs.bzl`) enables `metrics_name` during compilation and
   delegates each example's unchanged Python `runner_tool` to
-  `coralnpu_metrics_gate` (preserving `requires-network` and exposing
+  `coreintnpu_metrics_gate` (preserving `requires-network` and exposing
   `baseline`, `baseline_scope = "summary"`, `baseline_tolerance = "0.05"`, and
   `stats_collect`, which defaults to `""` on Verilator and `"stack,inst,mem"`
   otherwise). Each test checks `reference.npy` and writes `report.md`,
@@ -129,18 +129,18 @@ provide full-graph MPACT regression coverage on top of the micro-benchmarks:
   dispatch names/counts and `tile_grid` so routine IREE fusion, dispatch
   renaming, or small CRT/codegen jitter (`<= +5%`) do not churn presubmit, while
   still catching `> 5%` whole-model cost regressions and strictly ratcheting
-  `zvt.mac_rate` (`>=`) and (when `summary.work` is complete) CoralNPU-offloaded
+  `zvt.mac_rate` (`>=`) and (when `summary.work` is complete) CoreIntNPU-offloaded
   `work.ops.macs` (`>=`). `manual` models (`efficientnet`, `yolo*`, `moonshine`)
   and Verilator AOT targets remain report-only without baselines.
 - **Extending**: Pin any external asset URLs to commit SHAs, pass
-  `baseline = "<name>.baseline.json"` to `coralnpu_example_test`, register
+  `baseline = "<name>.baseline.json"` to `coreintnpu_example_test`, register
   `<name>_update_baseline` in `//tests/examples:update_baselines`, and bootstrap
   via `bazel run`.
 - **Why wrap `tests/examples/` via `workload_report.py --runner` instead of
   moving `tests/examples/` into `metrics/tests/` or editing
   `examples/utils.py`?** Keeping `tests/examples/` in place preserves fast,
   offline `bazel test //metrics/tests/...` runs and keeps end-to-end example
-  coverage inside `//tests/...`. Injecting `CORALNPU_STATS_*` around unchanged
+  coverage inside `//tests/...`. Injecting `COREINTNPU_STATS_*` around unchanged
   Python `runner_tool`s keeps user-facing `examples/` free of CI/metrics
   dependencies and avoids duplicating report, diff, and updater logic.
 

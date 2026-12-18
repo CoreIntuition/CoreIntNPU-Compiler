@@ -1,5 +1,5 @@
 // RUN: iree-opt \
-// RUN:   --pass-pipeline="builtin.module(coralnpu-clamp-buffer-alignment)" \
+// RUN:   --pass-pipeline="builtin.module(coreintnpu-clamp-buffer-alignment)" \
 // RUN:   %s | FileCheck %s
 
 // Positive cases: explicit alignments > 16 (32, 64) on scalar/complex

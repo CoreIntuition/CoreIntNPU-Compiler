@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,7 +19,7 @@
 // (and DONE_COUNT = 1) at exit so the next dispatch on the reused simulator
 // verifies per-run CSR reset.
 
-#include "crt/coralnpu_dma.h"
+#include "crt/coreintnpu_dma.h"
 
 // IREE:
 #include "iree/hal/local/executable_library.h"
@@ -44,31 +45,31 @@ static int dma_copy_dispatch(
 
   // Reused simulator must start every dispatch with all DmaCore CSRs in their
   // hardware reset state regardless of what the previous dispatch left behind.
-  if (REG32(CORALNPU_DMA_CTRL) != 0u || REG32(CORALNPU_DMA_STATUS) != 0u ||
-      REG32(CORALNPU_DMA_DONE_COUNT) != 0u ||
-      REG32(CORALNPU_DMA_PASS_REM) != 0u || REG32(CORALNPU_DMA_ROW_REM) != 0u ||
-      REG32(CORALNPU_DMA_SRC_ADDR) != 0u ||
-      REG32(CORALNPU_DMA_DST_ADDR) != 0u ||
-      REG32(CORALNPU_DMA_SRC_STRIDE) != 0u ||
-      REG32(CORALNPU_DMA_DST_STRIDE) != 0u ||
-      REG32(CORALNPU_DMA_ROW_BYTES) != 0u || REG32(CORALNPU_DMA_ROWS) != 0u ||
-      REG32(CORALNPU_DMA_PLANE_STRIDE) != 0u || REG32(CORALNPU_DMA_CFG) != 0u) {
+  if (REG32(COREINTNPU_DMA_CTRL) != 0u || REG32(COREINTNPU_DMA_STATUS) != 0u ||
+      REG32(COREINTNPU_DMA_DONE_COUNT) != 0u ||
+      REG32(COREINTNPU_DMA_PASS_REM) != 0u || REG32(COREINTNPU_DMA_ROW_REM) != 0u ||
+      REG32(COREINTNPU_DMA_SRC_ADDR) != 0u ||
+      REG32(COREINTNPU_DMA_DST_ADDR) != 0u ||
+      REG32(COREINTNPU_DMA_SRC_STRIDE) != 0u ||
+      REG32(COREINTNPU_DMA_DST_STRIDE) != 0u ||
+      REG32(COREINTNPU_DMA_ROW_BYTES) != 0u || REG32(COREINTNPU_DMA_ROWS) != 0u ||
+      REG32(COREINTNPU_DMA_PLANE_STRIDE) != 0u || REG32(COREINTNPU_DMA_CFG) != 0u) {
     return 5;
   }
 
   // On highmem dispatches, 0x00032000 is ITCM rather than DmaCore CSR space.
-  if (coralnpu_dma_base() == CORALNPU_DMA_HIGHMEM_BASE &&
-      REG32(CORALNPU_DMA_DEFAULT_BASE) != HIGHMEM_ITCM_SENTINEL) {
+  if (coreintnpu_dma_base() == COREINTNPU_DMA_HIGHMEM_BASE &&
+      REG32(COREINTNPU_DMA_DEFAULT_BASE) != HIGHMEM_ITCM_SENTINEL) {
     return 6;
   }
 
   const uint32_t src = (uint32_t)(uintptr_t)dispatch_state->binding_ptrs[0];
   const uint32_t dst = (uint32_t)(uintptr_t)dispatch_state->binding_ptrs[1];
-  if (coralnpu_dma_copy_async(dst, src, size) != CORALNPU_DMA_OK) {
+  if (coreintnpu_dma_copy_async(dst, src, size) != COREINTNPU_DMA_OK) {
     return 3;
   }
-  if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK ||
-      REG32(CORALNPU_DMA_DONE_COUNT) != 1u) {
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK ||
+      REG32(COREINTNPU_DMA_DONE_COUNT) != 1u) {
     return 4;
   }
 
@@ -80,60 +81,60 @@ static int dma_copy_dispatch(
   //     DONE_COUNT;
   //   run 2 (highmem): ALIGN_ERROR + CFG_ERROR, CTRL.ENABLE = 1, DONE_COUNT;
   //   run 3 (default): same branch as run 1 (verifies highmem -> default).
-  if (coralnpu_dma_base() != CORALNPU_DMA_HIGHMEM_BASE) {
+  if (coreintnpu_dma_base() != COREINTNPU_DMA_HIGHMEM_BASE) {
     if (REG32(src) == 0xA5000000u) {
-      REG32(CORALNPU_DMA_SRC_ADDR) = 0u;
-      REG32(CORALNPU_DMA_DST_ADDR) = dst;
-      REG32(CORALNPU_DMA_SRC_STRIDE) = 64u;
-      REG32(CORALNPU_DMA_DST_STRIDE) = 32u;
-      REG32(CORALNPU_DMA_ROW_BYTES) = 16u;
-      REG32(CORALNPU_DMA_ROWS) = 4u;
-      REG32(CORALNPU_DMA_PLANE_STRIDE) = 48u;
-      REG32(CORALNPU_DMA_CFG) =
-          coralnpu_dma_make_cfg(CORALNPU_DMA_MODE_COPY, /*elem_width_log2=*/0u,
+      REG32(COREINTNPU_DMA_SRC_ADDR) = 0u;
+      REG32(COREINTNPU_DMA_DST_ADDR) = dst;
+      REG32(COREINTNPU_DMA_SRC_STRIDE) = 64u;
+      REG32(COREINTNPU_DMA_DST_STRIDE) = 32u;
+      REG32(COREINTNPU_DMA_ROW_BYTES) = 16u;
+      REG32(COREINTNPU_DMA_ROWS) = 4u;
+      REG32(COREINTNPU_DMA_PLANE_STRIDE) = 48u;
+      REG32(COREINTNPU_DMA_CFG) =
+          coreintnpu_dma_make_cfg(COREINTNPU_DMA_MODE_COPY, /*elem_width_log2=*/0u,
                                 /*n_channels=*/0u);
-      coralnpu_dma_fence();
+      coreintnpu_dma_fence();
       // Wait for XFER_ERROR to settle before disabling CTRL so this holds on
       // asynchronous hardware as well as synchronous MPACT.
-      while ((REG32(CORALNPU_DMA_STATUS) & CORALNPU_DMA_STATUS_BUSY) != 0u ||
-             (REG32(CORALNPU_DMA_STATUS) &
-              (CORALNPU_DMA_STATUS_DONE | CORALNPU_DMA_STATUS_ERROR)) == 0u) {
+      while ((REG32(COREINTNPU_DMA_STATUS) & COREINTNPU_DMA_STATUS_BUSY) != 0u ||
+             (REG32(COREINTNPU_DMA_STATUS) &
+              (COREINTNPU_DMA_STATUS_DONE | COREINTNPU_DMA_STATUS_ERROR)) == 0u) {
       }
-      coralnpu_dma_fence();
-      REG32(CORALNPU_DMA_CTRL) = 0u;
-      REG32(CORALNPU_DMA_CFG) = coralnpu_dma_make_cfg(
-          CORALNPU_DMA_MODE_DEINTERLEAVE, /*elem_width_log2=*/2u,
+      coreintnpu_dma_fence();
+      REG32(COREINTNPU_DMA_CTRL) = 0u;
+      REG32(COREINTNPU_DMA_CFG) = coreintnpu_dma_make_cfg(
+          COREINTNPU_DMA_MODE_DEINTERLEAVE, /*elem_width_log2=*/2u,
           /*n_channels=*/3u);
-      coralnpu_dma_fence();
-      REG32(CORALNPU_DMA_CTRL) = CORALNPU_DMA_CTRL_ENABLE;
-      coralnpu_dma_fence();
-      if (coralnpu_dma_error_flags() !=
-          (CORALNPU_DMA_STATUS_XFER_ERROR | CORALNPU_DMA_STATUS_CFG_ERROR)) {
+      coreintnpu_dma_fence();
+      REG32(COREINTNPU_DMA_CTRL) = COREINTNPU_DMA_CTRL_ENABLE;
+      coreintnpu_dma_fence();
+      if (coreintnpu_dma_error_flags() !=
+          (COREINTNPU_DMA_STATUS_XFER_ERROR | COREINTNPU_DMA_STATUS_CFG_ERROR)) {
         return 7;
       }
     } else {
-      REG32(CORALNPU_DMA_CTRL) = 0u;
-      REG32(CORALNPU_DMA_CFG) = coralnpu_dma_make_cfg(
-          CORALNPU_DMA_MODE_DEINTERLEAVE, /*elem_width_log2=*/2u,
+      REG32(COREINTNPU_DMA_CTRL) = 0u;
+      REG32(COREINTNPU_DMA_CFG) = coreintnpu_dma_make_cfg(
+          COREINTNPU_DMA_MODE_DEINTERLEAVE, /*elem_width_log2=*/2u,
           /*n_channels=*/3u);
-      coralnpu_dma_fence();
-      REG32(CORALNPU_DMA_CTRL) = CORALNPU_DMA_CTRL_ENABLE;
-      coralnpu_dma_fence();
-      if (REG32(CORALNPU_DMA_STATUS) !=
-          (CORALNPU_DMA_STATUS_DONE | CORALNPU_DMA_STATUS_ERROR |
-           CORALNPU_DMA_STATUS_CFG_ERROR)) {
+      coreintnpu_dma_fence();
+      REG32(COREINTNPU_DMA_CTRL) = COREINTNPU_DMA_CTRL_ENABLE;
+      coreintnpu_dma_fence();
+      if (REG32(COREINTNPU_DMA_STATUS) !=
+          (COREINTNPU_DMA_STATUS_DONE | COREINTNPU_DMA_STATUS_ERROR |
+           COREINTNPU_DMA_STATUS_CFG_ERROR)) {
         return 7;
       }
     }
   } else {
-    REG32(CORALNPU_DMA_SRC_ADDR) = src + 4u;
-    REG32(CORALNPU_DMA_ROWS) = 0u;
-    REG32(CORALNPU_DMA_CFG) =
-        coralnpu_dma_make_cfg(CORALNPU_DMA_MODE_COPY, /*elem_width_log2=*/0u,
+    REG32(COREINTNPU_DMA_SRC_ADDR) = src + 4u;
+    REG32(COREINTNPU_DMA_ROWS) = 0u;
+    REG32(COREINTNPU_DMA_CFG) =
+        coreintnpu_dma_make_cfg(COREINTNPU_DMA_MODE_COPY, /*elem_width_log2=*/0u,
                               /*n_channels=*/0u);
-    coralnpu_dma_fence();
-    if (coralnpu_dma_error_flags() !=
-        (CORALNPU_DMA_STATUS_ALIGN_ERROR | CORALNPU_DMA_STATUS_CFG_ERROR)) {
+    coreintnpu_dma_fence();
+    if (coreintnpu_dma_error_flags() !=
+        (COREINTNPU_DMA_STATUS_ALIGN_ERROR | COREINTNPU_DMA_STATUS_CFG_ERROR)) {
       return 7;
     }
   }
@@ -161,7 +162,7 @@ static const iree_hal_executable_library_v0_t library = {
         },
 };
 
-// Called by coralnpu_main.c in libcoralnpu_iree.a.
+// Called by coreintnpu_main.c in libcoreintnpu_iree.a.
 const iree_hal_executable_library_header_t* iree_hal_executable_library_query(
     iree_hal_executable_library_version_t max_version,
     const iree_hal_executable_environment_v0_t* environment) {

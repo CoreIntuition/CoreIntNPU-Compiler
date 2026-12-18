@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -31,7 +32,7 @@
 
 #include <stdint.h>
 
-#include "crt/coralnpu_dma.h"
+#include "crt/coreintnpu_dma.h"
 #include "tests/dma/dma_test_common.h"
 
 #define NUM_TILES 4u
@@ -109,8 +110,8 @@ static int run(void) {
   }
 
   // Prologue: start fetching tile 0 into buffer 0.
-  if (coralnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf[0], DDR_SRC,
-                              TILE_BYTES) != CORALNPU_DMA_OK) {
+  if (coreintnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf[0], DDR_SRC,
+                              TILE_BYTES) != COREINTNPU_DMA_OK) {
     return 1;
   }
 
@@ -119,16 +120,16 @@ static int run(void) {
     uint32_t next = curr ^ 1u;
 
     // 1. Wait for dtcm_buf[curr].
-    if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) {
-      dma_test_result[1] = coralnpu_dma_error_flags();
+    if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) {
+      dma_test_result[1] = coreintnpu_dma_error_flags();
       return 2;
     }
 
     // 2. Start prefetching tile (t + 1) into dtcm_buf[next].
     if (t + 1u < NUM_TILES) {
       uint32_t next_src = DDR_SRC + (t + 1u) * TILE_BYTES;
-      if (coralnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf[next], next_src,
-                                  TILE_BYTES) != CORALNPU_DMA_OK) {
+      if (coreintnpu_dma_copy_async((uint32_t)(uintptr_t)dtcm_buf[next], next_src,
+                                  TILE_BYTES) != COREINTNPU_DMA_OK) {
         return 3;
       }
     }
@@ -141,12 +142,12 @@ static int run(void) {
   }
 
   // Epilogue: copy dtcm_accum back to DDR_DST.
-  if (coralnpu_dma_copy_async(DDR_DST, (uint32_t)(uintptr_t)dtcm_accum,
-                              TILE_BYTES) != CORALNPU_DMA_OK) {
+  if (coreintnpu_dma_copy_async(DDR_DST, (uint32_t)(uintptr_t)dtcm_accum,
+                              TILE_BYTES) != COREINTNPU_DMA_OK) {
     return 5;
   }
-  if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) {
-    dma_test_result[1] = coralnpu_dma_error_flags();
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) {
+    dma_test_result[1] = coreintnpu_dma_error_flags();
     return 6;
   }
 
@@ -182,26 +183,26 @@ static int run(void) {
     dtcm_accum_2d[i] = 0u;
   }
 
-  if (coralnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_buf_2d[0],
+  if (coreintnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_buf_2d[0],
                                  DST_STRIDE_BYTES_2D, DDR_SRC + LEAD_BYTES_2D,
                                  SRC_STRIDE_BYTES_2D, ROW_BYTES_2D,
-                                 ROWS_2D) != CORALNPU_DMA_OK) {
+                                 ROWS_2D) != COREINTNPU_DMA_OK) {
     return 8;
   }
   for (uint32_t t = 0; t < NUM_TILES; ++t) {
     uint32_t curr = t & 1u;
     uint32_t next = curr ^ 1u;
-    if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) {
-      dma_test_result[1] = coralnpu_dma_error_flags();
+    if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) {
+      dma_test_result[1] = coreintnpu_dma_error_flags();
       return 9;
     }
     if (t + 1u < NUM_TILES) {
       uint32_t next_src =
           DDR_SRC + LEAD_BYTES_2D + (t + 1u) * TILE_STEP_BYTES_2D;
-      if (coralnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_buf_2d[next],
+      if (coreintnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_buf_2d[next],
                                      DST_STRIDE_BYTES_2D, next_src,
                                      SRC_STRIDE_BYTES_2D, ROW_BYTES_2D,
-                                     ROWS_2D) != CORALNPU_DMA_OK) {
+                                     ROWS_2D) != COREINTNPU_DMA_OK) {
         return 10;
       }
     }
@@ -220,11 +221,11 @@ static int run(void) {
     }
   }
 
-  if (coralnpu_dma_copy_2d_async(DDR_DST + LEAD_BYTES_2D, OUT_STRIDE_BYTES_2D,
+  if (coreintnpu_dma_copy_2d_async(DDR_DST + LEAD_BYTES_2D, OUT_STRIDE_BYTES_2D,
                                  (uint32_t)(uintptr_t)dtcm_accum_2d,
                                  DST_STRIDE_BYTES_2D, ROW_BYTES_2D,
-                                 ROWS_2D) != CORALNPU_DMA_OK ||
-      coralnpu_dma_wait_done() != CORALNPU_DMA_OK) {
+                                 ROWS_2D) != COREINTNPU_DMA_OK ||
+      coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) {
     return 13;
   }
   for (uint32_t r = 0; r < ROWS_2D; ++r) {
@@ -274,43 +275,43 @@ static int run(void) {
   }
 
   uint32_t rhs_base = DDR_SRC + RHS_SRC_OFFSET_BYTES + LEAD_BYTES_2D;
-  if (coralnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_buf_2d[0],
+  if (coreintnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_buf_2d[0],
                                  DST_STRIDE_BYTES_2D, DDR_SRC + LEAD_BYTES_2D,
                                  SRC_STRIDE_BYTES_2D, ROW_BYTES_2D,
-                                 ROWS_2D) != CORALNPU_DMA_OK ||
-      coralnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_rhs_2d[0],
+                                 ROWS_2D) != COREINTNPU_DMA_OK ||
+      coreintnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_rhs_2d[0],
                                  RHS_DST_STRIDE_BYTES_2D, rhs_base,
                                  RHS_SRC_STRIDE_BYTES_2D, ROW_BYTES_2D,
-                                 ROWS_2D) != CORALNPU_DMA_OK) {
+                                 ROWS_2D) != COREINTNPU_DMA_OK) {
     return 17;
   }
   for (uint32_t t = 0; t < NUM_TILES; ++t) {
     uint32_t curr = t & 1u;
     uint32_t next = curr ^ 1u;
-    if (coralnpu_dma_wait_done() != CORALNPU_DMA_OK) {
-      dma_test_result[1] = coralnpu_dma_error_flags();
+    if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) {
+      dma_test_result[1] = coreintnpu_dma_error_flags();
       return 18;
     }
     if (t + 1u < NUM_TILES) {
       uint32_t next_lhs =
           DDR_SRC + LEAD_BYTES_2D + (t + 1u) * TILE_STEP_BYTES_2D;
       uint32_t next_rhs = rhs_base + (t + 1u) * TILE_STEP_BYTES_2D;
-      if (coralnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_buf_2d[next],
+      if (coreintnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_buf_2d[next],
                                      DST_STRIDE_BYTES_2D, next_lhs,
                                      SRC_STRIDE_BYTES_2D, ROW_BYTES_2D,
-                                     ROWS_2D) != CORALNPU_DMA_OK ||
-          coralnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_rhs_2d[next],
+                                     ROWS_2D) != COREINTNPU_DMA_OK ||
+          coreintnpu_dma_copy_2d_async((uint32_t)(uintptr_t)dtcm_rhs_2d[next],
                                      RHS_DST_STRIDE_BYTES_2D, next_rhs,
                                      RHS_SRC_STRIDE_BYTES_2D, ROW_BYTES_2D,
-                                     ROWS_2D) != CORALNPU_DMA_OK) {
+                                     ROWS_2D) != COREINTNPU_DMA_OK) {
         return 19;
       }
-#if CORALNPU_DMA_ISSUE_MODE == CORALNPU_DMA_ISSUE_DEFERRED
+#if COREINTNPU_DMA_ISSUE_MODE == COREINTNPU_DMA_ISSUE_DEFERRED
       if (dtcm_buf_2d[next][0] == tile_word(t + 1u, /*index=*/0u) ||
           dtcm_rhs_2d[next][0] == rhs_tile_word(t + 1u, /*index=*/0u)) {
         return 20;
       }
-#endif  // CORALNPU_DMA_ISSUE_MODE
+#endif  // COREINTNPU_DMA_ISSUE_MODE
     }
     for (uint32_t r = 0; r < ROWS_2D; ++r) {
       for (uint32_t c = 0; c < ROW_WORDS_2D; ++c) {
@@ -329,11 +330,11 @@ static int run(void) {
     }
   }
 
-  if (coralnpu_dma_copy_2d_async(DDR_DST + LEAD_BYTES_2D, OUT_STRIDE_BYTES_2D,
+  if (coreintnpu_dma_copy_2d_async(DDR_DST + LEAD_BYTES_2D, OUT_STRIDE_BYTES_2D,
                                  (uint32_t)(uintptr_t)dtcm_accum_2d,
                                  DST_STRIDE_BYTES_2D, ROW_BYTES_2D,
-                                 ROWS_2D) != CORALNPU_DMA_OK ||
-      coralnpu_dma_wait_done() != CORALNPU_DMA_OK) {
+                                 ROWS_2D) != COREINTNPU_DMA_OK ||
+      coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) {
     return 23;
   }
   for (uint32_t r = 0; r < ROWS_2D; ++r) {

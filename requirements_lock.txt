@@ -1462,7 +1462,7 @@ kauldron==1.4.4 \
     --hash=sha256:4abf92cb7714a3f023849864c78f8a14f321a0638d2aef366b8a3ac694728e5b \
     --hash=sha256:6d586b65de003369101c73bd55bbb64df38a396e511257be5a6e08658019fbc8
     # via gemma
-kenning[coralnpu, gemma, reports] @ https://github.com/antmicro/kenning/archive/2799782cae7cce2fa50728832d8598c0d4c149cb.tar.gz \
+kenning[coreintnpu, gemma, reports] @ https://github.com/antmicro/kenning/archive/2799782cae7cce2fa50728832d8598c0d4c149cb.tar.gz \
     --hash=sha256:1d8d1f854f7c6a0f901da3033d623a26a9eeb66188943b1b39e67839d9b40a16
     # via -r requirements.txt
 keras==3.14.1 \

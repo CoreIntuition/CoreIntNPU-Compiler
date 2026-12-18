@@ -2,10 +2,10 @@
 
 #include "mlir/Pass/PassManager.h"
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 void buildTOSAInputConversionPassPipeline(OpPassManager &passManager);
 
 void registerTOSAConversionPasses();
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

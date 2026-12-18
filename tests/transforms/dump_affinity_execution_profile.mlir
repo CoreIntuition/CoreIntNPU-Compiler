@@ -1,13 +1,13 @@
-// RUN: %iree_compile --coralnpu-roofline-speedup-threshold=0.25 --coralnpu-dump-affinity-profile-format=pretty %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-PRETTY
-// RUN: %iree_compile --coralnpu-roofline-speedup-threshold=0.25 --coralnpu-dump-affinity-profile-format=json %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-JSON
-// RUN: %iree_compile --coralnpu-roofline-speedup-threshold=0.25 --coralnpu-dump-affinity-profile-format=csv %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-CSV
+// RUN: %iree_compile --coreintnpu-roofline-speedup-threshold=0.25 --coreintnpu-dump-affinity-profile-format=pretty %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-PRETTY
+// RUN: %iree_compile --coreintnpu-roofline-speedup-threshold=0.25 --coreintnpu-dump-affinity-profile-format=json %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-JSON
+// RUN: %iree_compile --coreintnpu-roofline-speedup-threshold=0.25 --coreintnpu-dump-affinity-profile-format=csv %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-CSV
 
-// At 0.25, the matmul (~0.72) goes to CoralNPU and the add (~0.06) to host.
+// At 0.25, the matmul (~0.72) goes to CoreIntNPU and the add (~0.06) to host.
 
 // CHECK-PRETTY: ========================================================================
 // CHECK-PRETTY: Execution Profile by Affinity:
 // CHECK-PRETTY: ========================================================================
-// CHECK-PRETTY:   Affinity: coralnpu
+// CHECK-PRETTY:   Affinity: coreintnpu
 // CHECK-PRETTY:     Dispatches: 1 (50.0%)
 // CHECK-PRETTY:       Static:    1 (100.0%)
 // CHECK-PRETTY:       Dynamic:   0 (0.0%)
@@ -31,7 +31,7 @@
 
 // CHECK-JSON: {
 // CHECK-JSON:   "affinities": {
-// CHECK-JSON:     "coralnpu": {
+// CHECK-JSON:     "coreintnpu": {
 // CHECK-JSON:       "dispatch-count": 1,
 // CHECK-JSON:       "static-dispatch-count": 1,
 // CHECK-JSON:       "dynamic-dispatch-count": 0,
@@ -61,7 +61,7 @@
 // CHECK-JSON: }
 
 // CHECK-CSV: "Affinity","Dispatches","Static","Dynamic","Estimated Static Data Size (Bytes)","Estimated Static Elements","Estimated Static Work (Op-Bytes)","Estimated Static Work (Op-Elems)","Fills","Copies"
-// CHECK-CSV: "coralnpu",1,1,0,3072,768,49152,12288,0,0
+// CHECK-CSV: "coreintnpu",1,1,0,3072,768,49152,12288,0,0
 // CHECK-CSV: "local",1,1,0,192,48,2304,576,0,0
 
 func.func @main(

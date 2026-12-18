@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -29,7 +30,7 @@ if(CCACHE_PROGRAM)
   set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}" CACHE PATH "C++ compiler launcher" FORCE)
 endif()
 
-project(CoralNPU LANGUAGES C CXX)
+project(CoreIntNPU LANGUAGES C CXX)
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
@@ -44,7 +45,7 @@ set(IREE_CMAKE_PLUGIN_PATHS ${CMAKE_CURRENT_LIST_DIR}/build_tools/cmake)
 set(IREE_TARGET_BACKEND_DEFAULTS OFF)
 # enable IREE llvm-cpu backed plugin that is used to compile code for CSS
 set(IREE_TARGET_BACKEND_LLVM_CPU ON)
-set(IREE_TARGET_BACKEND_CORALNPU ON)
+set(IREE_TARGET_BACKEND_COREINTNPU ON)
 # disable the default runtime HAL drivers
 set(IREE_HAL_DRIVER_DEFAULTS OFF)
 # Explicitly enable local-sync driver (needed for host cpu)
@@ -52,15 +53,15 @@ set(IREE_HAL_DRIVER_LOCAL_SYNC ON CACHE BOOL "Enable local-sync driver" FORCE)
 # Explicitly disable local-task driver
 set(IREE_HAL_DRIVER_LOCAL_TASK OFF CACHE BOOL "Disable local-task driver" FORCE)
 # enable our hal driver in the runtime
-set(IREE_EXTERNAL_HAL_DRIVERS coralnpu)
+set(IREE_EXTERNAL_HAL_DRIVERS coreintnpu)
 # The Spike ISS, Verilator RTL simulator, and FPGA hardware backend are opt-in;
 # the MPACT functional simulator is always available.
-option(CORALNPU_ENABLE_SPIKE "Build the Spike instruction-set simulator library" OFF)
-option(CORALNPU_ENABLE_VERILATOR "Build the Verilator RTL simulator library" OFF)
-option(CORALNPU_ENABLE_FPGA "Build the FPGA hardware simulator library" OFF)
+option(COREINTNPU_ENABLE_SPIKE "Build the Spike instruction-set simulator library" OFF)
+option(COREINTNPU_ENABLE_VERILATOR "Build the Verilator RTL simulator library" OFF)
+option(COREINTNPU_ENABLE_FPGA "Build the FPGA hardware simulator library" OFF)
 
 # Limit LLVM CPU targets to host architectures and RISC-V (matching MODULE.bazel)
-set(IREE_DEFAULT_CPU_LLVM_TARGETS "X86;AArch64;RISCV" CACHE STRING "LLVM CPU targets for CoralNPU" FORCE)
+set(IREE_DEFAULT_CPU_LLVM_TARGETS "X86;AArch64;RISCV" CACHE STRING "LLVM CPU targets for CoreIntNPU" FORCE)
 set(LLVM_TARGETS_TO_BUILD "X86;AArch64;RISCV" CACHE STRING "LLVM targets to build" FORCE)
 
 # Disable unnecessary IREE features, input dialects, bindings, and shims
@@ -106,7 +107,7 @@ set(LLVM_PARALLEL_LINK_JOBS "4" CACHE STRING "Limit parallel link jobs" FORCE)
 
 
 set(IREE_COMPILER_PLUGINS
-    "coralnpu"
+    "coreintnpu"
     CACHE STRING "Statically linked IREE compiler plugins" FORCE)
 
 # Add our custom CMake modules directory to the module path
@@ -136,7 +137,7 @@ add_subdirectory(tools)
 
 include(ExternalProject)
 ExternalProject_Add(
-  coralnpu_crt_project
+  coreintnpu_crt_project
   SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/crt"
   BINARY_DIR "${CMAKE_BINARY_DIR}/crt"
   CMAKE_ARGS
@@ -147,7 +148,7 @@ ExternalProject_Add(
 )
 
 # The driver registration target (and so the plugin) is x86_64-only.
-if(TARGET coralnpu_runtime::driver::registration)
+if(TARGET coreintnpu_runtime::driver::registration)
   add_subdirectory(pjrt_plugin)
 endif()
 add_subdirectory(tests)

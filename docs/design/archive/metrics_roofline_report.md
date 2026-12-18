@@ -36,12 +36,12 @@ simulators.
 - **Non-Goals**:
   - Transcendental (`math.*`) and `div`/`sqrt` op weights (deferred to Section
     4 so v1 stays a conservative bound free of fast-math drift).
-  - Non-retiring `stall_ratio` (`1 - instret / cycles`) (invalid on CoralNPU's
+  - Non-retiring `stall_ratio` (`1 - instret / cycles`) (invalid on CoreIntNPU's
     4-lane superscalar core and 4-cycle Zvt ops; replaced by `CPI` and
     slowdown).
   - Optional MPACT telemetry ratios (`ddr_amp`, `zvt_mac_ratio`) (deferred to
     Section 4 so `## Memory traffic` and `## Instruction mix` stay untouched).
-  - Editing `CoralNPUAffinityAnnotation` or reporting host-placed dispatches
+  - Editing `CoreIntNPUAffinityAnnotation` or reporting host-placed dispatches
     (keeps placement bit-identical; covered by Track 3 #7 and b/557125705).
   - Standalone StableHLO calculator, calibrated FPGA DDR4 bandwidth, and
     `examples/` benchmark wiring (covered by Track 4 #10 and Track 5 #11).
@@ -52,14 +52,14 @@ simulators.
 
 Consider `mlp_f32` Dispatch 0 (`16x64xf32 * 64x32xf32 + bias -> ReLU`). At the
 end of configuration, `RecordWorkPass` walks boundary buffer loads/stores and
-fused `linalg` ops to emit normalized IR atoms into `coralnpu.metrics.v1`:
+fused `linalg` ops to emit normalized IR atoms into `coreintnpu.metrics.v1`:
 `12416 B` read, `2048 B` written, one `gemms` entry `{dtype: "f32", acc_bits:
 32, b: 1, m: 16, n: 32, k: 64}`, and `vector_ops: {"32": 1024}` for bias and
 ReLU. Because `work` holds no hardware rates, changing targets or tuning offline
 bounds never touches compiler output.
 
 During report generation, `metrics/tools/roofline.py` mirrors the table groups
-in `coralnpu.report.v1`. It derives the IR summary (`dispatch.work`: `32768`
+in `coreintnpu.report.v1`. It derives the IR summary (`dispatch.work`: `32768`
 MACs, `1024` other ops, `12416 B` read, `2048 B` written) and target lower
 bounds (`dispatch.lower_bound`: `640` compute cycles, `904` memory cycles).
 `report.py` then attaches `cpi`, `macs_per_cycle`, MAC-weighted Zvt rates, Zvt
@@ -77,7 +77,7 @@ simulators, computing trivial display values (`io_B`, `ops/B`, `launch` `%`) in
 - **Offline Lower-Bound & Slowdown Module ([metrics.md §3.1–3.2](../metrics.md),
   `metrics/tools/roofline.py`, `metrics/tools/report.py`)**:
   Exposes `summarize_work`, `compute_lower_bound`, and `attach_roofline`,
-  leaving `report.py`'s raw reducers untouched. It models CoralNPU's Zvt matrix
+  leaving `report.py`'s raw reducers untouched. It models CoreIntNPU's Zvt matrix
   unit (`TE = VLEN / 8`, with symmetric RTL early exit for partial-tile rows
   `tm <= TE / 2` citing `zvt_pe_array.sv`), `2x` RVV pipes (widening `acc_bits`
   ceiling for quantized depthwise convs), and `TE` B/cycle DBus.
@@ -86,7 +86,7 @@ simulators, computing trivial display values (`io_B`, `ops/B`, `launch` `%`) in
   `report.py` imports `roofline.py` via `from metrics.tools import roofline`
   and resolves relative CLI paths against `BUILD_WORKING_DIRECTORY` (sharing
   `resolve_cli_path` with `baseline.py`). It keeps raw `gemms`/`vector_ops`
-  inside `coralnpu.metrics.v1`, adds `launch` `%` to `## Dispatches`, adds
+  inside `coreintnpu.metrics.v1`, adds `launch` `%` to `## Dispatches`, adds
   `## Static work` and `## Throughput & lower bounds`, and leaves `baseline.py`
   `METRIC_RULES` unchanged (`baseline_test.py` tracks the new exclusions).
 
@@ -124,11 +124,11 @@ simulators, computing trivial display values (`io_B`, `ops/B`, `launch` `%`) in
   compiler rewrite headroom (`i32` accumulation + truncation, zero-point
   splitting). Keeping `acc_bits` internal fixes the `4x` RVV error on quantized
   `i8 -> i32` depthwise convs while leaving Zvt aspirational (`acc_bits <= 32`).
-- **Pre-sum `macs`/`other` in `coralnpu.metrics.v1` or store `io_B`/`ops/B`/
-  `launch` in `coralnpu.report.v1`**: Duplicates sums already determined by
+- **Pre-sum `macs`/`other` in `coreintnpu.metrics.v1` or store `io_B`/`ops/B`/
+  `launch` in `coreintnpu.report.v1`**: Duplicates sums already determined by
   `gemms`/`vector_ops` and `io`/`cycles`; computing them in `summarize_work`
   and `format_pretty` (like `inst_mix` `total`) keeps one source of truth.
-- **Fold into `RecordTileGridPass`, edit `CoralNPUAffinityAnnotation`, or
+- **Fold into `RecordTileGridPass`, edit `CoreIntNPUAffinityAnnotation`, or
   ratchet `work`/`lower_bound`/`slowdown` in `baseline.py`**: Merging skips
   copy-only dispatches and conflicts with Track 2 #4; affinity edits risk
   placement shifts (b/557125705); underlying counters are already ratcheted.

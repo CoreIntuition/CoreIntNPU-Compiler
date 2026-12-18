@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,14 +18,14 @@
 #ifndef RUNTIME_SIM_FPGA_SIMULATOR_H_
 #define RUNTIME_SIM_FPGA_SIMULATOR_H_
 
-#include "hw_sim/coralnpu_simulator.h"
+#include "hw_sim/coreintnpu_simulator.h"
 #include "sw/utils/nexus_loader/spi_master.h"
 
 // Standard library:
 #include <chrono>
 #include <memory>
 
-namespace coralnpu {
+namespace coreintnpu {
 
 // Timing configuration for an FPGA simulator instance. Defaults match Nexus
 // hardware behavior; host unit tests override these to run fast and
@@ -45,9 +46,9 @@ struct FpgaSimulatorOptions {
 // (such as a mock FtdiInterface in host unit tests). Construction immediately
 // writes resetReg = 3 (clock-gated and in reset) over SPI to quiesce an
 // unknown board state before memory staging. Returns nullptr if |ftdi| is null.
-std::unique_ptr<CoralNPUSimulator> CreateFpgaSimulator(
+std::unique_ptr<CoreIntNPUSimulator> CreateFpgaSimulator(
     std::unique_ptr<FtdiInterface> ftdi, FpgaSimulatorOptions options = {});
 
-}  // namespace coralnpu
+}  // namespace coreintnpu
 
 #endif  // RUNTIME_SIM_FPGA_SIMULATOR_H_

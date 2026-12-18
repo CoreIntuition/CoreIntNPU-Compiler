@@ -1,5 +1,5 @@
 {
-  "schema": "coralnpu.baseline.v1",
+  "schema": "coreintnpu.baseline.v1",
   "target": {
     "triple": "riscv32-unknown-unknown-eabi-elf",
     "abi": "ilp32",
