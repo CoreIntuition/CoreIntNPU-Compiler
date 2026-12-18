@@ -114,7 +114,9 @@ validation, and multi-profile Markdown comparison in one module:
   within each category, untimed rows last), and deduplicated `## Caveats`. Both
   breakdown tables append inline combined `ext_B` (`rd + wr`) columns only for
   presets that report positive bucket external bytes. Verified by
-  `//tools/profiling:profile_test`.
+  `//tools/profiling:profile_test`; see
+  [tools/profiling/profile_comparison_tutorial.md](../../tools/profiling/profile_comparison_tutorial.md)
+  for an end-to-end external-accelerator walkthrough.
 
 ---
 

@@ -68,4 +68,6 @@ bazel run --config=dev //tools/profiling:profile -- \
 
 See the module docstring of [profile.py](profile.py) for the full
 `coralnpu.profile.v1` schema, canonical `(b, m, n, k)` shape rules, and
-conservation invariants.
+conservation invariants, and see
+[profile_comparison_tutorial.md](profile_comparison_tutorial.md) for an
+end-to-end walkthrough comparing CoralNPU against an external accelerator.
