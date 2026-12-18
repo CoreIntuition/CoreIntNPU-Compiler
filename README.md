@@ -15,16 +15,17 @@ The compiler targets CoreIntNPU's matrix extension Zvt v0.4. The default
 To clone the project and its required submodules:
 
 ```shell
-git clone sso://spacebeaker/coreintnpu-compiler
-cd coreintnpu-compiler
+git clone https://github.com/CoreIntuition/CoreIntNPU-Compiler.git
+cd CoreIntNPU-Compiler
 ```
 
-Initialize the top-level submodules and `third_party/iree` submodules in
-parallel (`-j $(nproc)`) with shallow depth (`--depth=1`), excluding the
-redundant duplicate checkout of `llvm-project`:
+Initialize the top-level submodules, nested `third_party/coreintnpu` submodule,
+and `third_party/iree` submodules in parallel (`-j $(nproc)`) with shallow depth
+(`--depth=1`), excluding the redundant duplicate checkout of `llvm-project`:
 
 ```shell
 git submodule update --init --depth=1 -j $(nproc) -- .
+git -C third_party/coreintnpu submodule update --init --depth=1 -- .
 git -C third_party/iree submodule update --init --depth=1 -j $(nproc) -- . ":(exclude)third_party/llvm-project"
 ```
 
@@ -1020,7 +1021,6 @@ We use clang 19, and lld (to build the compiler).
 
 Places that need to be updated when changing version/toolchain:
 
-- [.bazelrc](.bazelrc)
 - [CMakeLists.txt](CMakeLists.txt)
 - [scripts/format-code.sh](scripts/format-code.sh)
 
@@ -1034,3 +1034,12 @@ Always use bash. Use this header:
 # unset variable
 set -euo pipefail
 ```
+
+## License & Attribution
+
+CoreIntNPU Compiler is maintained by CoreIntuition and licensed under the
+[Apache License, Version 2.0](LICENSE). It is derived from Google's
+[Coral NPU Compiler](https://github.com/google-coral/coralnpu-compiler) <!-- coreintnpu-rebrand: keep-upstream -->
+(Apache License, Version 2.0); see [NOTICE](NOTICE) for full upstream copyright
+attributions. Third-party submodules (`third_party/iree`, `third_party/llvm-project`,
+and `third_party/coreintnpu`) remain subject to their respective open-source licenses.
