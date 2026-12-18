@@ -33,6 +33,25 @@ The `manual` target `//tools/profiling:mobilenetv1_tflite_fpga_lab_tar` bundles
 bazel build --config=dev //tools/profiling:mobilenetv1_tflite_fpga_lab_tar
 ```
 
+## Offline ASIC Clock Latency Estimator (`asic_latency.py`)
+
+`tools/profiling/asic_latency.py` projects `run.sh` FPGA lab results into
+validated `coralnpu.profile.v1` JSON profiles for on-chip SRAM (`sram`) or
+probe-calibrated external DRAM (`dram`, anchored on `latency_probe_i32` and
+floored by MPACT external bandwidth). Auto-loaded `*.affinity.json` parity
+assumes a straight-line, single-entrypoint workload; pass `--no-affinity` for
+looped, branched, or multi-entrypoint workloads:
+
+```shell
+bazel run --config=dev //tools/profiling:asic_latency -- sram \
+  --workload-dir results/<workload> --clock-mhz 500 \
+  --output-profile coralnpu_sram.json
+bazel run --config=dev //tools/profiling:asic_latency -- dram \
+  --workload-dir results/<workload> --probe-dir results/latency_probe_i32 \
+  --clock-mhz 500 --dram-latency-ns 80 --dram-bw-gbps 6.4 \
+  --output-profile coralnpu_dram.json
+```
+
 ## Profile Comparison (`coralnpu.profile.v1`)
 
 `tools/profiling/profile.py` defines canonical op-category and pure-geometry

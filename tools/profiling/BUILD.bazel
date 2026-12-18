@@ -206,6 +206,36 @@ py_test(
     deps = [":profile_lib"],
 )
 
+py_library(
+    name = "asic_latency_lib",
+    srcs = ["asic_latency.py"],
+    deps = [
+        ":profile_lib",
+        "//metrics/tools:report_lib",
+    ],
+)
+
+# Projects offline CoralNPU ASIC-clock SRAM/DRAM latency profiles.
+py_binary(
+    name = "asic_latency",
+    srcs = ["asic_latency.py"],
+    deps = [
+        ":profile_lib",
+        "//metrics/tools:report_lib",
+    ],
+)
+
+py_test(
+    name = "asic_latency_test",
+    timeout = "short",
+    srcs = ["asic_latency_test.py"],
+    tags = ["ci"],
+    deps = [
+        ":asic_latency_lib",
+        ":profile_lib",
+    ],
+)
+
 test_suite(
     name = "ci",
     tags = ["ci"],

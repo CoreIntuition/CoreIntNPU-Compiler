@@ -118,6 +118,58 @@ validation, and multi-profile Markdown comparison in one module:
 
 ---
 
+## 4. Offline ASIC Clock Latency Estimator (`tools/profiling/asic_latency.py`)
+
+`tools/profiling/asic_latency.py` (`//tools/profiling:asic_latency_lib`,
+`//tools/profiling:asic_latency`, depending on `:profile_lib` and
+`//metrics/tools:report_lib`) projects `run.sh` result directories into
+validated `coralnpu.profile.v1` JSON files via two explicit subcommands (`sram`
+and `dram`) and a compact plain-text `stdout` summary:
+
+- **Clock-Invariant On-Chip SRAM (`sram`)**: Reads compiler metrics bundles,
+  optional `.affinity.json` (parsed via `load_affinity_profile`), and
+  `stats_fpga_sram.jsonl`. Because on-chip SRAM scales proportionally with core
+  clock, `C_sram` transfers verbatim (`latency_ms = C_sram / (f_asic * 1000)`),
+  `totals.external_{read,write}_bytes` emit `0`, per-bucket external bytes and
+  `totals.peak_sram_bytes` are omitted, and `work`-less dispatches route to
+  `"unknown"` (`macs = 0`).
+- **Probe-Calibrated External DRAM (`dram`)**: Adds `stats_fpga_ddr.jsonl`,
+  `stats_mpact_ddr.jsonl`, and `--probe-dir` (`latency_probe_i32`).
+  `calibrate_probe` extracts per-beat DDR4 stall deltas
+  `delta_probe(L) = (C_ddr(L) - C_sram(L)) / N_beats` for `L in {1, 2, 4, 8}`,
+  classifies Nexus DDR4 as `"serialized"` (`delta_probe(8) > delta_probe(1)`,
+  anchoring at `L = 8`, `t_sram = (5 + 7) / 8 = 1.5` cyc/beat) or `"pipelined"`
+  (`L = 1`, `t_sram = 5` cyc/beat), records monotonicity across `{1, 2, 4, 8}`
+  (surfacing non-monotonic jitter via a `dram` caveat and `[non-monotonic]`
+  `stdout` tag), and projects each dispatch as
+  `C_ext = round(max(C_sram + N_exp * max(0, L_dram - t_sram), C_bw))` where
+  `N_exp = max(0, C_ddr - C_sram) / delta_probe(L_anchor)`,
+  `L_dram = dram_latency_ns * f_asic / 1000`, and
+  `C_bw = (rd + wr) * f_asic / (1000 * dram_bw_gbps)`. Emits per-bucket
+  `external_{read,write}_bytes`, exact MPACT core TCM peak (`peak_sram_bytes`),
+  and sensitivity diagnostics (`bw_floor`, primary model, and `serialized_lmul1`
+  under serialized DDR4) in `metadata.sensitivity`. Enforces cross-trace
+  dispatch, `runs`, and per-invocation `instret.kernel` parity, zero stack
+  overflow, swapped-trace guards, and `.affinity.json` parity (requiring
+  straight-line single-entrypoint workloads and rejecting ambiguous `"Default"`
+  or `"/"`-joined device keys; pass `--no-affinity` to skip `.affinity.json` on
+  looped, branched, or multi-entrypoint workloads). Verified by
+  `//tools/profiling:asic_latency_test`.
+
+### Design Rationale
+
+- **Why use a regime-aware probe anchor and omit `peak_sram_bytes` in `sram`
+  mode (`asic_latency.py`)?** Scaling raw FPGA DDR4 cycles by `f_asic / f_fpga`
+  bakes Nexus's ~`300 ns` FPGA MIG and async-FIFO CDC latency into ASIC clocks;
+  anchoring on `latency_probe_i32` (`L = 8` when serialized, `L = 1` when
+  pipelined) cancels FPGA overhead and exposes sensitivity bounds (`bw_floor`,
+  `serialized_lmul1`) while reading raw `report.{load_bundles,read_stats}`
+  directly so FPGA `sram` and `ddr` never collide under `"fpga"`. Omitting
+  `peak_sram_bytes` in `sram` avoids misreporting core TCM (`<= 32 KiB`) as live
+  occupancy in Nexus's `4 MiB` System SRAM.
+
+---
+
 ## TODOs
 
 None.
