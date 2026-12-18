@@ -781,9 +781,9 @@ def format_diff(result):
 
 def _run_diff(args):
   """Executes the `diff` subcommand and returns exit status 0, 1, or 2."""
-  before_path = report.resolve_cli_path(args.before)
-  after_path = report.resolve_cli_path(args.after)
   try:
+    before_path = report.resolve_cli_path(args.before)
+    after_path = report.resolve_cli_path(args.after)
     validate_tolerance(args.tolerance)
     before_doc = load_document(before_path, (SCHEMA, _REPORT_SCHEMA))
     after_doc = load_document(after_path, (SCHEMA, _REPORT_SCHEMA))
@@ -817,8 +817,8 @@ def _run_diff(args):
 
 def _run_update(args):
   """Executes the `update` subcommand and returns exit status 0, 1, or 2."""
-  report_path = report.resolve_cli_path(args.report)
   try:
+    report_path = report.resolve_cli_path(args.report)
     report_doc = load_document(report_path, (_REPORT_SCHEMA,))
   except (OSError, ValueError) as e:
     print(f"error: {e}", file=sys.stderr)

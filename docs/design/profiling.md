@@ -78,6 +78,46 @@ optimization for `4 MiB` SRAM fit, capture `<w>.metrics.json` and
 
 ---
 
+## 3. Profile Schema & Comparison (`tools/profiling/profile.py`)
+
+`tools/profiling/profile.py` (`//tools/profiling:profile_lib`,
+`//tools/profiling:profile`, depending only on `//metrics/tools:report_lib` and
+stdlib) provides canonical op/shape bucketing, `coralnpu.profile.v1` schema
+validation, and multi-profile Markdown comparison in one module:
+
+- **Canonical Pure-Geometry Bucketing (`classify_dispatch`,
+  `rollup_by_category`)**: Classifies each compiler metrics dispatch atomically
+  from raw `work.gemms` into six categories (`gemm`, `depthwise_conv`,
+  `matvec` oriented to `m = 1`, `multi_gemm` `"+"`-joined sorted shapes,
+  `non_gemm`, and `unknown` when `"work"` is absent). Shape keys encode pure
+  `(b, m, n, k)` geometry without dtypes or backend-specific tile sizes so
+  external exporters join cleanly.
+- **Universal Timed Schema (`validate_profile_doc`, `load_profiles`)**: The
+  authoritative field specification lives in `tools/profiling/profile.py`'s
+  module docstring. Validation enforces strict key allowlists, non-blank
+  single-line `name`/`caveats` strings, finite numeric values (rejecting JSON
+  `NaN`/`Infinity`, oversized ints, and non-finite `clock_mhz * 1000` or
+  derived `latency_ms`), unique preset names across files, canonical bucket
+  shapes, and exact conservation of `totals.macs` and `offload.npu_dispatches`
+  whenever `buckets` is present. Bucket cycle and external-byte sums are
+  intentionally unchecked against `totals` so pipelined/cascaded whole-model
+  totals remain valid; on-chip SRAM presets omit per-bucket
+  `external_{read,write}_bytes`.
+- **Multi-Profile Markdown Comparison (`format_comparison`, `main`)**: Assigns
+  sequential `P1..Pn` IDs in input order and renders `report.format_table`
+  tables for `## Totals` (with conditional `slowdown` (`ms / min positive ms`;
+  `n/a` for `0` ms) next to `ms` when at least two presets have positive
+  latency, plus conditional `peak_sram_B`, `ext_B` `rd`/`wr`, and a
+  differing-MACs note), `## By op category` (with non-additive bucket-cycle
+  notes when all buckets in a non-empty list are timed and diverge from
+  `totals.cycles`), `## By shape bucket` (bottleneck-ordered by peak latency
+  within each category, untimed rows last), and deduplicated `## Caveats`. Both
+  breakdown tables append inline combined `ext_B` (`rd + wr`) columns only for
+  presets that report positive bucket external bytes. Verified by
+  `//tools/profiling:profile_test`.
+
+---
+
 ## TODOs
 
 None.

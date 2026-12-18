@@ -184,6 +184,10 @@ bazel run --config=dev //metrics/tools:baseline -- update report.json \
   [--scope summary] --output metrics/tests/report/<name>.baseline.json
 ```
 
+For offline hardware profiling and cross-accelerator `coralnpu.profile.v1`
+comparison built on top of `metrics/tools/`, see
+[tools/profiling/README.md](../tools/profiling/README.md).
+
 ## Compiler metrics
 
 The target backend calls its hooks (`compiler/Target/CoralNPUTargetHooks.h`)

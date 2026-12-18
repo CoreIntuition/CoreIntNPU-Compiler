@@ -32,3 +32,21 @@ The `manual` target `//tools/profiling:mobilenetv1_tflite_fpga_lab_tar` bundles
 ```shell
 bazel build --config=dev //tools/profiling:mobilenetv1_tflite_fpga_lab_tar
 ```
+
+## Profile Comparison (`coralnpu.profile.v1`)
+
+`tools/profiling/profile.py` defines canonical op-category and pure-geometry
+shape bucketing (`gemm`, `depthwise_conv`, `matvec`, `multi_gemm`, `non_gemm`,
+`unknown`), validates vendor-neutral `coralnpu.profile.v1` JSON files, and
+renders side-by-side Markdown comparison tables (`## Totals`,
+`## By op category`, `## By shape bucket`, and deduplicated `## Caveats`, with
+inline `ext_B` columns for DRAM presets that report bucket external bytes):
+
+```shell
+bazel run --config=dev //tools/profiling:profile -- \
+  profile_a.json profile_b.json [--output comparison.md]
+```
+
+See the module docstring of [profile.py](profile.py) for the full
+`coralnpu.profile.v1` schema, canonical `(b, m, n, k)` shape rules, and
+conservation invariants.

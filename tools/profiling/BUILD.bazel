@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//build_tools/bazel:bytecode_module.bzl", "coralnpu_bytecode_module")
 load("//build_tools/bazel:simulator.bzl", "simulator_test_tags")
 load(
@@ -183,4 +183,30 @@ coralnpu_fpga_lab_tar(
         ":%s_workload" % workload_name
         for workload_name, _, _, _ in _MOBILENETV1_TFLITE_FPGA_VARIANTS
     ],
+)
+
+py_library(
+    name = "profile_lib",
+    srcs = ["profile.py"],
+    deps = ["//metrics/tools:report_lib"],
+)
+
+# Validates and compares coralnpu.profile.v1 JSON files into Markdown tables.
+py_binary(
+    name = "profile",
+    srcs = ["profile.py"],
+    deps = ["//metrics/tools:report_lib"],
+)
+
+py_test(
+    name = "profile_test",
+    timeout = "short",
+    srcs = ["profile_test.py"],
+    tags = ["ci"],
+    deps = [":profile_lib"],
+)
+
+test_suite(
+    name = "ci",
+    tags = ["ci"],
 )
