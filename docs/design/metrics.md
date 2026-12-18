@@ -720,11 +720,18 @@ flowchart LR
 
 ### 3.2 Report Schema, Aggregation Rules & Bazel Runner
 
-- **Compile-Time Bundle Capture (`build_tools/bazel/bytecode_module.bzl`)**:
+- **Compile-Time Bundle & Affinity Capture
+  (`build_tools/bazel/bytecode_module.bzl`)**:
   `coralnpu_bytecode_module(..., metrics_name = "<name>.metrics.json")` adds
   `metrics_name` to the genrule `outs`, appends
   `--coralnpu-dump-metrics-format=json --coralnpu-dump-metrics-dir=-` to
   `iree-compile`, and redirects `stdout` to `$(execpath <metrics_name>)`.
+  Optional `affinity_profile_name = "<name>.affinity.json"` independently adds
+  that file to `outs` and appends
+  `--coralnpu-dump-affinity-profile-format=json` and
+  `--coralnpu-dump-affinity-profile-file=$(execpath <affinity_profile_name>)`
+  after caller `flags`, writing directly to disk without colliding with
+  `metrics_name`'s `stdout` redirection.
 - **Bundle & Stats Loading (`metrics/tools/report.py`)**:
   - `load_bundles(paths)` expands directory paths to sorted `*.metrics.json`
     files, decodes one or more concatenated JSON objects per file via
@@ -991,19 +998,24 @@ matmul_dispatch_0  mpact      0    0    640  512  81920  24576    0    0
   and `exclusive` hardware tags strictly to FPGA test targets (while tagging
   FPGA tests and updaters `manual` and stripping `ci`).
   `coralnpu_workload_report` (default `timeout = "short"`, canonicalizing `"hw"`
-  to `"fpga"` at entry before checking `is_fpga`) is a thin wrapper forwarding
-  `highmem = False` and `stats_collect`. It compiles an `.mlir` source once via
-  `coralnpu_bytecode_module(..., metrics_name = "<name>.metrics.json", highmem =
-  highmem)` and emits an Apache-2.0 `:<name>_workload` target
-  (`CoralNPUWorkloadInfo`) for `coralnpu_fpga_lab_tar`. It then delegates test
-  and updater creation to `coralnpu_metrics_gate` with
-  `@iree_core//tools:iree-run-module`. Setting `highmem = True` in
-  `build_tools/bazel/bytecode_module.bzl` prepends
+  to `"fpga"` at entry before checking `is_fpga`) is a thin single-device
+  wrapper exposing `highmem = False` and `stats_collect`. It compiles an `.mlir`
+  source once via `coralnpu_bytecode_module(..., metrics_name =
+  "<name>.metrics.json", highmem = highmem)`, inheriting package visibility so
+  downstream tools can read `.metrics.json` cross-package (matching
+  `coralnpu_example_test`). It emits an Apache-2.0 `:<name>_workload` target via
+  the public `coralnpu_workload` rule (`CoralNPUWorkloadInfo`), which validates
+  `workload_name` eagerly, forwards `run_module_flags` verbatim (so direct
+  callers—including hybrid `local-sync` + `coralnpu` builds—specify `--device=`
+  explicitly), and includes optional `affinity_profile` in `DefaultInfo.files`.
+  Finally, it delegates test and updater creation to `coralnpu_metrics_gate`
+  with `@iree_core//tools:iree-run-module`, placing `--simulator={simulator}`
+  after `run_module_flags` and `inputs` to match `run.sh`'s last-flag-wins
+  precedence. Setting `highmem = True` in `bytecode_module.bzl` prepends
   `--coralnpu-dtcm-size-kb=1024`,
   `--coralnpu-linker-script-path=$(execpath //crt:coralnpu_tcm_highmem_ld)`, and
-  `--iree-scheduling-optimize-bindings=false`. It also deduplicates both
-  `//crt:coralnpu_tcm_highmem_ld` and `//crt:coralnpu_tcm_highmem.ld` when
-  building `genrule.srcs`.
+  `--iree-scheduling-optimize-bindings=false` while deduplicating both linker
+  label spellings in `genrule.srcs`.
 - **Single-Mode Execution, Collectors & Outputs (`workload_report.py`)**: Up
   front (for fast `exit 2`), `workload_report.py` loads `--compiler-metrics` and
   optional `--baseline`, validates `--baseline-scope` (rejecting mismatched
@@ -1029,38 +1041,37 @@ matmul_dispatch_0  mpact      0    0    640  512  81920  24576    0    0
   `--baseline` differs), prints `report.md` and `"Wrote ..."` to `stdout`, and
   prints baseline diffs and refresh hints to `stderr`.
 - **Self-Contained FPGA Lab Tarballs (`coralnpu_fpga_lab_tar`,
-  `CoralNPUWorkloadInfo`)**: `coralnpu_fpga_lab_tar(name, workloads, run_module
-  = "//tools:iree-run-module-static", tags = [])` expands to a private
-  analysis-phase staging rule (`_coralnpu_fpga_lab_stage`) feeding `pkg_tar`.
-  Every emitted target is tagged `manual` (stripping `ci`, `local`, and
-  `exclusive`), so wildcard builds (such as `//metrics/tests/...`) never pull
-  LGPL-2.1 `@libftdi1`/`@libusb` or the static configuration transition into
-  `//tests:ci`, `refresh_compile_commands`, or release packages.
+  `coralnpu_workload`, `CoralNPUWorkloadInfo`)**: `coralnpu_fpga_lab_tar(name,
+  workloads, run_module = "//tools:iree-run-module-static", tags = [])` expands
+  to a private analysis-phase staging rule (`_coralnpu_fpga_lab_stage`) feeding
+  `pkg_tar`. Every emitted target is tagged `manual` (stripping `ci`, `local`,
+  and `exclusive`), so wildcard builds (such as `//metrics/tests/...`) never
+  pull LGPL-2.1 `@libftdi1`/`@libusb` or the static configuration transition
+  into `//tests:ci`, `refresh_compile_commands`, or release packages.
   `_coralnpu_fpga_lab_stage` validates that `workloads` is non-empty, workload
   names are unique, and each `info.name` is a safe single-segment name
   (`[A-Za-z0-9._-]`, rejecting `""`, `"."`, `".."`, `"/"`, whitespace, and
   leading `"-"`). It generates a pure-Bash `run.sh` (staged as
-  `<stage>_run.sh` so multiple tarballs coexist in one package) and returns two
-  providers to `pkg_tar`: `DefaultInfo(files = depset(...))` for sandboxed
-  action inputs, and `@rules_pkg//pkg:providers.bzl`'s `PackageFilegroupInfo`
-  containing `(PackageFilesInfo, ctx.label)` tuples with raw
-  `{"mode": "0755"|"0644"}` dicts (not `pkg_attributes()`). The archive
-  contains `bin/iree-run-module`, `run.sh`, and
-  `workloads/<w>/{<w>_module.vmfb, <w>.metrics.json}` (with `run.sh` forwarding
-  `inputs` and `run_module_flags`, including `--expected_output=`, so remote
-  FPGA runs also validate outputs). When canonicalized `"fpga"` is in
+  `<stage>_run.sh` so multiple tarballs coexist in one package) and returns
+  `DefaultInfo` and `PackageFilegroupInfo` (`0755`/`0644`) to `pkg_tar`. The
+  archive contains `bin/iree-run-module`, `run.sh`, and
+  `workloads/<w>/{<w>_module.vmfb, <w>.metrics.json}`, plus optional
+  `<w>.affinity.json` when `info.affinity_profile` is set. Because
+  `iree-run-module-static` links `local-sync` and IREE's embedded ELF loader
+  with zero `dlopen`, single-device and hybrid modules coexist in one tarball.
+  `run.sh` forwards `inputs` and `run_module_flags`, placing `--simulator`,
+  `--coralnpu_staging_region`, and `--coralnpu_stats_*` last so CLI flags win
+  under IREE's last-flag-wins parser. When canonicalized `"fpga"` is in
   `simulators`, `coralnpu_workload_report` auto-emits a `manual` 1-workload
-  `<name>_lab_tar` wrapper pointing at `[:<name>_workload]` with stripped
-  compile tags. On the remote lab host, `./run.sh` runs all packaged workloads
-  (or named subsets) with `--simulator` (default `fpga`, also `mpact`),
-  `--collect` (default `stack,inst,mem`, matching `workload_report.py`; FPGA
-  silently ignores `inst,mem`), and `--output-dir` (default `./results`). Before
-  running workloads, `run.sh` clears ambient `CORALNPU_SIMULATOR` and
-  `CORALNPU_STATS_*` variables (preventing `flag_or_env` overrides on defaults),
-  and before each `bin/iree-run-module` call it removes stale
-  `stats_<sim>.jsonl` (avoiding `fopen("a")` duplication on reruns). It copies
-  `<w>.metrics.json` into `results/<w>/` and prints the local
-  `bazel run --config=dev //metrics/tools:report -- ...` command.
+  `<name>_lab_tar` wrapper. On the lab host, `./run.sh` runs all packaged
+  workloads (or named subsets) with `--simulator` (default `fpga`,
+  canonicalizing `hw -> fpga`, also `mpact`), `--staging-region` (`ddr` default
+  or `sram`, exiting `2` on invalid values), `--collect` (default
+  `stack,inst,mem`), and `--output-dir` (default `./results`). Before running,
+  `run.sh` clears ambient `CORALNPU_SIMULATOR` and `CORALNPU_STATS_*` vars,
+  removes stale `stats_<sim>_<region>.jsonl`, copies `<w>.metrics.json` (and
+  `<w>.affinity.json` when present) into `results/<w>/`, and prints local
+  `//metrics/tools:report` commands for each region-qualified trace.
 - **Shared Simulator Starlark Base (`//build_tools/bazel:simulator.bzl`)**:
   `canonical_simulator`, `canonical_simulators`, `simulator_libs`,
   `simulator_env(simulators, base_env = {})`, `simulator_compile_tags`, and
@@ -1084,8 +1095,11 @@ matmul_dispatch_0  mpact      0    0    640  512  81920  24576    0    0
   `report.py` also exits `2` on unreadable or inconsistent inputs. Verified by
   `//metrics/tests/tools:roofline_test`, `//metrics/tests/tools:report_test`,
   `//metrics/tests/tools:baseline_test`,
-  `//metrics/tests/tools:fpga_lab_tar_test` (Apache-2.0 mock runner),
-  `//metrics/tests/tools:fpga_lab_tar_analysis_tests` (Starlark analysis tests),
+  `//metrics/tests/tools:fpga_lab_tar_test` (Apache-2.0 mock runner, including
+  `--staging-region`, `hw -> fpga`, `.affinity.json`, and runner-flag
+  precedence), `//metrics/tests/tools:fpga_lab_tar_analysis_tests` (Starlark
+  analysis tests), `//metrics/tests/tools:hybrid_smoke_affinity_test`
+  (end-to-end hybrid affinity and metrics JSON capture),
   `//metrics/tests/tools:metrics_gate_py_runner_test` (multi-file `py_binary`
   runner and nested `PYTHONPATH` isolation),
   `//metrics/tests/tools:metrics_gate_updater_failure_test` (failing runner
@@ -1478,3 +1492,8 @@ simulators only, collapsing one-sided absence symmetrically into a single
   `metrics_runtime.md`, `metrics_compiler.md`, and `metrics_tools.md` docs and
   trim verbose sample report/JSON blocks in a standalone `[docs]` CL
   (`docs/design/metrics.md`, `docs/design/INDEX.md`).
+- [ ] Migrate host-versus-CoralNPU placement/offload counts into
+  `coralnpu.metrics.v1` once placement passes settle and retire the separate
+  `.affinity.json` plumbing in `build_tools/bazel/bytecode_module.bzl` and
+  `metrics/tools/defs.bzl` (`metrics/compiler/`,
+  `build_tools/bazel/bytecode_module.bzl`, `metrics/tools/defs.bzl`).

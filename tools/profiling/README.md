@@ -1,0 +1,22 @@
+# CoralNPU Profiling Tools (`tools/profiling/`)
+
+This directory holds offline CoralNPU hardware profiling utilities built on top
+of the measurement primitives in [metrics/](../../metrics/README.md).
+Dependencies go strictly one way (`tools/profiling/` -> `metrics/tools/`).
+
+## Hardware Memory-Latency Probe (`latency_probe_i32`)
+
+`latency_probe_i32.mlir` measures Nexus FPGA's hardware DDR4-versus-SRAM load
+latency across all four integer RVV `LMUL` settings (`1, 2, 4, 8`) under
+`8/32 KiB` high-memory TCM bounds. All `latency_probe_i32_*` targets are tagged
+`manual`; build the standalone FPGA lab tarball, run the MPACT invariant check,
+or bundle `//tools/profiling:latency_probe_i32_workload` inside a multi-workload
+`coralnpu_fpga_lab_tar`:
+
+```shell
+bazel build --config=dev //tools/profiling:latency_probe_i32_lab_tar
+bazel test --config=dev //tools/profiling:latency_probe_i32_test
+```
+
+See [docs/design/profiling.md](../../docs/design/profiling.md) for the probe
+design and calibration formulas.

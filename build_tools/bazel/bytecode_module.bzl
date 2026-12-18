@@ -25,6 +25,7 @@ def coralnpu_bytecode_module(
         flags,
         module_name = None,
         metrics_name = None,
+        affinity_profile_name = None,
         highmem = False,
         compile_tool = "@iree_core//tools:iree-compile",
         coralnpu_linker_tool = "@rv32_toolchain//:bin/riscv32-unknown-elf-ld",
@@ -47,6 +48,9 @@ def coralnpu_bytecode_module(
         bundles of the CoralNPU executables of the module, one JSON object
         after the other (--coralnpu-dump-metrics-format=json, see
         metrics/README.md).
+      affinity_profile_name: Optional name of an output file with the compiler
+        affinity execution profile in JSON format
+        (--coralnpu-dump-affinity-profile-format=json).
       highmem: Whether to compile with the 1024 KiB ITCM/DTCM high-memory
         linker script (`//crt:coralnpu_tcm_highmem_ld`),
         `--coralnpu-dtcm-size-kb=1024`, and
@@ -85,6 +89,17 @@ def coralnpu_bytecode_module(
         actual_flags += [
             "--coralnpu-dump-metrics-format=json",
             "--coralnpu-dump-metrics-dir=-",
+        ]
+
+    # The affinity profile pass writes directly to disk, composing cleanly with
+    # metrics_name's stdout redirection.
+    if affinity_profile_name:
+        out_files.append(affinity_profile_name)
+        actual_flags += [
+            "--coralnpu-dump-affinity-profile-format=json",
+            "--coralnpu-dump-affinity-profile-file=$(execpath %s)" % (
+                affinity_profile_name
+            ),
         ]
 
     cmd = " && ".join([

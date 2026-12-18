@@ -37,9 +37,10 @@ CoralNPUWorkloadInfo = provider(
         "name": "Safe single-segment workload name (used under workloads/<name>/).",
         "module": "Compiled .vmfb File.",
         "compiler_metrics": "Compiler metrics .metrics.json File.",
+        "affinity_profile": "Optional compiler affinity profile .affinity.json File, or None.",
         "function": "Entry-point function name passed to --function.",
         "inputs": "List of --input values for iree-run-module.",
-        "run_module_flags": "List of iree-run-module flags (including --device=coralnpu).",
+        "run_module_flags": "List of iree-run-module flags (including --device=...).",
     },
 )
 
@@ -140,28 +141,62 @@ def _validate_workload_name(name):
             )
 
 def _coralnpu_workload_impl(ctx):
-    """Emits CoralNPUWorkloadInfo and DefaultInfo for a compiled workload."""
+    """Validates workload_name and emits CoralNPUWorkloadInfo and DefaultInfo."""
+    _validate_workload_name(ctx.attr.workload_name)
+    files = [ctx.file.module, ctx.file.compiler_metrics]
+    if ctx.file.affinity_profile != None:
+        files.append(ctx.file.affinity_profile)
     return [
-        DefaultInfo(files = depset([ctx.file.module, ctx.file.compiler_metrics])),
+        DefaultInfo(files = depset(files)),
         CoralNPUWorkloadInfo(
             name = ctx.attr.workload_name,
             module = ctx.file.module,
             compiler_metrics = ctx.file.compiler_metrics,
+            affinity_profile = ctx.file.affinity_profile,
             function = ctx.attr.function,
             inputs = ctx.attr.inputs,
             run_module_flags = ctx.attr.run_module_flags,
         ),
     ]
 
-_coralnpu_workload = rule(
+coralnpu_workload = rule(
+    doc = (
+        "Bundles a compiled CoralNPU bytecode module, its compiler metrics " +
+        "bundle, optional affinity profile JSON, and iree-run-module flags " +
+        "into CoralNPUWorkloadInfo for coralnpu_fpga_lab_tar. Forwards " +
+        "run_module_flags verbatim (direct callers must pass --device= " +
+        "explicitly)."
+    ),
     implementation = _coralnpu_workload_impl,
     attrs = {
-        "workload_name": attr.string(mandatory = True),
-        "module": attr.label(mandatory = True, allow_single_file = True),
-        "compiler_metrics": attr.label(mandatory = True, allow_single_file = True),
-        "function": attr.string(default = "main"),
-        "inputs": attr.string_list(),
-        "run_module_flags": attr.string_list(),
+        "workload_name": attr.string(
+            doc = "Safe single-segment workload name (used under workloads/<name>/).",
+            mandatory = True,
+        ),
+        "module": attr.label(
+            doc = "Compiled .vmfb File.",
+            mandatory = True,
+            allow_single_file = True,
+        ),
+        "compiler_metrics": attr.label(
+            doc = "Compiler metrics .metrics.json File.",
+            mandatory = True,
+            allow_single_file = True,
+        ),
+        "affinity_profile": attr.label(
+            doc = "Optional compiler affinity profile .affinity.json File.",
+            allow_single_file = True,
+        ),
+        "function": attr.string(
+            doc = "Entry-point function name passed to --function.",
+            default = "main",
+        ),
+        "inputs": attr.string_list(
+            doc = "List of --input values for iree-run-module.",
+        ),
+        "run_module_flags": attr.string_list(
+            doc = "List of iree-run-module flags forwarded verbatim (including --device=...).",
+        ),
     },
 )
 
@@ -175,6 +210,7 @@ def _render_fpga_lab_run_script(infos):
         'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
         'RUNNER="${SCRIPT_DIR}/bin/iree-run-module"',
         'SIMULATOR="fpga"',
+        'STAGING_REGION="ddr"',
         'COLLECT="stack,inst,mem"',
         'OUTPUT_DIR="./results"',
         "SELECTED=()",
@@ -188,11 +224,12 @@ def _render_fpga_lab_run_script(infos):
         "alongside each workload's compiler metrics bundle.",
         "",
         "Options:",
-        "  --simulator=SIM    Simulator backend (default: fpga; also mpact)",
-        "  --collect=FIELDS   Opt-in stats collectors (default: stack,inst,mem)",
-        "  --output-dir=DIR   Output directory (default: ./results)",
-        "  --list             List packaged workloads and exit",
-        "  -h, --help         Show this help message",
+        "  --simulator=SIM          Simulator backend (default: fpga; also mpact)",
+        "  --staging-region=REGION  Binding staging region: ddr or sram (default: ddr)",
+        "  --collect=FIELDS         Opt-in stats collectors (default: stack,inst,mem)",
+        "  --output-dir=DIR         Output directory (default: ./results)",
+        "  --list                   List packaged workloads and exit",
+        "  -h, --help               Show this help message",
         "",
         "Packaged workloads: ${ALL_WORKLOADS[*]}",
         "EOF",
@@ -200,42 +237,30 @@ def _render_fpga_lab_run_script(infos):
         "",
         'while [ "$#" -gt 0 ]; do',
         '  case "$1" in',
-        "    --simulator=*)",
-        '      SIMULATOR="${1#*=}"',
-        "      shift",
-        "      ;;",
-        "    --simulator)",
-        '      if [ "$#" -lt 2 ]; then',
-        '        echo "error: --simulator requires a value" >&2',
-        "        exit 2",
-        "      fi",
-        '      SIMULATOR="$2"',
-        "      shift 2",
-        "      ;;",
-        "    --collect=*)",
-        '      COLLECT="${1#*=}"',
-        "      shift",
-        "      ;;",
-        "    --collect)",
-        '      if [ "$#" -lt 2 ]; then',
-        '        echo "error: --collect requires a value" >&2',
-        "        exit 2",
-        "      fi",
-        '      COLLECT="$2"',
-        "      shift 2",
-        "      ;;",
-        "    --output-dir=*)",
-        '      OUTPUT_DIR="${1#*=}"',
-        "      shift",
-        "      ;;",
-        "    --output-dir)",
-        '      if [ "$#" -lt 2 ]; then',
-        '        echo "error: --output-dir requires a value" >&2',
-        "        exit 2",
-        "      fi",
-        '      OUTPUT_DIR="$2"',
-        "      shift 2",
-        "      ;;",
+    ]
+
+    for flag, var in (
+        ("--simulator", "SIMULATOR"),
+        ("--staging-region", "STAGING_REGION"),
+        ("--collect", "COLLECT"),
+        ("--output-dir", "OUTPUT_DIR"),
+    ):
+        lines.extend([
+            "    %s=*)" % flag,
+            '      %s="${1#*=}"' % var,
+            "      shift",
+            "      ;;",
+            "    %s)" % flag,
+            '      if [ "$#" -lt 2 ]; then',
+            '        echo "error: %s requires a value" >&2' % flag,
+            "        exit 2",
+            "      fi",
+            '      %s="$2"' % var,
+            "      shift 2",
+            "      ;;",
+        ])
+
+    lines.extend([
         "    --list)",
         '      printf \'%s\\n\' "${ALL_WORKLOADS[@]}"',
         "      exit 0",
@@ -267,6 +292,17 @@ def _render_fpga_lab_run_script(infos):
         '  echo "error: --simulator must not be empty" >&2',
         "  exit 2",
         "fi",
+        'if [ "$SIMULATOR" = "hw" ]; then',
+        '  SIMULATOR="fpga"',
+        "fi",
+        'case "$STAGING_REGION" in',
+        "  ddr|sram)",
+        "    ;;",
+        "  *)",
+        '    echo "error: invalid --staging-region: \'${STAGING_REGION}\' (expected ddr or sram)" >&2',
+        "    exit 2",
+        "    ;;",
+        "esac",
         'if [ -z "$OUTPUT_DIR" ]; then',
         '  echo "error: --output-dir must not be empty" >&2',
         "  exit 2",
@@ -302,7 +338,7 @@ def _render_fpga_lab_run_script(infos):
         '  local w="$1"',
         '  local stats_file="$2"',
         '  case "$w" in',
-    ]
+    ])
 
     for info in infos:
         cmd = [
@@ -312,15 +348,21 @@ def _render_fpga_lab_run_script(infos):
                 info.name,
             ),
             shell.quote("--function=%s" % info.function),
-            '"--simulator=${SIMULATOR}"',
-            "--coralnpu_stats_format=json",
-            '"--coralnpu_stats_file=${stats_file}"',
-            '"--coralnpu_stats_collect=${COLLECT}"',
         ]
         for flag in info.run_module_flags:
             cmd.append(shell.quote(flag))
         for value in info.inputs:
             cmd.append(shell.quote("--input=%s" % value))
+
+        # Place runner-owned flags last so CLI options win under IREE's
+        # last-flag-wins parser even if a workload embeds default flags.
+        cmd.extend([
+            '"--simulator=${SIMULATOR}"',
+            '"--coralnpu_staging_region=${STAGING_REGION}"',
+            "--coralnpu_stats_format=json",
+            '"--coralnpu_stats_file=${stats_file}"',
+            '"--coralnpu_stats_collect=${COLLECT}"',
+        ])
         lines.append("    %s)" % shell.quote(info.name))
         lines.append("      %s" % " \\\n        ".join(cmd))
         lines.append("      ;;")
@@ -337,13 +379,16 @@ def _render_fpga_lab_run_script(infos):
         "failed=()",
         'for w in "${SELECTED[@]}"; do',
         '  out_dir="${OUTPUT_DIR}/${w}"',
-        '  stats_file="${out_dir}/stats_${SIMULATOR}.jsonl"',
+        '  stats_file="${out_dir}/stats_${SIMULATOR}_${STAGING_REGION}.jsonl"',
         '  mkdir -p "$out_dir"',
         '  rm -f "$stats_file"',
         '  cp -f "${SCRIPT_DIR}/workloads/${w}/${w}.metrics.json" "${out_dir}/${w}.metrics.json"',
-        '  echo "Running ${w} on ${SIMULATOR}..." >&2',
+        '  if [ -f "${SCRIPT_DIR}/workloads/${w}/${w}.affinity.json" ]; then',
+        '    cp -f "${SCRIPT_DIR}/workloads/${w}/${w}.affinity.json" "${out_dir}/${w}.affinity.json"',
+        "  fi",
+        '  echo "Running ${w} on ${SIMULATOR} (${STAGING_REGION})..." >&2',
         '  if ! run_workload "$w" "$stats_file"; then',
-        '    echo "error: workload ${w} failed on ${SIMULATOR}" >&2',
+        '    echo "error: workload ${w} failed on ${SIMULATOR} (${STAGING_REGION})" >&2',
         '    failed+=("$w")',
         "  fi",
         "done",
@@ -357,7 +402,7 @@ def _render_fpga_lab_run_script(infos):
         'echo "To render reports locally after copying ${OUTPUT_DIR}/ back:"',
         'for w in "${SELECTED[@]}"; do',
         "  printf '  bazel run --config=dev //metrics/tools:report -- --compiler-metrics %q --runtime-stats %q\\n' \\",
-        '    "${OUTPUT_DIR}/${w}/${w}.metrics.json" "${OUTPUT_DIR}/${w}/stats_${SIMULATOR}.jsonl"',
+        '    "${OUTPUT_DIR}/${w}/${w}.metrics.json" "${OUTPUT_DIR}/${w}/stats_${SIMULATOR}_${STAGING_REGION}.jsonl"',
         "done",
     ])
     return "\n".join(lines) + "\n"
@@ -399,6 +444,11 @@ def _coralnpu_fpga_lab_stage_impl(ctx):
             info.compiler_metrics
         )
         all_files.extend([info.module, info.compiler_metrics])
+        if info.affinity_profile != None:
+            data_map["workloads/%s/%s.affinity.json" % (info.name, info.name)] = (
+                info.affinity_profile
+            )
+            all_files.append(info.affinity_profile)
 
     return [
         DefaultInfo(files = depset(all_files)),
@@ -452,7 +502,8 @@ def coralnpu_fpga_lab_tar(
     Args:
       name: Name of the resulting `pkg_tar` target (`<name>.tar.gz`).
       workloads: Non-empty list of targets providing `CoralNPUWorkloadInfo`
-        (such as `<workload>_workload` emitted by `coralnpu_workload_report`).
+        (such as `coralnpu_workload` targets or `<workload>_workload` emitted
+        by `coralnpu_workload_report`).
       run_module: Runner binary staged as `bin/iree-run-module` (defaults to
         `//tools:iree-run-module-static`; overridable in CI tests).
       tags: Additional tags (`ci`, `local`, `exclusive` stripped; `manual`
@@ -907,16 +958,15 @@ def coralnpu_workload_report(
     coralnpu_bytecode_module(
         name = "%s_module" % name,
         src = src,
-        flags = ["--iree-hal-target-device=coralnpu"] + compiler_flags,
+        flags = ["--iree-hal-target-device=coralnpu"] + list(compiler_flags),
         metrics_name = metrics,
         highmem = highmem,
         deps = deps,
         tags = compile_tags,
-        visibility = ["//visibility:private"],
     )
 
-    effective_flags = ["--device=coralnpu"] + run_module_flags
-    _coralnpu_workload(
+    effective_flags = ["--device=coralnpu"] + list(run_module_flags)
+    coralnpu_workload(
         name = "%s_workload" % name,
         workload_name = name,
         module = ":%s_module.vmfb" % name,
@@ -927,11 +977,16 @@ def coralnpu_workload_report(
         tags = compile_tags,
     )
 
+    # Place --simulator={simulator} last to match run.sh's last-flag-wins order.
     runner_args = [
         "--module=$(rootpath :%s_module.vmfb)" % name,
         "--function=%s" % function,
+    ] + effective_flags + [
+        "--input=%s" % value
+        for value in inputs
+    ] + [
         "--simulator={simulator}",
-    ] + effective_flags + ["--input=%s" % value for value in inputs]
+    ]
 
     coralnpu_metrics_gate(
         name = name,

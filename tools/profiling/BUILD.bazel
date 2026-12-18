@@ -1,0 +1,102 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+load("@rules_python//python:defs.bzl", "py_test")
+load("//build_tools/bazel:bytecode_module.bzl", "coralnpu_bytecode_module")
+load("//build_tools/bazel:simulator.bzl", "simulator_test_tags")
+load(
+    "//metrics/tools:defs.bzl",
+    "coralnpu_fpga_lab_tar",
+    "coralnpu_workload",
+)
+
+package(
+    default_visibility = ["//visibility:public"],
+    licenses = ["notice"],  # Apache 2.0
+)
+
+# Offline 4-LMUL (1, 2, 4, 8) SRAM-versus-DDR4 hardware latency probe under
+# high-memory 8 KiB ITCM / 32 KiB DTCM bounds (docs/design/profiling.md §1).
+_LATENCY_PROBE_I32_INPUTS = [
+    "2048x4xi32=-3",
+    "1024x8xi32=-3",
+    "512x16xi32=-3",
+    "256x32xi32=-3",
+]
+
+_LATENCY_PROBE_I32_RUN_FLAGS = [
+    "--device=coralnpu",
+    "--equality_mode=exact",
+    "--expected_output=4xi32=-6144",
+    "--expected_output=8xi32=-3072",
+    "--expected_output=16xi32=-1536",
+    "--expected_output=32xi32=-768",
+]
+
+coralnpu_bytecode_module(
+    name = "latency_probe_i32_module",
+    src = "latency_probe_i32.mlir",
+    flags = [
+        "--iree-hal-target-device=coralnpu",
+        "--coralnpu-linker-script-path=$(execpath //crt:coralnpu_tcm_highmem_8k_32k_ld)",
+        "--iree-scheduling-optimize-bindings=false",
+    ],
+    metrics_name = "latency_probe_i32.metrics.json",
+    tags = ["manual"],
+    deps = ["//crt:coralnpu_tcm_highmem_8k_32k_ld"],
+)
+
+coralnpu_workload(
+    name = "latency_probe_i32_workload",
+    compiler_metrics = ":latency_probe_i32.metrics.json",
+    inputs = _LATENCY_PROBE_I32_INPUTS,
+    module = ":latency_probe_i32_module.vmfb",
+    run_module_flags = _LATENCY_PROBE_I32_RUN_FLAGS,
+    tags = ["manual"],
+    workload_name = "latency_probe_i32",
+)
+
+coralnpu_fpga_lab_tar(
+    name = "latency_probe_i32_lab_tar",
+    tags = ["manual"],
+    workloads = [":latency_probe_i32_workload"],
+)
+
+py_test(
+    name = "latency_probe_i32_test",
+    timeout = "short",
+    srcs = ["latency_probe_i32_test.py"],
+    args = [
+        "--run-module=$(rootpath @iree_core//tools:iree-run-module)",
+        "--module=$(rootpath :latency_probe_i32_module.vmfb)",
+        "--compiler-metrics=$(rootpath :latency_probe_i32.metrics.json)",
+    ] + [
+        "--run-flag=%s" % flag
+        for flag in _LATENCY_PROBE_I32_RUN_FLAGS
+    ] + [
+        "--run-flag=--input=%s" % value
+        for value in _LATENCY_PROBE_I32_INPUTS
+    ],
+    data = [
+        ":latency_probe_i32.metrics.json",
+        ":latency_probe_i32_module.vmfb",
+        "@iree_core//tools:iree-run-module",
+    ],
+    main = "latency_probe_i32_test.py",
+    tags = simulator_test_tags(
+        ["mpact"],
+        ["manual"],
+    ),
+    deps = ["//metrics/tools:report_lib"],
+)

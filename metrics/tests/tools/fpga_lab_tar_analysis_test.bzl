@@ -18,44 +18,8 @@ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
 load("@rules_pkg//pkg:providers.bzl", "PackageFilegroupInfo")
 load(
     "//metrics/tools:defs.bzl",
-    "CoralNPUWorkloadInfo",
     "coralnpu_fpga_lab_tar",
-)
-
-def _fake_coralnpu_workload_impl(ctx):
-    """Synthesizes dummy .vmfb and .metrics.json files and CoralNPUWorkloadInfo."""
-    module = ctx.actions.declare_file(ctx.label.name + "_module.vmfb")
-    metrics = ctx.actions.declare_file(ctx.label.name + ".metrics.json")
-    ctx.actions.write(
-        output = module,
-        content = "FAKE_VMFB:%s\n" % ctx.attr.workload_name,
-    )
-    ctx.actions.write(
-        output = metrics,
-        content = '{"schema":"coralnpu.metrics.v1","executable":"%s"}\n' % (
-            ctx.attr.workload_name
-        ),
-    )
-    return [
-        DefaultInfo(files = depset([module, metrics])),
-        CoralNPUWorkloadInfo(
-            name = ctx.attr.workload_name,
-            module = module,
-            compiler_metrics = metrics,
-            function = ctx.attr.function,
-            inputs = ctx.attr.inputs,
-            run_module_flags = ctx.attr.run_module_flags,
-        ),
-    ]
-
-fake_coralnpu_workload = rule(
-    implementation = _fake_coralnpu_workload_impl,
-    attrs = {
-        "workload_name": attr.string(mandatory = True),
-        "function": attr.string(default = "main"),
-        "inputs": attr.string_list(),
-        "run_module_flags": attr.string_list(default = ["--device=coralnpu"]),
-    },
+    "coralnpu_workload",
 )
 
 def _mock_fpga_runner_impl(ctx):
@@ -73,11 +37,13 @@ fi
 
 module=""
 sim=""
+staging_region=""
 stats_file=""
 for arg in "$@"; do
   case "$arg" in
     --module=*) module="${arg#*=}" ;;
     --simulator=*) sim="${arg#*=}" ;;
+    --coralnpu_staging_region=*) staging_region="${arg#*=}" ;;
     --coralnpu_stats_file=*) stats_file="${arg#*=}" ;;
   esac
 done
@@ -98,8 +64,8 @@ fi
 
 if [ -n "$stats_file" ]; then
   # Append (matching stats_writer.c fopen("a")) so rerun cleanup is verified.
-  printf '{"schema":"coralnpu.stats.v1","backend":{"simulator":"%s"},"module":"%s"}\\n' \\
-    "$sim" "$(basename "$module")" >> "$stats_file"
+  printf '{"schema":"coralnpu.stats.v1","backend":{"simulator":"%s"},"staging_region":"%s","module":"%s"}\\n' \\
+    "$sim" "$staging_region" "$(basename "$module")" >> "$stats_file"
 fi
 """
     ctx.actions.write(
@@ -150,22 +116,36 @@ def _stage_providers_test_impl(ctx):
         [
             "workloads/alpha/alpha.metrics.json",
             "workloads/alpha/alpha_module.vmfb",
+            "workloads/beta/beta.affinity.json",
             "workloads/beta/beta.metrics.json",
             "workloads/beta/beta_module.vmfb",
         ],
         sorted(data_info.dest_src_map.keys()),
     )
+    default_basenames = [f.basename for f in target[DefaultInfo].files.to_list()]
+    asserts.true(
+        env,
+        "mock_gate.affinity.json" in default_basenames,
+        "expected beta affinity profile in DefaultInfo.files",
+    )
     return analysistest.end(env)
 
 _stage_providers_test = analysistest.make(_stage_providers_test_impl)
 
-def fpga_lab_tar_analysis_test_suite(name, valid_stage_target, mock_runner):
+def fpga_lab_tar_analysis_test_suite(
+        name,
+        valid_stage_target,
+        mock_runner,
+        mock_vmfb,
+        mock_metrics):
     """Instantiates positive and negative analysis tests for coralnpu_fpga_lab_tar.
 
     Args:
       name: Name of the generated `test_suite` target and test prefix.
       valid_stage_target: Label of a valid `_coralnpu_fpga_lab_stage` target.
       mock_runner: Label of the Apache-2.0 mock runner passed to `run_module`.
+      mock_vmfb: Label of a dummy `.vmfb` file for `coralnpu_workload` tests.
+      mock_metrics: Label of a dummy `.metrics.json` file for `coralnpu_workload`.
     """
     tests = []
 
@@ -193,7 +173,7 @@ def fpga_lab_tar_analysis_test_suite(name, valid_stage_target, mock_runner):
     )
     tests.append(empty_list_test)
 
-    # Invalid single-segment names: empty, ".", "..", "/", space, leading "-".
+    # Invalid single-segment names rejected eagerly by coralnpu_workload.
     invalid_cases = [
         ("empty_name", "", "invalid workload name"),
         ("dot_name", ".", "invalid workload name"),
@@ -204,21 +184,17 @@ def fpga_lab_tar_analysis_test_suite(name, valid_stage_target, mock_runner):
     ]
     for case_id, bad_name, expected_error in invalid_cases:
         wl_name = "%s_%s_wl" % (name, case_id)
-        tar_name = "%s_%s_tar" % (name, case_id)
         test_name = "%s_%s_test" % (name, case_id)
-        fake_coralnpu_workload(
+        coralnpu_workload(
             name = wl_name,
-            workload_name = bad_name,
+            compiler_metrics = mock_metrics,
+            module = mock_vmfb,
             tags = ["manual"],
-        )
-        coralnpu_fpga_lab_tar(
-            name = tar_name,
-            workloads = [":%s" % wl_name],
-            run_module = mock_runner,
+            workload_name = bad_name,
         )
         _expect_failure_test(
             name = test_name,
-            target_under_test = ":%s" % tar_name,
+            target_under_test = ":%s" % wl_name,
             expected_error = expected_error,
             tags = ["ci"],
         )
@@ -229,8 +205,14 @@ def fpga_lab_tar_analysis_test_suite(name, valid_stage_target, mock_runner):
     dup_b = "%s_dup_b_wl" % name
     dup_tar = "%s_dup_tar" % name
     dup_test = "%s_duplicate_name_test" % name
-    fake_coralnpu_workload(name = dup_a, workload_name = "dup", tags = ["manual"])
-    fake_coralnpu_workload(name = dup_b, workload_name = "dup", tags = ["manual"])
+    for wl in (dup_a, dup_b):
+        coralnpu_workload(
+            name = wl,
+            compiler_metrics = mock_metrics,
+            module = mock_vmfb,
+            tags = ["manual"],
+            workload_name = "dup",
+        )
     coralnpu_fpga_lab_tar(
         name = dup_tar,
         workloads = [":%s" % dup_a, ":%s" % dup_b],

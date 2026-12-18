@@ -15,14 +15,15 @@
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//build_tools/bazel:bytecode_module.bzl", "coralnpu_bytecode_module")
 load(
     "//metrics/tools:defs.bzl",
     "coralnpu_fpga_lab_tar",
     "coralnpu_metrics_gate",
+    "coralnpu_workload",
 )
 load(
     ":fpga_lab_tar_analysis_test.bzl",
-    "fake_coralnpu_workload",
     "fpga_lab_tar_analysis_test_suite",
     "mock_fpga_runner",
 )
@@ -77,19 +78,27 @@ mock_fpga_runner(
     tags = ["manual"],
 )
 
-fake_coralnpu_workload(
+coralnpu_workload(
     name = "mock_alpha_workload",
+    compiler_metrics = ":mock_gate_bundle",
     inputs = ["4x8xf32=1"],
+    module = ":mock_gate_data",
+    run_module_flags = ["--device=coralnpu"],
     tags = ["manual"],
     workload_name = "alpha",
 )
 
-fake_coralnpu_workload(
+coralnpu_workload(
     name = "mock_beta_workload",
+    affinity_profile = ":mock_gate_affinity",
+    compiler_metrics = ":mock_gate_bundle",
     function = "infer",
     inputs = ["2x2xi8=3"],
+    module = ":mock_gate_data",
     run_module_flags = [
+        "--device=local-sync",
         "--device=coralnpu",
+        "--coralnpu_staging_region=sram",
         "--flag-extra=1",
     ],
     tags = ["manual"],
@@ -115,7 +124,9 @@ sh_test(
 
 fpga_lab_tar_analysis_test_suite(
     name = "fpga_lab_tar_analysis_tests",
+    mock_metrics = ":mock_gate_bundle",
     mock_runner = ":mock_fpga_runner",
+    mock_vmfb = ":mock_gate_data",
     valid_stage_target = ":mock_fpga_lab_tar_stage",
 )
 
@@ -160,6 +171,13 @@ write_file(
     name = "mock_gate_baseline",
     out = "mock_gate.baseline.json",
     content = ["{}"],
+    tags = ["manual"],
+)
+
+write_file(
+    name = "mock_gate_affinity",
+    out = "mock_gate.affinity.json",
+    content = ['{"affinities":{"local":{"dispatch-count":1},"coralnpu":{"dispatch-count":1}}}'],
     tags = ["manual"],
 )
 
@@ -216,6 +234,39 @@ metrics_gate_analysis_test_suite(
 
 simulator_test_suite(
     name = "simulator_tests",
+)
+
+# End-to-end portable hybrid (local-sync + coralnpu) affinity and compiler
+# metrics capture via coralnpu_bytecode_module(affinity_profile_name=...).
+coralnpu_bytecode_module(
+    name = "hybrid_smoke_module",
+    src = "hybrid_smoke.mlir",
+    affinity_profile_name = "hybrid_smoke.affinity.json",
+    flags = [
+        "--iree-hal-target-device=local",
+        "--iree-hal-local-target-device-backends=llvm-cpu",
+        "--iree-llvmcpu-target-cpu=generic",
+        "--iree-hal-target-device=coralnpu",
+    ],
+    metrics_name = "hybrid_smoke.metrics.json",
+    tags = ["ci"],
+)
+
+py_test(
+    name = "hybrid_smoke_affinity_test",
+    timeout = "short",
+    srcs = ["hybrid_smoke_affinity_test.py"],
+    args = [
+        "--affinity-profile=$(rootpath :hybrid_smoke.affinity.json)",
+        "--compiler-metrics=$(rootpath :hybrid_smoke.metrics.json)",
+    ],
+    data = [
+        ":hybrid_smoke.affinity.json",
+        ":hybrid_smoke.metrics.json",
+    ],
+    main = "hybrid_smoke_affinity_test.py",
+    tags = ["ci"],
+    deps = ["//metrics/tools:report_lib"],
 )
 
 test_suite(

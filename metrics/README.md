@@ -46,12 +46,14 @@ per dispatch and for the whole workload:
   DMA transfers).
 
 The `coralnpu_workload_report` Bazel macro (`metrics/tools/defs.bzl`)
-compiles a workload once via `coralnpu_bytecode_module` (supporting
-`highmem = True` for 1024 KiB ITCM/DTCM builds), delegates execution to the
-generic `coralnpu_metrics_gate` macro (which runs any executable `runner_tool`
-under `workload_report.py --runner` with per-simulator `stats_collect`,
-defaulting to `"stack,inst,mem"`), and writes `report.md`, `report.json`,
-`runner_<sim>.log`, and (when baselined and changed) `diff.md` to test outputs.
+compiles a single-device CoralNPU workload once via `coralnpu_bytecode_module`
+(which also supports `highmem = True` for 1024 KiB ITCM/DTCM builds and
+optional `.affinity.json` capture via `affinity_profile_name`), delegates
+execution to the generic `coralnpu_metrics_gate` macro (which runs any
+executable `runner_tool` under `workload_report.py --runner` with per-simulator
+`stats_collect`, defaulting to `"stack,inst,mem"`), and writes `report.md`,
+`report.json`, `runner_<sim>.log`, and (when baselined and changed) `diff.md` to
+test outputs.
 The curated seven-kernel micro-benchmark suite under `metrics/tests/report/`
 (`mlp_f32`, `matmul_bf16`, `matmul_i8`, `matmul_i16`, `conv2d_i8`,
 `vecmat_bf16`, and `softmax_f32`) runs on both MPACT (`stack,inst,mem`) and
@@ -90,28 +92,32 @@ starts with a summary of the workload:
 
 For remote Nexus FPGA lab hosts without Bazel or Python dependencies,
 `coralnpu_fpga_lab_tar` (`metrics/tools/defs.bzl`) packages one or more
-`<name>_workload` targets (`CoralNPUWorkloadInfo`, emitted by
-`coralnpu_workload_report`) into a self-contained `.tar.gz` sharing one static
-`bin/iree-run-module`, a pure-Bash `run.sh`, and paired `.vmfb` /
-`.metrics.json` files under `workloads/<name>/`. Any `coralnpu_workload_report`
-target with `"fpga"` in `simulators` also auto-emits a `manual`
-`<name>_lab_tar` target:
+`CoralNPUWorkloadInfo` targets (standalone `coralnpu_workload` rules—for
+single-device or hybrid `local-sync` + `coralnpu` builds—or `<name>_workload`
+targets emitted by `coralnpu_workload_report`) into a self-contained `.tar.gz`
+sharing one static `bin/iree-run-module`, a pure-Bash `run.sh`, paired `.vmfb` /
+`.metrics.json` files, and optional `.affinity.json` sidecars under
+`workloads/<name>/`. Any `coralnpu_workload_report` target with `"fpga"` (or
+`"hw"`) in `simulators` also auto-emits a `manual` `<name>_lab_tar` target:
 
 ```shell
 # Build on the workstation:
 bazel build --config=dev //metrics/tests/report:mlp_f32_fpga_lab_tar
 
-# Extract and run on the Nexus FPGA lab host:
+# Extract and run on the Nexus FPGA lab host (default ddr, or --staging-region=sram):
 tar -xzf mlp_f32_fpga_lab_tar.tar.gz
 CORALNPU_FPGA_SERIAL=<serial> ./run.sh
+CORALNPU_FPGA_SERIAL=<serial> ./run.sh --staging-region=sram
 
-# Copy results/ back to the workstation and render the report locally:
+# Copy results/ back to the workstation and render each region's report locally:
 bazel run --config=dev //metrics/tools:report -- \
   --compiler-metrics results/mlp_f32_fpga/mlp_f32_fpga.metrics.json \
-  --runtime-stats results/mlp_f32_fpga/stats_fpga.jsonl
+  --runtime-stats results/mlp_f32_fpga/stats_fpga_ddr.jsonl
 ```
 
-`./run.sh` supports `--simulator=fpga|mpact`, `--collect=stack,inst,mem`,
+`./run.sh` supports `--simulator=fpga|mpact` (canonicalizing `hw` to `fpga`),
+`--staging-region=ddr|sram` (default `ddr`, writing separate
+`stats_<sim>_<region>.jsonl` files), `--collect=stack,inst,mem`,
 `--output-dir=DIR`, `--list`, and positional workload filters. All lab tarball
 targets are tagged `manual` so wildcard builds never pull LGPL-2.1
 `@libftdi1`/`@libusb` into CI or release artifacts.
