@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Verifies that a failing runner causes _coralnpu_update_baseline to exit 1 with
+# Verifies that a failing runner causes _coreintnpu_update_baseline to exit 1 with
 # the runner's diagnostic and leave an existing checked-in baseline untouched.
 
 set -euo pipefail

@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not
 # use this file except in compliance with the License. You may obtain a copy of
@@ -12,7 +13,7 @@
 # License for the specific language governing permissions and limitations under
 # the License.
 
-if(NOT IREE_ENABLE_CORALNPU_DRIVER)
+if(NOT IREE_ENABLE_COREINTNPU_DRIVER)
   return()
 endif()
 
@@ -30,8 +31,8 @@ iree_cc_test(
   SRCS
     "inst_decode_test.c"
   DEPS
-    coralnpu_metrics_runtime::dispatch_stats
-    coralnpu_metrics_runtime::inst_decode
+    coreintnpu_metrics_runtime::dispatch_stats
+    coreintnpu_metrics_runtime::inst_decode
   GROUP
     iree-test-deps
   LABELS
@@ -44,9 +45,9 @@ iree_cc_test(
   SRCS
     "stack_peak_test.c"
   DEPS
-    coralnpu_metrics_runtime::dispatch_stats
-    coralnpu_metrics_runtime::stack_peak
-    coralnpu_runtime::driver::run_hooks
+    coreintnpu_metrics_runtime::dispatch_stats
+    coreintnpu_metrics_runtime::stack_peak
+    coreintnpu_runtime::driver::run_hooks
   GROUP
     iree-test-deps
   LABELS
@@ -59,9 +60,9 @@ iree_cc_test(
   SRCS
     "stats_collector_test.c"
   DEPS
-    coralnpu_metrics_runtime::dispatch_stats
-    coralnpu_metrics_runtime::stats_collector
-    coralnpu_runtime::driver::run_hooks
+    coreintnpu_metrics_runtime::dispatch_stats
+    coreintnpu_metrics_runtime::stats_collector
+    coreintnpu_runtime::driver::run_hooks
     iree::base
   GROUP
     iree-test-deps
@@ -75,9 +76,9 @@ iree_cc_test(
   SRCS
     "stats_json_test.c"
   DEPS
-    coralnpu_metrics_runtime::dispatch_stats
-    coralnpu_metrics_runtime::stats_json
-    coralnpu_runtime::driver::dispatch_observer
+    coreintnpu_metrics_runtime::dispatch_stats
+    coreintnpu_metrics_runtime::stats_json
+    coreintnpu_runtime::driver::dispatch_observer
     iree::base
   GROUP
     iree-test-deps
@@ -91,9 +92,9 @@ iree_cc_test(
   SRCS
     "stats_pretty_test.c"
   DEPS
-    coralnpu_metrics_runtime::dispatch_stats
-    coralnpu_metrics_runtime::stats_pretty
-    coralnpu_runtime::driver::dispatch_observer
+    coreintnpu_metrics_runtime::dispatch_stats
+    coreintnpu_metrics_runtime::stats_pretty
+    coreintnpu_runtime::driver::dispatch_observer
     iree::base
   GROUP
     iree-test-deps
@@ -107,10 +108,10 @@ iree_cc_test(
   SRCS
     "stats_writer_test.c"
   DEPS
-    coralnpu_metrics_runtime::dispatch_stats
-    coralnpu_metrics_runtime::stats_writer
-    coralnpu_runtime::driver::dispatch_observer
-    coralnpu_runtime::driver::run_hooks
+    coreintnpu_metrics_runtime::dispatch_stats
+    coreintnpu_metrics_runtime::stats_writer
+    coreintnpu_runtime::driver::dispatch_observer
+    coreintnpu_runtime::driver::run_hooks
     iree::base
   GROUP
     iree-test-deps

@@ -13,7 +13,7 @@
 
 Most ahead-of-time (AOT) examples in [`examples/`](../../../examples/) share
 [`examples/utils.py`](../../../examples/utils.py) (`//examples:utils`) and run
-under `coralnpu_example_test` in
+under `coreintnpu_example_test` in
 [`tests/examples/BUILD.bazel`](../../../tests/examples/BUILD.bazel). The older
 MobileNetV2 JAX example in
 [`examples/mobilenetv2-jax-aot/`](../../../examples/mobilenetv2-jax-aot/) still
@@ -27,7 +27,7 @@ HAL setup, and lacks `--simulator`, `--check`, and a `reference.npy` test.
 This change migrates `examples/mobilenetv2-jax-aot/` onto `//examples:utils` to
 match sibling Keras/JAX examples such as `examples/mobilenetv1-jax-aot/` and
 `examples/efficientnet-jax-aot/`. We add an independent host-FP32
-`reference.npy` and a `coralnpu_example_test` target, keep `test_classify.sh`
+`reference.npy` and a `coreintnpu_example_test` target, keep `test_classify.sh`
 working end to end, and simplify `gen_mobilenet_v2_mlir` to pass `--output`
 directly.
 
@@ -62,7 +62,7 @@ To classify `cat.jpg`, the exporter loads Keras ImageNet MobileNetV2
 (`training=False`) and traces a zero-initialized `(1, 224, 224, 3)` `float32`
 tensor through `utils.export_stablehlo()`, writing StableHLO MLIR
 (`@jit_predict.main`) to `--output`. `iree-compile` lowers that MLIR for host
-CPU (`local`/`llvm-cpu`) plus `coralnpu` under default `32 KB` DTCM / `8 KB`
+CPU (`local`/`llvm-cpu`) plus `coreintnpu` under default `32 KB` DTCM / `8 KB`
 ITCM into a `.vmfb`. The classifier preprocesses `cat.jpg` (or an optional
 positional path), runs the `.vmfb` via `utils.load_vmfb()`, prints top-5
 predictions, and verifies the `(1, 1000)` `float32` probabilities against
@@ -81,10 +81,10 @@ below:
   defaults to bundled `cat.jpg` (`data = ["cat.jpg"]`). We generate
   `reference.npy` (`(1, 1000)` `float32`, `sum ≈ 1.0`) from an independent host
   FP32 oracle—either host Keras/JAX or a CPU-only `local-sync` VMFB via
-  `--export-results`. CoralNPU MPACT must match that golden within
+  `--export-results`. CoreIntNPU MPACT must match that golden within
   `rtol=1e-2, atol=1e-2`.
 - **Test Target & Measured CI Gate**: `tests/examples/BUILD.bazel` adds
-  `coralnpu_example_test(name = "mobilenetv2_test", ...)` with `highmem = False`
+  `coreintnpu_example_test(name = "mobilenetv2_test", ...)` with `highmem = False`
   (reserving `mobilenetv2_tflite_test` for the TFLite migration). During CL 2,
   we time compile plus MPACT execution under `--config=dev`. We tag `["ci"]` if
   end-to-end wall time stays under `120s`, or `["manual"]` with a measured
@@ -110,9 +110,9 @@ below:
 
 ### Alternatives Considered
 
-- **Generate `reference.npy` from CoralNPU MPACT `--export-results`**: Simpler
+- **Generate `reference.npy` from CoreIntNPU MPACT `--export-results`**: Simpler
   single-step capture, but creates a circular oracle that freezes existing
-  compiler, tiling, or `--coralnpu-fast-math` errors as ground truth. Rejected
+  compiler, tiling, or `--coreintnpu-fast-math` errors as ground truth. Rejected
   in favor of an independent host FP32 oracle.
 - **Lock `tags = ["manual"]`, `timeout = "long"` upfront**: Deterministic and
   zero risk to CI latency, but skips measuring whether MobileNetV2 (`~300M`
@@ -129,7 +129,7 @@ below:
   accepting temporary Python-runtime coupling on `tests/fpga` (`§4` follow-up).
 - **Reuse `tests/examples:mobilenetv2_test_mlir` in `tests/fpga/BUILD.bazel`**:
   Avoids duplicating one export target, but breaks FPGA's `local` `~/.keras`
-  cache because `coralnpu_example_test` runs inside a `requires-network`
+  cache because `coreintnpu_example_test` runs inside a `requires-network`
   sandbox. Rejected to keep sandboxing policies decoupled.
 
 ---

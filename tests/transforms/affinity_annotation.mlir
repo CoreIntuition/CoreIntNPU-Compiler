@@ -1,7 +1,7 @@
 // RUN: %iree_compile --compile-to=dispatch-creation %s | FileCheck %s
-// RUN: %iree_compile --compile-to=dispatch-creation --coralnpu-roofline-speedup-threshold=3 %s | FileCheck %s --check-prefix=CHECK-HIGH-SPEEDUP
-// RUN: %iree_compile --compile-to=dispatch-creation --coralnpu-roofline-speedup-threshold=0 %s | FileCheck %s --check-prefix=CHECK-ZERO
-// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coralnpu --compile-to=dispatch-creation %s | FileCheck %s --check-prefix=CHECK-NO-HOST
+// RUN: %iree_compile --compile-to=dispatch-creation --coreintnpu-roofline-speedup-threshold=3 %s | FileCheck %s --check-prefix=CHECK-HIGH-SPEEDUP
+// RUN: %iree_compile --compile-to=dispatch-creation --coreintnpu-roofline-speedup-threshold=0 %s | FileCheck %s --check-prefix=CHECK-ZERO
+// RUN: iree-compile --mlir-disable-threading --iree-hal-target-device=coreintnpu --compile-to=dispatch-creation %s | FileCheck %s --check-prefix=CHECK-NO-HOST
 
 // Speedups (T_cpu / T_npu) at the default constants are noted per case.
 // Only dispatches on the other device cost a hop.
@@ -28,7 +28,7 @@ func.func @int8_matmul(
     %arg0: tensor<64x64xi8>,
     %arg1: tensor<64x64xi8>,
     %arg2: tensor<64x64xi8>) -> tensor<64x64xi8> {
-  // 8-bit tier on both devices, ~1.5 (~5.9 if only CoralNPU got it).
+  // 8-bit tier on both devices, ~1.5 (~5.9 if only CoreIntNPU got it).
   // CHECK: flow.dispatch.workgroups
   // CHECK: stream.affinity = #hal.device.affinity<@__device_1>
   // CHECK-HIGH-SPEEDUP: flow.dispatch.workgroups
@@ -96,7 +96,7 @@ func.func @i16_i32_matmul(
     %arg0: tensor<32x32xi16>,
     %arg1: tensor<32x32xi16>,
     %arg2: tensor<32x32xi32>) -> tensor<32x32xi32> {
-  // 16-bit Zvt tier on CoralNPU vs 16-bit on host, ~2.3 (~0.69 on RVV).
+  // 16-bit Zvt tier on CoreIntNPU vs 16-bit on host, ~2.3 (~0.69 on RVV).
   // CHECK: flow.dispatch.workgroups
   // CHECK: stream.affinity = #hal.device.affinity<@__device_1>
   // CHECK-HIGH-SPEEDUP: flow.dispatch.workgroups
@@ -112,7 +112,7 @@ func.func @i16_i32_non_zvt_producer(
     %arg0: tensor<32x32xi8>,
     %arg1: tensor<32x32xi16>,
     %arg2: tensor<32x32xi32>) -> tensor<32x32xi32> {
-  // Fused arith.extui producer fails isZvtReadableInputs, so CoralNPU scores
+  // Fused arith.extui producer fails isZvtReadableInputs, so CoreIntNPU scores
   // it on RVV (~0.69 < 1.0) and keeps it on the host.
   // CHECK: flow.dispatch.workgroups
   // CHECK: stream.affinity = #hal.device.affinity<@__device_0>
@@ -187,7 +187,7 @@ func.func @chain(
     %arg3: tensor<64x256xf32>,
     %arg4: tensor<256x1xf32>,
     %arg5: tensor<64x1xf32>) -> (tensor<64x1xf32>, tensor<64x1xf32>) {
-  // The same GEMV (~2.8 alone) stays on CoralNPU at threshold 3 when its
+  // The same GEMV (~2.8 alone) stays on CoreIntNPU at threshold 3 when its
   // consumer or producer is there, even through a flow.tensor.reshape or
   // flow.tensor.update (~3.6), but goes to the host when its input comes from
   // the host sort (~1.5).
@@ -242,8 +242,8 @@ func.func @small_matmul(
     %arg0: tensor<2x2xf32>,
     %arg1: tensor<2x2xf32>,
     %arg2: tensor<2x2xf32>) -> tensor<2x2xf32> {
-  // Launch-bound, ~0.02; CoralNPU at 0 or without a host (where
-  // CoralNPU is the only device, @__device_0).
+  // Launch-bound, ~0.02; CoreIntNPU at 0 or without a host (where
+  // CoreIntNPU is the only device, @__device_0).
   // CHECK: flow.dispatch.workgroups
   // CHECK: stream.affinity = #hal.device.affinity<@__device_0>
   // CHECK-ZERO: stream.affinity = #hal.device.affinity<@__device_1>
@@ -261,7 +261,7 @@ func.func @unsupported_i64(
     %arg0: tensor<32x32xi64>,
     %arg1: tensor<32x32xi64>,
     %arg2: tensor<32x32xi64>) -> tensor<32x32xi64> {
-  // i64 is not supported on CoralNPU, assigned to host device.
+  // i64 is not supported on CoreIntNPU, assigned to host device.
   // CHECK: flow.dispatch.workgroups
   // CHECK: stream.affinity = #hal.device.affinity<@__device_0>
   %0 = linalg.matmul ins(%arg0, %arg1 : tensor<32x32xi64>, tensor<32x32xi64>)
@@ -274,7 +274,7 @@ func.func @dynamic_shape(
     %arg0: tensor<?x?xf32>,
     %arg1: tensor<?x?xf32>,
     %arg2: tensor<?x?xf32>) -> tensor<?x?xf32> {
-  // Dynamic shapes are not supported on CoralNPU, assigned to host device.
+  // Dynamic shapes are not supported on CoreIntNPU, assigned to host device.
   // CHECK: flow.dispatch.workgroups
   // CHECK: stream.affinity = #hal.device.affinity<@__device_0>
   %0 = linalg.matmul ins(%arg0, %arg1 : tensor<?x?xf32>, tensor<?x?xf32>)
@@ -300,7 +300,7 @@ func.func @elementwise_add(
     %arg0: tensor<32x32xf32>,
     %arg1: tensor<32x32xf32>,
     %arg2: tensor<32x32xf32>) -> tensor<32x32xf32> {
-  // Supported on CoralNPU and memory-bound, ~1.7.
+  // Supported on CoreIntNPU and memory-bound, ~1.7.
   // CHECK: flow.dispatch.workgroups
   // CHECK: stream.affinity = #hal.device.affinity<@__device_1>
   %0 = linalg.generic {
@@ -349,7 +349,7 @@ func.func @spill(
 // CHECK-LABEL: @argmax
 // CHECK-ZERO-LABEL: @argmax
 func.func @argmax(%arg0: tensor<4096xf32>) -> tensor<i32> {
-  // cmpf + selects have no single combiner, so CoralNPU would run a scalar
+  // cmpf + selects have no single combiner, so CoreIntNPU would run a scalar
   // loop: it stays on the host even at threshold 0.
   // CHECK: flow.dispatch.workgroups
   // CHECK: stream.affinity = #hal.device.affinity<@__device_0>

@@ -1,4 +1,4 @@
-// RUN: iree-opt --split-input-file --pass-pipeline='builtin.module(coralnpu-fold-identity-broadcast)' %s | FileCheck %s
+// RUN: iree-opt --split-input-file --pass-pipeline='builtin.module(coreintnpu-fold-identity-broadcast)' %s | FileCheck %s
 
 // An identity scf.if (d == 1) broadcast (proving dimension equality through
 // tensor.expand_shape via ValueBounds) folds to its source, while an scf.if

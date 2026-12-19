@@ -8,32 +8,32 @@
 
 ## 1. Summary & Motivation
 
-Compile-time bundles (`coralnpu.metrics.v1` from `metrics/compiler/`) and
-runtime dispatch statistics (`coralnpu.stats.v1` from `metrics/runtime/`) are
+Compile-time bundles (`coreintnpu.metrics.v1` from `metrics/compiler/`) and
+runtime dispatch statistics (`coreintnpu.stats.v1` from `metrics/runtime/`) are
 written to separate files by `iree-compile` and `iree-run-module`. Answering
 why a workload took a given number of cycles or how much TCM, heap, stack, and
 Zvt lowering coverage it achieved requires running both tools manually and
 cross-referencing dispatch names across JSON files. In addition,
-`coralnpu_bytecode_module` in `build_tools/bazel/bytecode_module.bzl` only
+`coreintnpu_bytecode_module` in `build_tools/bazel/bytecode_module.bzl` only
 declares the `.vmfb` output, so automated tests cannot capture compile-time
 bundles alongside simulator runs.
 
 This change adds an offline report merger (`metrics/tools/report.py`), a
 simulator test runner (`metrics/tools/workload_report.py`), and the
-`coralnpu_workload_report` Bazel macro (`metrics/tools/defs.bzl`), and extends
+`coreintnpu_workload_report` Bazel macro (`metrics/tools/defs.bzl`), and extends
 `metrics/README.md` with the workload report guide.
 
 - **Goals**:
-  - Extend `coralnpu_bytecode_module` (`build_tools/bazel/bytecode_module.bzl`)
-    with an optional `metrics_name` output capturing `coralnpu.metrics.v1`
+  - Extend `coreintnpu_bytecode_module` (`build_tools/bazel/bytecode_module.bzl`)
+    with an optional `metrics_name` output capturing `coreintnpu.metrics.v1`
     bundles.
   - Add `metrics/tools/report.py` (`//metrics/tools:report`,
-    `//metrics/tools:report_lib`) to join `coralnpu.metrics.v1` bundles and
-    `coralnpu.stats.v1` JSON Lines traces on `(executable, name)` and emit a
-    Markdown report (`--format=pretty`) or `coralnpu.report.v1` JSON
+    `//metrics/tools:report_lib`) to join `coreintnpu.metrics.v1` bundles and
+    `coreintnpu.stats.v1` JSON Lines traces on `(executable, name)` and emit a
+    Markdown report (`--format=pretty`) or `coreintnpu.report.v1` JSON
     (`--format=json`).
   - Add `metrics/tools/workload_report.py` (`//metrics/tools:workload_report`)
-    and `coralnpu_workload_report` (`metrics/tools/defs.bzl`) to compile an MLIR
+    and `coreintnpu_workload_report` (`metrics/tools/defs.bzl`) to compile an MLIR
     workload with bundles, run it on MPACT with stack peak collection, and write
     `report.md`, `report.json`, and `stats_<simulator>.jsonl` to the test
     outputs directory, failing only on execution or missing-metrics errors.
@@ -55,7 +55,7 @@ Section 3 of [`metrics.md`](../metrics.md) documents the post-change workload
 reporting pipeline, schemas, and invariants:
 
 - **Bazel Compile-Time Bundle Capture ([`metrics.md` §3.2](../metrics.md))**:
-  When `metrics_name` is set on `coralnpu_bytecode_module`
+  When `metrics_name` is set on `coreintnpu_bytecode_module`
   (`build_tools/bazel/bytecode_module.bzl`), the genrule dumps JSON compiler
   metrics bundles to `stdout` and redirects them to `metrics_name`. Normal
   builds without `metrics_name` remain unchanged and silent.
@@ -66,7 +66,7 @@ reporting pipeline, schemas, and invariants:
   from the embedded ELF library header, attaching each executable's static
   `itcm_used` and `data_used` footprint to its dispatches (falling back to the
   runtime stats record and raising `ValueError` if they disagree). It emits
-  `coralnpu.report.v1` JSON or space-aligned `## Dispatches` and `## Tile grid`
+  `coreintnpu.report.v1` JSON or space-aligned `## Dispatches` and `## Tile grid`
   Markdown tables. `summary.zvt = {candidates, lowered_candidates, rate}`
   (`lowered_candidates / candidates`, omitted when `candidates == 0`) counts
   only dispatches with `candidate == true`; `{candidate: false, lowered: true}`
@@ -77,14 +77,14 @@ reporting pipeline, schemas, and invariants:
   constituent run reports that counter. Unrun bundled dispatches show `n/a`
   runtime columns; runtime-only dispatches (`in_bundle = False`) are appended
   and flagged as missing compiler metrics.
-- **Simulator Runner & `coralnpu_workload_report` Macro
+- **Simulator Runner & `coreintnpu_workload_report` Macro
   ([`metrics.md` §3.2](../metrics.md))**:
-  `coralnpu_workload_report` (`metrics/tools/defs.bzl`) wraps
-  `coralnpu_bytecode_module` and a `native_test` running
+  `coreintnpu_workload_report` (`metrics/tools/defs.bzl`) wraps
+  `coreintnpu_bytecode_module` and a `native_test` running
   `//metrics/tools:workload_report` on the configured `simulators` (default
   `["mpact"]`). Before each simulator run, `workload_report.py` removes any
   stale `stats_<simulator>.jsonl` in `--output-dir` and strips ambient
-  `CORALNPU_SIMULATOR` and `CORALNPU_STATS_*` variables. On exit `0` or `1`, it
+  `COREINTNPU_SIMULATOR` and `COREINTNPU_STATS_*` variables. On exit `0` or `1`, it
   writes `report.md` and `report.json` (even if a run fails); it exits with `0`
   (clean), `1` (simulator execution, simulator stats read/parse, or
   `find_problems` errors), or `2` (unreadable/malformed `--compiler-metrics`
@@ -110,16 +110,16 @@ test` (rather than `bazel build`) while writing `report.md` and `report.json` to
 ## 3. Implementation & Verification Plan
 
 - [x] **Step 1 (`build_tools/bazel/bytecode_module.bzl`)**: Add optional
-  `metrics_name = None` output to `coralnpu_bytecode_module` dumping JSON
+  `metrics_name = None` output to `coreintnpu_bytecode_module` dumping JSON
   compiler metrics bundles to `$(execpath <metrics_name>)`.
 - [x] **Step 2 (`metrics/tools/report.py`, `metrics/tools/BUILD.bazel`)**:
-  Implement `coralnpu.report.v1` loading (`load_bundles`, `read_stats`),
+  Implement `coreintnpu.report.v1` loading (`load_bundles`, `read_stats`),
   merging (`build_report`), validation (`find_problems`), Markdown formatting
   (`format_pretty`), and CLI (`//metrics/tools:report_lib`,
   `//metrics/tools:report`).
 - [x] **Step 3 (`metrics/tools/workload_report.py`, `metrics/tools/defs.bzl`)**:
   Implement the simulator runner (`//metrics/tools:workload_report`) and the
-  `coralnpu_workload_report` Bazel macro.
+  `coreintnpu_workload_report` Bazel macro.
 - [x] **Tests (`metrics/tests/tools/*`, `metrics/tests/report/*`,
   `tests/BUILD.bazel`)**: *Positive*: Verify multi-run aggregation, memory
   maxima, static Zvt rates, Markdown formatting, and bundle loading in
@@ -155,5 +155,5 @@ test` (rather than `bazel build`) while writing `report.md` and `report.json` to
       `workload_report.py`** (`P3` | `metrics/tools/workload_report.py`,
       `metrics/tools/defs.bzl`):
       Support opt-in cycle, DTCM/ITCM, and Zvt lowering rate assertions for
-      pinned benchmark targets while keeping default `coralnpu_workload_report`
+      pinned benchmark targets while keeping default `coreintnpu_workload_report`
       targets failure-free on performance numbers.

@@ -96,25 +96,25 @@
     promoted contractions with reuse.
 
 ### 1.2 Background & Invariants
-In the CoralNPU compilation pipeline (see [dtcm_tiling.md](../dtcm_tiling.md)
+In the CoreIntNPU compilation pipeline (see [dtcm_tiling.md](../dtcm_tiling.md)
 and [tiling_levels_explained.md](../tiling_levels_explained.md)), IREE's
 `LLVMCPUSelectLoweringStrategyPass` first attaches a `lowering_config` attribute
 to compute operations in each dispatch, setting initial workgroup
 (`distribution`) and register (`vector_common_parallel`, `vector_reduction`,
-`vector_inner_parallel`) tile sizes. Next, `CoralNPUTileSizeSelectionDTCMPass`
-(`CoralNPUTileSizeSelectionDTCM.cpp`) selects matrix-extension (`Zvt`, see
+`vector_inner_parallel`) tile sizes. Next, `CoreIntNPUTileSizeSelectionDTCMPass`
+(`CoreIntNPUTileSizeSelectionDTCM.cpp`) selects matrix-extension (`Zvt`, see
 [matrix_codegen.md](../matrix_codegen.md)) vector tile sizes when applicable,
 searches for DTCM cache tile sizes (`cache_parallel`, `cache_reduction`) whose
 estimated buffer footprint (`DTCMFootprintModel::estimate` in
-`CoralNPUTileSizeSelectionFootprint.cpp`) fits within the DTCM budget, and sets
-`promote_operands` on promoted RVV contractions so `CoralNPUPromoteOperandsPass`
+`CoreIntNPUTileSizeSelectionFootprint.cpp`) fits within the DTCM budget, and sets
+`promote_operands` on promoted RVV contractions so `CoreIntNPUPromoteOperandsPass`
 allocates workgroup-local DTCM buffers.
 
 The following invariants must hold across the tile-size selection pipeline:
 - **Workgroup = DTCM parallel tile**: Each workgroup processes one DTCM parallel
   tile (`distribution == cache_parallel`).
 - **Outermost-first loop shrinking**: The DTCM tile search (`shrinkLoops` in
-  `CoralNPUTileSizeSelectionDTCM.cpp`) must shrink outer loops before inner
+  `CoreIntNPUTileSizeSelectionDTCM.cpp`) must shrink outer loops before inner
   loops so outer batch and spatial dimensions are partitioned before inner
   vectorized dimensions.
 - **Silent normal compilation**: Internal compiler fallbacks and unsupported
@@ -130,7 +130,7 @@ The following invariants must hold across the tile-size selection pipeline:
   stream their reduction loops without `promote_operands` or `cache_reduction`
   splitting.
 - **Static Zvt `M` workgroup slices**: When a Zvt contraction has a fused
-  consumer, `CoralNPUMatrixCodegen` drains the Zvt accumulators through a DTCM
+  consumer, `CoreIntNPUMatrixCodegen` drains the Zvt accumulators through a DTCM
   scratch tile for each static peeled tile shape. If `distribution` tiles the
   `M` dimension to a non-divisor of the static `M` range, the workgroup loop
   produces a dynamic (`?`) `M` slice that cannot use the static Zvt microkernel
@@ -150,7 +150,7 @@ The following invariants must hold across the tile-size selection pipeline:
   `cache_reduction = [0, ...]` and snap parallel vector tile sizes to divisors
   of the DTCM tile (or `1` when the DTCM tile does not divide the loop range).
 - **Root-anchored tiling and RISC-V vectorization on non-root ops**: When
-  `CoralNPUTileSizeSelectionDTCMPass` updates the root operation's
+  `CoreIntNPUTileSizeSelectionDTCMPass` updates the root operation's
   `lowering_config` (for `!useZvt`), non-root compute operations keep the
   `lowering_config` assigned by `LLVMCPUSelectLoweringStrategyPass`:
   - At the cache and vector parallel levels (`CacheParallelTiles`,
@@ -169,21 +169,21 @@ The following invariants must hold across the tile-size selection pipeline:
 
 | Option                                                                                          | Pros                                                                                   | Cons                                                                                   | Est. LOC    |
 | :---------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- | :---------- |
-| **Option 1 (Chosen)**: Consolidate into `CoralNPUTileSizeSelectionDTCM` + `getDTCMRoot` (3 CLs) | - Removes 1 pass and 1 analysis class.<br>- Isolates refactor, softmax, and perf fixes.| - Leaves non-root `lowering_config` attributes at strategy values until RVV sync lands.| +195 / -325 |
-| **Option 2**: Keep `CoralNPUTileSizeSelectionAnalysis` and `Workgroup` pass; add non-root logic | - Smaller diff in `CoralNPUTileSizeSelectionDTCM.cpp`.                                 | - Retains dead analysis boilerplate, reversed loop order, and redundant pass walk.     | +135 / -35  |
+| **Option 1 (Chosen)**: Consolidate into `CoreIntNPUTileSizeSelectionDTCM` + `getDTCMRoot` (3 CLs) | - Removes 1 pass and 1 analysis class.<br>- Isolates refactor, softmax, and perf fixes.| - Leaves non-root `lowering_config` attributes at strategy values until RVV sync lands.| +195 / -325 |
+| **Option 2**: Keep `CoreIntNPUTileSizeSelectionAnalysis` and `Workgroup` pass; add non-root logic | - Smaller diff in `CoreIntNPUTileSizeSelectionDTCM.cpp`.                                 | - Retains dead analysis boilerplate, reversed loop order, and redundant pass walk.     | +135 / -35  |
 | **Option 3**: Add a target callback inside IREE's `LLVMCPUSelectLoweringStrategyPass`           | - `MultiLoweringConfigGenerator` derives non-root configs from the DTCM root config.   | - Requires a new `third_party/iree` patch and an upstream `cache_reduction` fix.       | +250 / -325 |
 
 - **Decision Rationale**: Avoiding new `third_party/iree` patches and removing
   redundant pass/analysis state is a priority over minimizing local line churn
-  in `CoralNPUTileSizeSelectionDTCM.cpp`, so we chose Option 1, accepting that
+  in `CoreIntNPUTileSizeSelectionDTCM.cpp`, so we chose Option 1, accepting that
   non-root `lowering_config` attributes remain at their strategy values until
   the companion RVV synchronization change lands.
 - **Reconsideration Trigger**:
   - **Option 2**: Considered to minimize edits in
-    `CoralNPUTileSizeSelectionDTCM.cpp`, but failed because it preserves a
+    `CoreIntNPUTileSizeSelectionDTCM.cpp`, but failed because it preserves a
     redundant pass walk and innermost-first loop reversal across passes. It
     would only be reconsidered if an external pass outside
-    `CoralNPUTileSizeSelectionDTCMPass` needed cached MLIR pass-manager queries
+    `CoreIntNPUTileSizeSelectionDTCMPass` needed cached MLIR pass-manager queries
     for `DTCMRoot`.
   - **Option 3**: Considered so IREE's `MultiLoweringConfigGenerator` could
     derive non-root configs after DTCM root sizing, but failed because it
@@ -197,17 +197,17 @@ The following invariants must hold across the tile-size selection pipeline:
 
 ```mermaid
 flowchart LR
-  Strategy["LLVMCPUSelectLoweringStrategyPass"] --> DTCM["CoralNPUTileSizeSelectionDTCMPass"]
+  Strategy["LLVMCPUSelectLoweringStrategyPass"] --> DTCM["CoreIntNPUTileSizeSelectionDTCMPass"]
   DTCM -->|"sets distribution, cache_parallel, cache_reduction, vector_*, promote_operands"| Translation["buildLLVMCPUCodegenPassPipeline"]
 ```
 
-In [`CoralNPUTargetBackend.cpp`](../../compiler/Target/CoralNPUTargetBackend.cpp),
+In [`CoreIntNPUTargetBackend.cpp`](../../compiler/Target/CoreIntNPUTargetBackend.cpp),
 `buildConfigurationPassPipeline` schedules only
-`createCoralNPUTileSizeSelectionDTCMPass(dtcmOptions)` after
+`createCoreIntNPUTileSizeSelectionDTCMPass(dtcmOptions)` after
 `createLLVMCPUSelectLoweringStrategyPass()`.
 
-During `CoralNPUTileSizeSelectionDTCMPass::runOnOperation()`
-([`CoralNPUTileSizeSelectionDTCM.cpp`](../../compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp)):
+During `CoreIntNPUTileSizeSelectionDTCMPass::runOnOperation()`
+([`CoreIntNPUTileSizeSelectionDTCM.cpp`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp)):
 1. The pass collects `SmallVector<Operation *> computeOps =
    getComputeOps(funcOp);` once, calls `getDTCMRoot(funcOp, computeOps)` to
    identify and validate the unique root operation and any supported non-root
@@ -258,7 +258,7 @@ During `CoralNPUTileSizeSelectionDTCMPass::runOnOperation()`
 
 #### Interfaces & Signatures
 
-In [`CoralNPUTileSizeSelectionUtils.h`](../../compiler/Transforms/CoralNPUTileSizeSelectionUtils.h)
+In [`CoreIntNPUTileSizeSelectionUtils.h`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.h)
 (`CL 2c`):
 ```cpp
 // Returns true if `op` is a contraction with extent > 1 (or dynamic) along
@@ -266,7 +266,7 @@ In [`CoralNPUTileSizeSelectionUtils.h`](../../compiler/Transforms/CoralNPUTileSi
 bool hasContractionReuse(Operation *op);
 ```
 
-In [`CoralNPUTileSizeSelectionDTCM.cpp`](../../compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp)
+In [`CoreIntNPUTileSizeSelectionDTCM.cpp`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp)
 (`CL 2a`–`CL 2c`):
 ```cpp
 // The root op of a dispatch and its loops, for the DTCM tile-size selection.
@@ -303,8 +303,8 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
      populates `parallelLoops` and `reductionLoops` in **outermost-first** order
      (`0 .. loopRanges.size() - 1`).
    - `shrinkLoops` iterates directly over `loopIndices` without `llvm::reverse`.
-   - In [`CoralNPUTileSizeSelectionFootprint.cpp`](../../compiler/Transforms/CoralNPUTileSizeSelectionFootprint.cpp)
-     (`getOperandSpans`) and [`CoralNPUTileSizeSelectionDTCM.cpp`](../../compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp),
+   - In [`CoreIntNPUTileSizeSelectionFootprint.cpp`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.cpp)
+     (`getOperandSpans`) and [`CoreIntNPUTileSizeSelectionDTCM.cpp`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp),
      all remaining `emitWarning` calls are replaced with `LDBG()` and
      `remark::missed`.
 2. **Non-Root Compute Op Support (`CL 2b`)**:
@@ -322,10 +322,10 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
        - *Why `isFloat()` and `linalg::inferContractionDims({maps[0], maps[1],
          maps.back()})` from earlier prototypes are omitted*: Both checks
          existed solely to match the removed
-         `CoralNPUTileSizeSelectionRegisterPass` (which only tuned float
+         `CoreIntNPUTileSizeSelectionRegisterPass` (which only tuned float
          reductions and inspected `{maps[0], maps[1], maps.back()}` to classify
          4-input quantized `linalg.generic` matmuls as contractions). In
-         `CoralNPUTileSizeSelectionDTCM`, contractions are identified via
+         `CoreIntNPUTileSizeSelectionDTCM`, contractions are identified via
          `linalg::isaContractionOpInterface(linalgOp)`, whereas calling
          `inferContractionDims({maps[0], maps[1], maps.back()})` falsely
          classifies a 2-input row reduction over two 2D `(d0, d1)` tensors (such
@@ -339,7 +339,7 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
      when `vectorSize > 0`.
 3. **Contraction Reuse Gating & Zvt `M`-Divisor Shrinking (`CL 2c`)**:
    - `hasContractionReuse(Operation *op)` in
-     [`CoralNPUTileSizeSelectionUtils.cpp`](../../compiler/Transforms/CoralNPUTileSizeSelectionUtils.cpp)
+     [`CoreIntNPUTileSizeSelectionUtils.cpp`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.cpp)
      checks that `op` is a `linalg::LinalgOp` satisfying
      `linalg::isaContractionOpInterface(linalgOp)` with `linalg::inferContractionDims(linalgOp)`
      succeeding, `!dims->k.empty()`, and both `dims->m` and `dims->n` having no
@@ -351,7 +351,7 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
      generalized from `!root.nonRootOps.empty()` to `streamReduction`, and
      `applySelectedTileSizes` sets `promote_operands` only when
      `!selected.useZvt && hasContractionReuse(root.op)`.
-   - In [`DTCMFootprintModel::estimate`](../../compiler/Transforms/CoralNPUTileSizeSelectionFootprint.cpp),
+   - In [`DTCMFootprintModel::estimate`](../../compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.cpp),
      when `streamReduction` is `true`, reduction loops with `vectorSize <= 0`
      are skipped (`if (iteratorType != utils::IteratorType::reduction ||
      vectorSize <= 0) continue;`) so untiled streamed reduction loops retain
@@ -373,7 +373,7 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
 #### Representative Examples
 
 1. **Decomposed `@softmax` (`64x256xf32`, `CL 2b`)**:
-   - Input to `CoralNPUTileSizeSelectionDTCM` (after
+   - Input to `CoreIntNPUTileSizeSelectionDTCM` (after
      `LLVMCPUSelectLoweringStrategyPass`):
      ```mlir
      %max = linalg.generic ... // [64, 256] ["parallel", "reduction"]
@@ -383,21 +383,21 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
      %div = linalg.generic ... // [64, 256] ["parallel", "parallel"]
        {lowering_config = #iree_cpu.lowering_config<vector_common_parallel = [8, 0], vector_inner_parallel = [0, 8]>}
      ```
-   - Output of `CoralNPUTileSizeSelectionDTCM` (24 KB budget; untiled
+   - Output of `CoreIntNPUTileSizeSelectionDTCM` (24 KB budget; untiled
      `64x256xf32` input + output = 128 KB > 24 KB, so `d0` shrinks to `8`,
      footprint = 16 KB):
      ```mlir
      %exp_sum = linalg.generic ...
        {lowering_config = #iree_cpu.lowering_config<cache_parallel = [8, 0], cache_reduction = [0, 0], distribution = [8, 0], vector_common_parallel = [8, 0], vector_reduction = [0, 8]>}
      ```
-   - With a 4 KB budget (`--coralnpu-dtcm-size-kb=12`), `d0` relaxes alignment
+   - With a 4 KB budget (`--coreintnpu-dtcm-size-kb=12`), `d0` relaxes alignment
      to `1` and shrinks to `2` (`2 * 256 * 4 * 2 = 4096 B`), setting
      `cache_parallel = [2, 0]`, `distribution = [2, 0]`, and
      `vector_common_parallel = [2, 0]` on `%exp_sum`.
 2. **Zero-Reuse `@vecmat_f32` (`640xf32 * 640x1024xf32`, `CL 2c`) and Unaligned
    Zvt `@matmul_zvt_m196_consumer` (`196x64xf32`, `CL 2c`)**:
    - On `@vecmat_f32`, `hasContractionReuse` returns `false` (`m` is empty), so
-     `CoralNPUTileSizeSelectionDTCM` sets `cache_reduction = [0, 0]` and omits
+     `CoreIntNPUTileSizeSelectionDTCM` sets `cache_reduction = [0, 0]` and omits
      `promote_operands`.
    - On `@matmul_zvt_m196_consumer` (`196x64xf32` Zvt matmul with a fused bias +
      residual add consumer), `49` rows exceed the 24 KB budget (`49 * 64 * 4`
@@ -463,46 +463,46 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
 
 - **Build**:
   - `compiler/Transforms/BUILD.bazel`
-    - Remove deleted `CoralNPUTileSizeSelectionAnalysis.{h,cpp}` and
-      `CoralNPUTileSizeSelectionWorkgroup.cpp` (`CL 2a`).
+    - Remove deleted `CoreIntNPUTileSizeSelectionAnalysis.{h,cpp}` and
+      `CoreIntNPUTileSizeSelectionWorkgroup.cpp` (`CL 2a`).
   - `compiler/Transforms/CMakeLists.txt`
-    - Remove deleted `CoralNPUTileSizeSelectionAnalysis.{h,cpp}` and
-      `CoralNPUTileSizeSelectionWorkgroup.cpp` (`CL 2a`).
+    - Remove deleted `CoreIntNPUTileSizeSelectionAnalysis.{h,cpp}` and
+      `CoreIntNPUTileSizeSelectionWorkgroup.cpp` (`CL 2a`).
 
 - **Compiler**:
-  - `compiler/Target/CoralNPUTargetBackend.cpp`
-    - Remove `createCoralNPUTileSizeSelectionWorkgroupPass()` from
+  - `compiler/Target/CoreIntNPUTargetBackend.cpp`
+    - Remove `createCoreIntNPUTileSizeSelectionWorkgroupPass()` from
       `buildConfigurationPassPipeline` and update pipeline comments (`CL 2a`).
-  - `compiler/Transforms/CoralNPUTileSizeSelectionAnalysis.cpp` *(deleted)*
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionAnalysis.cpp` *(deleted)*
     - Replaced by `DTCMRoot` and `getDTCMRoot` (`CL 2a`).
-  - `compiler/Transforms/CoralNPUTileSizeSelectionAnalysis.h` *(deleted)*
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionAnalysis.h` *(deleted)*
     - Replaced by `DTCMRoot` and `getDTCMRoot` (`CL 2a`).
-  - `compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp`
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp`
     - Merge workgroup distribution assignment, add `DTCMRoot` and `getDTCMRoot`
       with outermost-first loops, convert warnings to missed remarks (`CL 2a`),
       support non-root multi-op reductions (`CL 2b`), and gate contraction
       promotion on `hasContractionReuse` while keeping Zvt `M` tiles on exact
       divisors (`CL 2c`).
-  - `compiler/Transforms/CoralNPUTileSizeSelectionFootprint.cpp`
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.cpp`
     - Convert unknown-bound `emitWarning` in `getOperandSpans` to
       `remark::missed` + `LDBG()` (`CL 2a`), and preserve full ranges on
       streamed reduction loops with `vectorSize <= 0` in
       `DTCMFootprintModel::estimate` (`CL 2c`).
-  - `compiler/Transforms/CoralNPUTileSizeSelectionFootprint.h`
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.h`
     - Update `DTCMFootprintModel::estimate` doc comment for streamed reduction
       loops without a vector tile (`CL 2c`).
-  - `compiler/Transforms/CoralNPUTileSizeSelectionUtils.cpp`
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.cpp`
     - Document 4 KB workgroup local memory page granularity (`CL 2a`) and
       implement `hasContractionReuse(Operation *op)` (`CL 2c`).
-  - `compiler/Transforms/CoralNPUTileSizeSelectionUtils.h`
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.h`
     - Declare `hasContractionReuse(Operation *op)` (`CL 2c`).
-  - `compiler/Transforms/CoralNPUTileSizeSelectionWorkgroup.cpp` *(deleted)*
-    - Merged into `CoralNPUTileSizeSelectionDTCM.cpp` (`CL 2a`).
+  - `compiler/Transforms/CoreIntNPUTileSizeSelectionWorkgroup.cpp` *(deleted)*
+    - Merged into `CoreIntNPUTileSizeSelectionDTCM.cpp` (`CL 2a`).
   - `compiler/Transforms/Passes.h`
-    - Remove `createCoralNPUTileSizeSelectionWorkgroupPass()` (`CL 2a`).
+    - Remove `createCoreIntNPUTileSizeSelectionWorkgroupPass()` (`CL 2a`).
   - `compiler/Transforms/Passes.td`
-    - Remove `CoralNPUTileSizeSelectionWorkgroup` and update the description of
-      `CoralNPUTileSizeSelectionDTCM` (`CL 2a`, `CL 2c`).
+    - Remove `CoreIntNPUTileSizeSelectionWorkgroup` and update the description of
+      `CoreIntNPUTileSizeSelectionDTCM` (`CL 2a`, `CL 2c`).
 
 - **Documentation**:
   - `docs/design/INDEX.md`
@@ -511,7 +511,7 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
     - Update pass table (`CL 2a`) and streamed reduction / reuse description
       (`CL 2c`).
   - `docs/design/tiling_levels_explained.md`
-    - Update references to `CoralNPUTileSizeSelectionWorkgroupPass` (`CL 2a`),
+    - Update references to `CoreIntNPUTileSizeSelectionWorkgroupPass` (`CL 2a`),
       multi-op reduction alignment fallback (`CL 2b`), and Zvt `M` exact
       divisor shrinking (`CL 2c`).
 
@@ -541,28 +541,28 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
 
 #### CL 2a: Consolidate Workgroup Pass & Replace Analysis (`getDTCMRoot`)
 
-- [x] **Task 1**: Merge `CoralNPUTileSizeSelectionWorkgroupPass` into
-      `CoralNPUTileSizeSelectionDTCMPass` by setting `DistributionTiles` to
-      `distParallelSizes`, removing `createCoralNPUTileSizeSelectionWorkgroupPass`
-      in `CoralNPUTargetBackend.cpp`, `Passes.td`, and `Passes.h`, and deleting
-      `CoralNPUTileSizeSelectionWorkgroup.cpp`.
-  - *Target*: `compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp`,
-    `compiler/Target/CoralNPUTargetBackend.cpp`, `compiler/Transforms/Passes.td`,
+- [x] **Task 1**: Merge `CoreIntNPUTileSizeSelectionWorkgroupPass` into
+      `CoreIntNPUTileSizeSelectionDTCMPass` by setting `DistributionTiles` to
+      `distParallelSizes`, removing `createCoreIntNPUTileSizeSelectionWorkgroupPass`
+      in `CoreIntNPUTargetBackend.cpp`, `Passes.td`, and `Passes.h`, and deleting
+      `CoreIntNPUTileSizeSelectionWorkgroup.cpp`.
+  - *Target*: `compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp`,
+    `compiler/Target/CoreIntNPUTargetBackend.cpp`, `compiler/Transforms/Passes.td`,
     `compiler/Transforms/Passes.h`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionWorkgroup.cpp`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionWorkgroup.cpp`,
     `compiler/Transforms/BUILD.bazel`
   - *Verify*: `bazel test --config=dev //tests/transforms:lit`
-- [x] **Task 2**: Replace `CoralNPUTileSizeSelectionAnalysis` with `DTCMRoot`
-      and `getDTCMRoot` in `CoralNPUTileSizeSelectionDTCM.cpp`, compute
+- [x] **Task 2**: Replace `CoreIntNPUTileSizeSelectionAnalysis` with `DTCMRoot`
+      and `getDTCMRoot` in `CoreIntNPUTileSizeSelectionDTCM.cpp`, compute
       `computeOps` once in `runOnOperation()`, keep loop indices outermost-first
       without `llvm::reverse`, convert remaining `emitWarning` calls in
-      `CoralNPUTileSizeSelectionDTCM.cpp` and
-      `CoralNPUTileSizeSelectionFootprint.cpp` to `remark::missed` + `LDBG()`,
-      and delete `CoralNPUTileSizeSelectionAnalysis.{h,cpp}`.
-  - *Target*: `compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionFootprint.cpp`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionAnalysis.h`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionAnalysis.cpp`,
+      `CoreIntNPUTileSizeSelectionDTCM.cpp` and
+      `CoreIntNPUTileSizeSelectionFootprint.cpp` to `remark::missed` + `LDBG()`,
+      and delete `CoreIntNPUTileSizeSelectionAnalysis.{h,cpp}`.
+  - *Target*: `compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.cpp`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionAnalysis.h`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionAnalysis.cpp`,
     `compiler/Transforms/BUILD.bazel`
   - *Verify*: `bazel test --config=dev //tests/transforms:lit`
 - [x] **Task 3 (CL 2a Build & Doc Sync)**: Sync
@@ -576,7 +576,7 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
 
 #### CL 2b: Support Non-Root Compute Ops in `getDTCMRoot` & Enable Softmax Tests
 
-- [x] **Task 4**: Extend `getDTCMRoot` and `CoralNPUTileSizeSelectionDTCM.cpp`
+- [x] **Task 4**: Extend `getDTCMRoot` and `CoreIntNPUTileSizeSelectionDTCM.cpp`
       to record supported non-root compute ops (`isSupportedMultiOp`) in
       `root.nonRootOps`, skip reduction-loop shrinking when
       `streamReduction || !root.nonRootOps.empty()`, break out of the search
@@ -584,7 +584,7 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
       `!root.nonRootOps.empty() && fallback`, snap parallel vector tile sizes to
       static slices (`snapParallelVectorSizesToStaticTiles`), and update
       `docs/design/tiling_levels_explained.md`.
-  - *Target*: `compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp`,
+  - *Target*: `compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp`,
     `docs/design/tiling_levels_explained.md`
   - *Verify*: `bazel test --config=dev //tests/transforms:lit`
 - [x] **Task 5**: Add `@softmax`, `@softmax_scaled`, and `@softmax_unaligned`
@@ -610,23 +610,23 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
 #### CL 2c: Gate Contraction Promotion on Reuse & Keep Zvt `M` Tiles on Exact Divisors
 
 - [x] **Task 7**: Add `hasContractionReuse(Operation *op)` to
-      `CoralNPUTileSizeSelectionUtils.{h,cpp}`, set
+      `CoreIntNPUTileSizeSelectionUtils.{h,cpp}`, set
       `streamReduction = !hasContractionReuse(root.op)` and gate
       `promote_operands` on `!selected.useZvt && hasContractionReuse(root.op)`
-      in `CoralNPUTileSizeSelectionDTCM.cpp`, and skip reduction loops with
+      in `CoreIntNPUTileSizeSelectionDTCM.cpp`, and skip reduction loops with
       `vectorSize <= 0` when `streamReduction` is `true` in
-      `DTCMFootprintModel::estimate` (`CoralNPUTileSizeSelectionFootprint.{h,cpp}`).
-  - *Target*: `compiler/Transforms/CoralNPUTileSizeSelectionUtils.h`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionUtils.cpp`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionFootprint.h`,
-    `compiler/Transforms/CoralNPUTileSizeSelectionFootprint.cpp`
+      `DTCMFootprintModel::estimate` (`CoreIntNPUTileSizeSelectionFootprint.{h,cpp}`).
+  - *Target*: `compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.h`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.cpp`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.h`,
+    `compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.cpp`
   - *Verify*: `bazel test --config=dev //tests/transforms:lit`
 - [x] **Task 8**: Update `setZvtVectorSizes` and `shrinkLoops` in
-      `CoralNPUTileSizeSelectionDTCM.cpp` to snap `minM` up to a divisor of
+      `CoreIntNPUTileSizeSelectionDTCM.cpp` to snap `minM` up to a divisor of
       `ranges[m]`, search `(tile / 2, tile - 1]` for unaligned exact divisors,
       and skip shrinking `zvtMLoop` when no divisor `>= align` exists.
-  - *Target*: `compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp`
+  - *Target*: `compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp`
   - *Verify*: `bazel test --config=dev //tests/transforms:lit`
 - [x] **Task 9 (CL 2c Tests, Docs & CI Sync)**: Add `@vecmat_f32`,
       `@reduce_untiled_k`, and `@matmul_zvt_m196_consumer` LIT tests to
@@ -645,16 +645,16 @@ bool shrinkLoops(ArrayRef<unsigned> loopIndices, ArrayRef<int64_t> alignments,
   `getOffsetsSizesAndStrides` and `getConstantIntValues` from
   `mlir/Dialect/Utils/StaticValueUtils.h`, eliminating the
   `ShapedType::kDynamic` sentinel and the separate `llvm::is_contained` check.
-- Factored `CoralNPUTileSizeSelectionDTCMPass::runOnOperation()` into focused
+- Factored `CoreIntNPUTileSizeSelectionDTCMPass::runOnOperation()` into focused
   helpers (`getTilingLevelSizes`, `setZeroAlignmentsToOne`,
   `selectDTCMTileSizes`, `enableLoopPeeling`, `setTilingLevel`, and
   `applySelectedTileSizes` using `NamedAttrList`), and updated
   `setZvtVectorSizes` to accept `const DTCMFootprintModel &` and `budgetBytes`
   directly (only mutating the output vector sizes when a Zvt tile fits).
 - Switched the `RUN` lines in `tests/transforms/tile_size_selection_dtcm.mlir`
-  from multi-device `%iree_compile ... --coralnpu-roofline-speedup-threshold=0`
+  from multi-device `%iree_compile ... --coreintnpu-roofline-speedup-threshold=0`
   to single-device `iree-compile --mlir-disable-threading
-  --iree-hal-target-device=coralnpu` because `CoralNPUAffinityAnnotationPass`
+  --iree-hal-target-device=coreintnpu` because `CoreIntNPUAffinityAnnotationPass`
   checks `isa<linalg::LinalgOp>(*rootOp)` before `DecomposeSoftmaxPass` runs and
   routes `linalg::SoftmaxOp` (`AggregatedOpInterface`) to the host CPU in
   multi-device compilations (tracked in **Part 3**).
@@ -702,17 +702,17 @@ Run this step in the final implementation CL before uploading for review:
       `tileRootAndFuseInputOperands`) so multi-row dynamic parallel vector tiles
       remain safe without snapping `vector_common_parallel` to `1`.
 - [x] **Support `linalg.softmax` and aggregated ops in
-      `CoralNPUAffinityAnnotationPass`** (`P2` |
-      `compiler/Transforms/CoralNPUAffinityAnnotation.cpp`):
-      `CoralNPUAffinityAnnotationPass` runs during `DispatchCreation` (before
+      `CoreIntNPUAffinityAnnotationPass`** (`P2` |
+      `compiler/Transforms/CoreIntNPUAffinityAnnotation.cpp`):
+      `CoreIntNPUAffinityAnnotationPass` runs during `DispatchCreation` (before
       `DecomposeSoftmaxPass` in target configuration) and requires
       `isa<linalg::LinalgOp>(*rootOp)`, routing `linalg::SoftmaxOp`
       (`AggregatedOpInterface`) to the host CPU in multi-device compilations
-      (such as PJRT). Teach `CoralNPUAffinityAnnotationPass` and its roofline
+      (such as PJRT). Teach `CoreIntNPUAffinityAnnotationPass` and its roofline
       estimator to recognize `linalg::SoftmaxOp` (and evaluate other
-      non-`LinalgOp` compute roots supported by CoralNPU codegen).
+      non-`LinalgOp` compute roots supported by CoreIntNPU codegen).
 - [x] **Run target tile-size selection before `setLoweringConfigForComputeOps`
-      in IREE** (`P3` | `compiler/Transforms/CoralNPUTileSizeSelectionDTCM.cpp`):
+      in IREE** (`P3` | `compiler/Transforms/CoreIntNPUTileSizeSelectionDTCM.cpp`):
       Evaluate adding an upstreamable hook in `setTranslationInfoAndRootConfig`
       between `setRootConfigImpl` and `setLoweringConfigForComputeOps` (together
       with fixing `cache_reduction` propagation in

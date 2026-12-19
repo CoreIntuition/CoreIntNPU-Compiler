@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,11 +24,11 @@
 
 #include "runtime/sim/simulator_inline.h"
 
-#include "crt/coralnpu_dispatch.h"
-#include "crt/coralnpu_dma.h"
-#include "hw_sim/coralnpu_simulator.h"
-#include "runtime/driver/coralnpu_executable.h"
-#include "runtime/driver/coralnpu_run_hooks.h"
+#include "crt/coreintnpu_dispatch.h"
+#include "crt/coreintnpu_dma.h"
+#include "hw_sim/coreintnpu_simulator.h"
+#include "runtime/driver/coreintnpu_executable.h"
+#include "runtime/driver/coreintnpu_run_hooks.h"
 #include "runtime/sim/simulator_api.h"
 #include "tests/runtime/test_utils.h"
 
@@ -58,7 +59,7 @@ struct MemTransfer {
 uint32_t FindElfSymbol(const std::vector<uint8_t>& image,
                        const char* symbol_name) {
   uint32_t addr = 0;
-  iree_status_t status = iree_hal_coralnpu_executable_find_symbol(
+  iree_status_t status = iree_hal_coreintnpu_executable_find_symbol(
       iree_make_const_byte_span(image.data(), image.size()), symbol_name, &addr,
       /*out_size=*/nullptr);
   if (!iree_status_is_ok(status)) {
@@ -96,7 +97,7 @@ bool PatchElfSymbol(std::vector<uint8_t>* image, const char* symbol_name,
 // models Verilator-like cycle advancement on memory accesses, records writes
 // and reads, scripts WaitForTermination/mailbox mutations, and logs event
 // ordering.
-class FakeSimulator final : public CoralNPUSimulator {
+class FakeSimulator final : public CoreIntNPUSimulator {
  public:
   bool wait_result = true;
   bool supports_read_core_state = true;
@@ -105,7 +106,7 @@ class FakeSimulator final : public CoralNPUSimulator {
   uint64_t cycles = 0;
   uint64_t cycles_per_mem = 0;
   uint64_t cycles_per_run = 0;
-  CoralNPUCoreState core_state{};
+  CoreIntNPUCoreState core_state{};
   int read_core_state_calls = 0;
   int mailbox_read_calls = 0;
   uint32_t dispatch_request_addr = 0;
@@ -116,7 +117,7 @@ class FakeSimulator final : public CoralNPUSimulator {
   void ReadMem(uint32_t addr, size_t size, char* data) override {
     cycles += cycles_per_mem;
     if (dispatch_request_addr != 0 && addr == dispatch_request_addr &&
-        size == sizeof(coralnpu_dispatch_request_t)) {
+        size == sizeof(coreintnpu_dispatch_request_t)) {
       ++mailbox_read_calls;
       if (log_detail_events && events) {
         events->push_back("read_mailbox");
@@ -128,8 +129,8 @@ class FakeSimulator final : public CoralNPUSimulator {
     }
   }
 
-  const CoralNPUMailbox& ReadMailbox(void) override {
-    static const CoralNPUMailbox dummy{};
+  const CoreIntNPUMailbox& ReadMailbox(void) override {
+    static const CoreIntNPUMailbox dummy{};
     return dummy;
   }
 
@@ -144,7 +145,7 @@ class FakeSimulator final : public CoralNPUSimulator {
     writes.push_back({addr, std::move(copy)});
   }
 
-  void WriteMailbox(const CoralNPUMailbox& /*mailbox*/) override {}
+  void WriteMailbox(const CoreIntNPUMailbox& /*mailbox*/) override {}
 
   void Run(uint32_t /*start_addr*/) override {
     if (log_detail_events && events) {
@@ -165,7 +166,7 @@ class FakeSimulator final : public CoralNPUSimulator {
     return cycles;
   }
 
-  bool ReadCoreState(CoralNPUCoreState* state) override {
+  bool ReadCoreState(CoreIntNPUCoreState* state) override {
     ++read_core_state_calls;
     if (events) {
       events->push_back("read_core_state");
@@ -180,10 +181,10 @@ class FakeSimulator final : public CoralNPUSimulator {
     return true;
   }
 
-  // Reads the guest coralnpu_dispatch_request_t from |dispatch_request_addr|
+  // Reads the guest coreintnpu_dispatch_request_t from |dispatch_request_addr|
   // directly from backing storage without triggering ReadMem accounting.
-  coralnpu_dispatch_request_t ReadRequest() const {
-    coralnpu_dispatch_request_t request{};
+  coreintnpu_dispatch_request_t ReadRequest() const {
+    coreintnpu_dispatch_request_t request{};
     auto* out = reinterpret_cast<uint8_t*>(&request);
     for (size_t i = 0; i < sizeof(request); ++i) {
       auto it = mem_.find(dispatch_request_addr + static_cast<uint32_t>(i));
@@ -194,7 +195,7 @@ class FakeSimulator final : public CoralNPUSimulator {
 
   // Writes |request| directly to backing storage without triggering WriteMem
   // accounting.
-  void WriteRequest(const coralnpu_dispatch_request_t& request) {
+  void WriteRequest(const coreintnpu_dispatch_request_t& request) {
     const auto* in = reinterpret_cast<const uint8_t*>(&request);
     for (size_t i = 0; i < sizeof(request); ++i) {
       mem_[dispatch_request_addr + static_cast<uint32_t>(i)] = in[i];
@@ -212,13 +213,13 @@ struct HookState {
   bool captured_halted = false;
   uint64_t captured_cycles = 0;
   bool captured_has_request = false;
-  coralnpu_dispatch_request_t captured_request{};
-  std::function<void(const iree_hal_coralnpu_run_t*)> extra_before_run;
-  std::function<void(const iree_hal_coralnpu_run_t*)> extra_after_run;
+  coreintnpu_dispatch_request_t captured_request{};
+  std::function<void(const iree_hal_coreintnpu_run_t*)> extra_before_run;
+  std::function<void(const iree_hal_coreintnpu_run_t*)> extra_after_run;
 };
 
 // Captures heap_cursor and runs optional test-specific before_run actions.
-void OnBeforeRun(void* self, const iree_hal_coralnpu_run_t* run) {
+void OnBeforeRun(void* self, const iree_hal_coreintnpu_run_t* run) {
   auto* state = static_cast<HookState*>(self);
   state->captured_heap_cursor = run->heap_cursor;
   if (state->log_before_run && state->events) {
@@ -230,7 +231,7 @@ void OnBeforeRun(void* self, const iree_hal_coralnpu_run_t* run) {
 }
 
 // Records hook ordering and post-run snapshot fields immediately after run.
-void OnAfterRun(void* self, const iree_hal_coralnpu_run_t* run) {
+void OnAfterRun(void* self, const iree_hal_coreintnpu_run_t* run) {
   auto* state = static_cast<HookState*>(self);
   state->captured_halted = run->halted;
   state->captured_cycles = run->cycles;
@@ -267,19 +268,19 @@ iree_status_t IssueDispatch(
     HookState* out_hook_state = nullptr) {
   if (sim->dispatch_request_addr == 0) {
     sim->dispatch_request_addr =
-        FindElfSymbol(image, "coralnpu_dispatch_request");
+        FindElfSymbol(image, "coreintnpu_dispatch_request");
   }
   HookState local_hook_state;
   HookState* hook_state = out_hook_state ? out_hook_state : &local_hook_state;
   hook_state->events = events;
-  const iree_hal_coralnpu_run_hooks_t hooks = {
+  const iree_hal_coreintnpu_run_hooks_t hooks = {
       /*self=*/hook_state,
       /*before_run=*/OnBeforeRun,
       /*after_run=*/OnAfterRun,
   };
 
   const iree_hal_executable_dispatch_state_v0_t default_state =
-      coralnpu::runtime_test::MakeSingleWorkgroupDispatchState();
+      coreintnpu::runtime_test::MakeSingleWorkgroupDispatchState();
   const iree_hal_executable_dispatch_state_v0_t* state =
       custom_state ? custom_state : &default_state;
 
@@ -295,7 +296,7 @@ iree_status_t IssueDispatch(
 bool ExpectCoreStateAnnotated(const char* test_name,
                               const std::vector<std::string>& events,
                               const std::string& text,
-                              const CoralNPUCoreState& expected) {
+                              const CoreIntNPUCoreState& expected) {
 #if (IREE_STATUS_FEATURES & IREE_STATUS_FEATURE_ANNOTATIONS) != 0
   if (events.size() != 2 || events[0] != "after_run" ||
       events[1] != "read_core_state") {
@@ -334,8 +335,8 @@ bool ExpectCoreStateAnnotated(const char* test_name,
 }
 
 // Returns a distinct 7-field core state snapshot for annotation checks.
-CoralNPUCoreState SampleCoreState(bool halted, bool fault) {
-  CoralNPUCoreState state{};
+CoreIntNPUCoreState SampleCoreState(bool halted, bool fault) {
+  CoreIntNPUCoreState state{};
   state.halted = halted;
   state.fault = fault;
   state.pc = 0x00001040u;
@@ -346,19 +347,19 @@ CoralNPUCoreState SampleCoreState(bool halted, bool fault) {
   return state;
 }
 
-// Compares two coralnpu_core_state_t values field-by-field (avoiding memcmp on
+// Compares two coreintnpu_core_state_t values field-by-field (avoiding memcmp on
 // struct padding bytes).
-bool CoreStatesEqual(const coralnpu_core_state_t& a,
-                     const coralnpu_core_state_t& b) {
+bool CoreStatesEqual(const coreintnpu_core_state_t& a,
+                     const coreintnpu_core_state_t& b) {
   return a.halted == b.halted && a.fault == b.fault && a.pc == b.pc &&
          a.mepc == b.mepc && a.mtval == b.mtval && a.mcause == b.mcause &&
          a.minstret == b.minstret;
 }
 
-// Checks coralnpu_simulator_read_core_state null guards and unchanged out_state
+// Checks coreintnpu_simulator_read_core_state null guards and unchanged out_state
 // on backend failure.
 bool TestNullCoreStateBridge() {
-  coralnpu_core_state_t sentinel{};
+  coreintnpu_core_state_t sentinel{};
   sentinel.halted = true;
   sentinel.fault = true;
   sentinel.pc = 0x11223344u;
@@ -367,8 +368,8 @@ bool TestNullCoreStateBridge() {
   sentinel.mcause = 0xDDEEFF00u;
   sentinel.minstret = 0x123456789ABCDEF0ULL;
 
-  coralnpu_core_state_t state = sentinel;
-  if (coralnpu_simulator_read_core_state(/*sim=*/nullptr, &state)) {
+  coreintnpu_core_state_t state = sentinel;
+  if (coreintnpu_simulator_read_core_state(/*sim=*/nullptr, &state)) {
     std::fprintf(stderr,
                  "FAIL TestNullCoreStateBridge: null sim returned true\n");
     return false;
@@ -380,7 +381,7 @@ bool TestNullCoreStateBridge() {
   }
 
   FakeSimulator sim;
-  if (coralnpu_simulator_read_core_state(&sim, /*out_state=*/nullptr)) {
+  if (coreintnpu_simulator_read_core_state(&sim, /*out_state=*/nullptr)) {
     std::fprintf(stderr,
                  "FAIL TestNullCoreStateBridge: null out_state returned "
                  "true\n");
@@ -393,12 +394,12 @@ bool TestNullCoreStateBridge() {
     return false;
   }
 
-  // Even if a failing backend mutates its temporary CoralNPUCoreState*, the C
+  // Even if a failing backend mutates its temporary CoreIntNPUCoreState*, the C
   // bridge must leave *out_state unchanged.
   sim.supports_read_core_state = false;
   sim.dirty_state_on_failure = true;
   state = sentinel;
-  if (coralnpu_simulator_read_core_state(&sim, &state) ||
+  if (coreintnpu_simulator_read_core_state(&sim, &state) ||
       !CoreStatesEqual(state, sentinel)) {
     std::fprintf(
         stderr,
@@ -415,7 +416,7 @@ bool TestCompleteSkipsReadCoreState(const std::vector<uint8_t>& image) {
   sim.events = &events;
   sim.on_run = [](FakeSimulator& s) {
     auto req = s.ReadRequest();
-    req.status = CORALNPU_DISPATCH_STATUS_COMPLETE;
+    req.status = COREINTNPU_DISPATCH_STATUS_COMPLETE;
     s.WriteRequest(req);
   };
 
@@ -440,7 +441,7 @@ bool TestCleanErrorSkipsReadCoreState(const std::vector<uint8_t>& image) {
   sim.core_state = SampleCoreState(/*halted=*/true, /*fault=*/false);
   sim.on_run = [](FakeSimulator& s) {
     auto req = s.ReadRequest();
-    req.status = CORALNPU_DISPATCH_STATUS_ERROR;
+    req.status = COREINTNPU_DISPATCH_STATUS_ERROR;
     req.return_code = -4;
     s.WriteRequest(req);
   };
@@ -547,7 +548,7 @@ bool TestRunningStatusAnnotatesCoreState(const std::vector<uint8_t>& image) {
   sim.core_state = SampleCoreState(/*halted=*/true, /*fault=*/true);
   sim.on_run = [](FakeSimulator& s) {
     auto req = s.ReadRequest();
-    req.status = CORALNPU_DISPATCH_STATUS_RUNNING;
+    req.status = COREINTNPU_DISPATCH_STATUS_RUNNING;
     s.WriteRequest(req);
   };
 
@@ -593,7 +594,7 @@ bool TestUnsupportedReadCoreStateKeepsBaseText(
     return false;
   }
 #if (IREE_STATUS_FEATURES & IREE_STATUS_FEATURE_ANNOTATIONS) != 0
-  if (text.find("CoralNPU core did not halt") == std::string::npos ||
+  if (text.find("CoreIntNPU core did not halt") == std::string::npos ||
       text.find("core state:") != std::string::npos) {
     std::fprintf(stderr,
                  "FAIL TestUnsupportedReadCoreStateKeepsBaseText: unexpected "
@@ -634,7 +635,7 @@ bool TestCoalescedHeapMetadataAndDmaTraceZero(
     const bool binding_writeable[1] = {false};
 
     iree_hal_executable_dispatch_state_v0_t state =
-        coralnpu::runtime_test::MakeSingleWorkgroupDispatchState(
+        coreintnpu::runtime_test::MakeSingleWorkgroupDispatchState(
             /*binding_count=*/1, binding_ptrs, binding_lengths);
     state.constant_count = 1;
     state.constants = constants;
@@ -642,7 +643,7 @@ bool TestCoalescedHeapMetadataAndDmaTraceZero(
     FakeSimulator sim;
     sim.on_run = [](FakeSimulator& s) {
       auto req = s.ReadRequest();
-      req.status = CORALNPU_DISPATCH_STATUS_COMPLETE;
+      req.status = COREINTNPU_DISPATCH_STATUS_COMPLETE;
       s.WriteRequest(req);
     };
     HookState hook_state;
@@ -717,11 +718,11 @@ bool TestCoalescedHeapMetadataAndDmaTraceZero(
       return false;
     }
 
-#if CORALNPU_DMA_TRACE_CAPACITY > 0
+#if COREINTNPU_DMA_TRACE_CAPACITY > 0
     if (check_dma_trace) {
       int dma_writes = 0;
       for (const auto& w : sim.writes) {
-        if (w.addr != CORALNPU_DMA_TRACE_ADDR) continue;
+        if (w.addr != COREINTNPU_DMA_TRACE_ADDR) continue;
         ++dma_writes;
         if (w.bytes.size() != 16) {
           std::fprintf(stderr,
@@ -745,7 +746,7 @@ bool TestCoalescedHeapMetadataAndDmaTraceZero(
     }
 #else
     (void)check_dma_trace;
-#endif  // CORALNPU_DMA_TRACE_CAPACITY > 0
+#endif  // COREINTNPU_DMA_TRACE_CAPACITY > 0
     return true;
   };
 
@@ -800,8 +801,8 @@ bool TestCycleSamplingOrderAndSingleMailboxRead(
   sim.cycles_per_run = 500;
   sim.on_run = [](FakeSimulator& s) {
     auto req = s.ReadRequest();
-    req.status = CORALNPU_DISPATCH_STATUS_COMPLETE;
-    req.valid_mask = CORALNPU_DISPATCH_VALID_KERNEL_CYCLES;
+    req.status = COREINTNPU_DISPATCH_STATUS_COMPLETE;
+    req.valid_mask = COREINTNPU_DISPATCH_VALID_KERNEL_CYCLES;
     req.kernel_cycles_lo = 420;
     s.WriteRequest(req);
   };
@@ -809,11 +810,11 @@ bool TestCycleSamplingOrderAndSingleMailboxRead(
   HookState hook_state;
   hook_state.log_before_run = true;
   // Simulate stack paint in before_run and stack scan in after_run.
-  hook_state.extra_before_run = [](const iree_hal_coralnpu_run_t* run) {
+  hook_state.extra_before_run = [](const iree_hal_coreintnpu_run_t* run) {
     const uint32_t paint = 0xDEADBEEFu;
     run->core.write_mem(run->core.self, 0x00017FFCu, &paint, sizeof(paint));
   };
-  hook_state.extra_after_run = [](const iree_hal_coralnpu_run_t* run) {
+  hook_state.extra_after_run = [](const iree_hal_coreintnpu_run_t* run) {
     uint32_t word = 0;
     run->core.read_mem(run->core.self, 0x00017FFCu, &word, sizeof(word));
   };
@@ -847,7 +848,7 @@ bool TestCycleSamplingOrderAndSingleMailboxRead(
   regressing_sim.on_run = [](FakeSimulator& s) {
     s.cycles = 100;
     auto req = s.ReadRequest();
-    req.status = CORALNPU_DISPATCH_STATUS_COMPLETE;
+    req.status = COREINTNPU_DISPATCH_STATUS_COMPLETE;
     s.WriteRequest(req);
   };
   HookState regressing_hook;
@@ -875,7 +876,7 @@ bool TestRejectsOutOfRangeConstantAndBindingCounts(
   {
     FakeSimulator sim;
     iree_hal_executable_dispatch_state_v0_t state =
-        coralnpu::runtime_test::MakeSingleWorkgroupDispatchState();
+        coreintnpu::runtime_test::MakeSingleWorkgroupDispatchState();
     state.constant_count = IREE_HAL_EXECUTABLE_MAX_CONSTANT_COUNT + 1;
     iree_status_t status =
         IssueDispatch(&sim, image, /*events=*/nullptr, &state);
@@ -891,7 +892,7 @@ bool TestRejectsOutOfRangeConstantAndBindingCounts(
   {
     FakeSimulator sim;
     iree_hal_executable_dispatch_state_v0_t state =
-        coralnpu::runtime_test::MakeSingleWorkgroupDispatchState();
+        coreintnpu::runtime_test::MakeSingleWorkgroupDispatchState();
     state.binding_count = IREE_HAL_EXECUTABLE_MAX_BINDING_COUNT + 1;
     iree_status_t status =
         IssueDispatch(&sim, image, /*events=*/nullptr, &state);
@@ -914,7 +915,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "usage: %s <elf>\n", argv[0]);
     return 2;
   }
-  const std::vector<uint8_t> image = coralnpu::runtime_test::ReadFile(argv[1]);
+  const std::vector<uint8_t> image = coreintnpu::runtime_test::ReadFile(argv[1]);
 
   bool ok = true;
   ok &= TestNullCoreStateBridge();

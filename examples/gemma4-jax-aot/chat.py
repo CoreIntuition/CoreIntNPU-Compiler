@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -11,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Interactive chat client for Gemma 4 E2B (CPU and CoralNPU)."""
+"""Interactive chat client for Gemma 4 E2B (CPU and CoreIntNPU)."""
 
 from __future__ import annotations
 
@@ -60,10 +61,10 @@ def chat(
 
 def main():
   parser = make_chat_parser(
-      "Gemma 4 E2B Interactive Chat (CoralNPU + CPU)",
+      "Gemma 4 E2B Interactive Chat (CoreIntNPU + CPU)",
       vmfb_stem="gemma4_e2b",
       default_max_new_tokens=None,
-      max_new_tokens_help="default: 16 for CoralNPU, 128 for CPU",
+      max_new_tokens_help="default: 16 for CoreIntNPU, 128 for CPU",
       accept_format_chat=True,
   )
   parser.add_argument(

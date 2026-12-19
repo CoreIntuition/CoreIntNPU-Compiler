@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -26,16 +27,16 @@ main() {
 
   echo
   echo "=== Phase 2: Compiling to VMFB ==="
-  bazel build --config=dev //crt:coralnpu_tcm_highmem_ld
+  bazel build --config=dev //crt:coreintnpu_tcm_highmem_ld
 
   bazel run --config=dev @iree_core//tools:iree-compile -- \
     --iree-hal-target-device=local \
     --iree-hal-local-target-device-backends=llvm-cpu \
     --iree-llvmcpu-target-cpu=host \
-    --iree-hal-target-device=coralnpu \
-    --coralnpu-dump-affinity-profile-format=pretty \
-    --coralnpu-dtcm-size-kb=1024 \
-    --coralnpu-linker-script-path="${ROOT_DIR}/bazel-bin/crt/coralnpu_tcm_highmem.ld" \
+    --iree-hal-target-device=coreintnpu \
+    --coreintnpu-dump-affinity-profile-format=pretty \
+    --coreintnpu-dtcm-size-kb=1024 \
+    --coreintnpu-linker-script-path="${ROOT_DIR}/bazel-bin/crt/coreintnpu_tcm_highmem.ld" \
     "${SCRIPT_DIR}/moonshine.mlir" \
     -o "${SCRIPT_DIR}/moonshine.vmfb"
 

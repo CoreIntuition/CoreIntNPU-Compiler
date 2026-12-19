@@ -1,7 +1,7 @@
 platform:
-  type: CoralNPUPlatform
+  type: CoreIntNPUPlatform
   parameters:
-    name: coralnpu
+    name: coreintnpu
 
 model_wrapper:
   type: FlaxMagicWandModelWrapper
@@ -17,15 +17,15 @@ dataset:
 optimizers:
   - type: IREECompiler
     parameters:
-      backend: coralnpu
-      compiled_model_path: ./data/magic-wand-coral-npu.vmfb
-      compilation_metadata: ./data/coralnpu_metadata.json
+      backend: coreintnpu
+      compiled_model_path: ./data/magic-wand-coreint-npu.vmfb
+      compilation_metadata: ./data/coreintnpu_metadata.json
 
 runtime:
   type: IREERuntime
   parameters:
-    save_model_path: ./data/magic-wand-coral-npu.vmfb
-    driver: coralnpu
+    save_model_path: ./data/magic-wand-coreint-npu.vmfb
+    driver: coreintnpu
 
 report:
   type: MarkdownReport

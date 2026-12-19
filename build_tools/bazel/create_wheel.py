@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -33,10 +34,10 @@ def main():
                       help="Directory to package")
   parser.add_argument("--dist-name",
                       required=True,
-                      help="Distribution name (e.g. coralnpu_compiler)")
+                      help="Distribution name (e.g. coreintnpu_compiler)")
   parser.add_argument("--version", required=True, help="Version (e.g. 0.0.1)")
   parser.add_argument("--output", required=True, help="Output .whl file path")
-  parser.add_argument("--summary", default="CoralNPU Package", help="Summary")
+  parser.add_argument("--summary", default="CoreIntNPU Package", help="Summary")
   parser.add_argument(
       "--requires-dist",
       action="append",
@@ -56,7 +57,7 @@ def main():
   # For platform-specific C/C++ extension wheels, set platform-specific wheel tag:
   # e.g., py3-none-manylinux_2_28_x86_64, py3-none-manylinux_2_28_aarch64, py3-none-macosx_11_0_arm64, py3-none-win_amd64
   wheel_metadata = ("Wheel-Version: 1.0\n"
-                    "Generator: coralnpu_wheelmaker\n"
+                    "Generator: coreintnpu_wheelmaker\n"
                     "Root-Is-Purelib: false\n"
                     f"Tag: {args.py_tag}\n")
 

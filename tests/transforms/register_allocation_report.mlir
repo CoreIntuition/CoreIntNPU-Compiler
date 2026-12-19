@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,8 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// RUN: %iree_compile --coralnpu-dump-register-allocation-report-format=pretty --coralnpu-dump-register-allocation-report-dir=- %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-PRETTY
-// RUN: %iree_compile --coralnpu-dump-register-allocation-report-format=json --coralnpu-dump-register-allocation-report-dir=- %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-JSON
+// RUN: %iree_compile --coreintnpu-dump-register-allocation-report-format=pretty --coreintnpu-dump-register-allocation-report-dir=- %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-PRETTY
+// RUN: %iree_compile --coreintnpu-dump-register-allocation-report-format=json --coreintnpu-dump-register-allocation-report-dir=- %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK-JSON
 
 // With the DTCM promotion, the first loops (%bb.1 to %bb.6) copy the tiles of
 // the operands to DTCM with vectors (V8M2), the loop at %bb.9 computes the

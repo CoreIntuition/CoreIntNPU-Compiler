@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -58,7 +59,7 @@
 #include <string>
 #include <utility>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 namespace {
 
@@ -66,7 +67,7 @@ namespace Codegen = iree_compiler::IREE::Codegen;
 namespace HAL = iree_compiler::IREE::HAL;
 namespace LinalgExt = iree_compiler::IREE::LinalgExt;
 
-// Bitwidth of `index` on CoralNPU (RV32) and `vector_ops` bucket keys matching
+// Bitwidth of `index` on CoreIntNPU (RV32) and `vector_ops` bucket keys matching
 // docs/design/metrics.md §2.2.
 constexpr int64_t kIndexBits = 32;
 constexpr std::array<llvm::StringLiteral, 3> kVectorOpBuckets = {"8", "16",
@@ -491,7 +492,7 @@ LogicalResult collectComputeWork(FunctionOpInterface funcOp,
   return success();
 }
 
-// Builds the `coralnpu.metrics.work` DictionaryAttr from collected work atoms.
+// Builds the `coreintnpu.metrics.work` DictionaryAttr from collected work atoms.
 DictionaryAttr buildWorkAttr(MLIRContext* context, const BoundaryIo& io,
                              ArrayRef<GemmWork> gemms,
                              const std::array<int64_t, 3>& vectorOps) {
@@ -532,12 +533,12 @@ class RecordWorkPass final
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(RecordWorkPass)
 
   StringRef getArgument() const override {
-    return "coralnpu-metrics-record-work";
+    return "coreintnpu-metrics-record-work";
   }
 
   StringRef getDescription() const override {
     return "Records the target-agnostic static work and logical boundary I/O "
-           "of each dispatch in its coralnpu.metrics attribute";
+           "of each dispatch in its coreintnpu.metrics attribute";
   }
 
   // Records `work` on |funcOp| when boundary I/O and compute ops are statically
@@ -571,4 +572,4 @@ std::unique_ptr<InterfacePass<FunctionOpInterface>> createRecordWorkPass() {
 
 void registerRecordWorkPass() { PassRegistration<RecordWorkPass>(); }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

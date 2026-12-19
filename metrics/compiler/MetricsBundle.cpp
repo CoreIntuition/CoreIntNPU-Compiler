@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -25,7 +26,7 @@
 #include <algorithm>
 #include <cinttypes>
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 namespace {
 
@@ -162,7 +163,7 @@ void MetricsBundle::dumpPretty(llvm::raw_ostream &os) const {
   constexpr llvm::StringLiteral kRule =
       "========================================================================"
       "\n";
-  os << kRule << "CoralNPU Metrics: " << executableName << "\n" << kRule;
+  os << kRule << "CoreIntNPU Metrics: " << executableName << "\n" << kRule;
   os << "Target:\n";
   os << "  Triple: " << target.triple << "\n";
   os << "  CPU Features: " << target.cpuFeatures << "\n";
@@ -195,4 +196,4 @@ void MetricsBundle::dumpPretty(llvm::raw_ostream &os) const {
   if (elf) dumpElfPretty(os, *elf);
 }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

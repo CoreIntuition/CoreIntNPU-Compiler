@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Google LLC
+ * Modifications Copyright 2026 CoreIntuition
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,7 +16,7 @@
  */
 
 // Reads the memory layout of the firmware of a dispatch, the ELF that the core
-// runs (crt/coralnpu_dispatch.h), from the symbols of the crt linker script
+// runs (crt/coreintnpu_dispatch.h), from the symbols of the crt linker script
 // and the PT_LOAD segments of the ELF.
 
 #ifndef METRICS_RUNTIME_FIRMWARE_MEMORY_H_
@@ -35,8 +36,8 @@ extern "C" {
 // the PT_LOAD segments in ITCM, and in DTCM without the heap and the stack.
 // Zeroes the other fields. Returns false if |image| lacks a layout symbol, or
 // if the heap or the stack is not in DTCM.
-bool iree_hal_coralnpu_firmware_memory_read(
-    iree_const_byte_span_t image, iree_hal_coralnpu_memory_stats_t *out_memory);
+bool iree_hal_coreintnpu_firmware_memory_read(
+    iree_const_byte_span_t image, iree_hal_coreintnpu_memory_stats_t *out_memory);
 
 #ifdef __cplusplus
 }  // extern "C"

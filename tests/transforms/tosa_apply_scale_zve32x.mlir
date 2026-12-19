@@ -1,9 +1,9 @@
 // End-to-end TOSA rescale (32-bit/16-bit per-channel, signed and unsigned)
 // preserves tosa.apply_scale through TOSA input conversion so both local
-// llvm-cpu and coralnpu RISC-V Zve32x targets lower to 32-bit mulh/vmulh
+// llvm-cpu and coreintnpu RISC-V Zve32x targets lower to 32-bit mulh/vmulh
 // without 64-bit vector scalarization.
 //
-// RUN: rm -rf %t.llvmcpu %t.coralnpu && mkdir -p %t.llvmcpu %t.coralnpu
+// RUN: rm -rf %t.llvmcpu %t.coreintnpu && mkdir -p %t.llvmcpu %t.coreintnpu
 // RUN: iree-compile --mlir-disable-threading --iree-input-type=tosa \
 // RUN:   --iree-hal-target-device=local \
 // RUN:   --iree-hal-local-target-device-backends=llvm-cpu \
@@ -21,27 +21,27 @@
 // RUN: FileCheck %s --check-prefix=CHECK-LLVMCPU < %t.llvmcpu/module_tosa_apply_scale_zve32x_linked_static.s
 //
 // RUN: iree-compile --mlir-disable-threading --iree-input-type=tosa \
-// RUN:   --iree-hal-target-device=coralnpu \
-// RUN:   --coralnpu-target-cpu-features=+m,+f,+zve32x,+zvl128b,+zbb \
-// RUN:   --iree-hal-dump-executable-intermediates-to=%t.coralnpu \
-// RUN:   %s -o %t.coralnpu/out.vmfb
-// RUN: FileCheck %s --check-prefix=CHECK-CORALNPU-DW \
+// RUN:   --iree-hal-target-device=coreintnpu \
+// RUN:   --coreintnpu-target-cpu-features=+m,+f,+zve32x,+zvl128b,+zbb \
+// RUN:   --iree-hal-dump-executable-intermediates-to=%t.coreintnpu \
+// RUN:   %s -o %t.coreintnpu/out.vmfb
+// RUN: FileCheck %s --check-prefix=CHECK-COREINTNPU-DW \
 // RUN:   --implicit-check-not='csrr' --implicit-check-not=vslide \
 // RUN:   --implicit-check-not='{{^[[:space:]]+mulh}}' \
-// RUN:   < %t.coralnpu/module_dw_per_channel_dispatch_0_embedded_elf_riscv_32.s
-// RUN: FileCheck %s --check-prefix=CHECK-CORALNPU-FC \
+// RUN:   < %t.coreintnpu/module_dw_per_channel_dispatch_0_embedded_elf_riscv_32.s
+// RUN: FileCheck %s --check-prefix=CHECK-COREINTNPU-FC \
 // RUN:   --implicit-check-not='csrr' --implicit-check-not=vslide \
-// RUN:   < %t.coralnpu/module_fc_per_channel_dispatch_0_embedded_elf_riscv_32.s
-// RUN: FileCheck %s --check-prefix=CHECK-CORALNPU-S16 \
+// RUN:   < %t.coreintnpu/module_fc_per_channel_dispatch_0_embedded_elf_riscv_32.s
+// RUN: FileCheck %s --check-prefix=CHECK-COREINTNPU-S16 \
 // RUN:   --implicit-check-not='csrr' --implicit-check-not=vslide \
 // RUN:   --implicit-check-not='{{^[[:space:]]+mulh}}' \
-// RUN:   < %t.coralnpu/module_dw_scale16_dispatch_0_embedded_elf_riscv_32.s
-// RUN: FileCheck %s --check-prefix=CHECK-CORALNPU-U8 \
+// RUN:   < %t.coreintnpu/module_dw_scale16_dispatch_0_embedded_elf_riscv_32.s
+// RUN: FileCheck %s --check-prefix=CHECK-COREINTNPU-U8 \
 // RUN:   --implicit-check-not='csrr' --implicit-check-not='{{^[[:space:]]+mulh}}' \
-// RUN:   < %t.coralnpu/module_u8_rescale_dispatch_0_embedded_elf_riscv_32.s
-// RUN: FileCheck %s --check-prefix=CHECK-CORALNPU-U8S16 \
+// RUN:   < %t.coreintnpu/module_u8_rescale_dispatch_0_embedded_elf_riscv_32.s
+// RUN: FileCheck %s --check-prefix=CHECK-COREINTNPU-U8S16 \
 // RUN:   --implicit-check-not='csrr' --implicit-check-not='{{^[[:space:]]+mulh}}' \
-// RUN:   < %t.coralnpu/module_u8_scale16_zp0_dispatch_0_embedded_elf_riscv_32.s
+// RUN:   < %t.coreintnpu/module_u8_scale16_zp0_dispatch_0_embedded_elf_riscv_32.s
 
 // CHECK-LLVMCPU-LABEL: dw_per_channel_dispatch_0
 // CHECK-LLVMCPU-NOT: csrr {{.*}}, vlenb
@@ -83,18 +83,18 @@
 // CHECK-LLVMCPU-NOT: {{^[[:space:]]+mulh}}
 // CHECK-LLVMCPU: .size u8_scale16_zp0_dispatch_0
 
-// CHECK-CORALNPU-DW-LABEL: dw_per_channel_dispatch_0
-// CHECK-CORALNPU-DW: vmulh.vv
-// On coralnpu, the 1-row matvec tiles its output channel rescale to
+// CHECK-COREINTNPU-DW-LABEL: dw_per_channel_dispatch_0
+// CHECK-COREINTNPU-DW: vmulh.vv
+// On coreintnpu, the 1-row matvec tiles its output channel rescale to
 // vector<1xi32>, lowering to a single 32-bit scalar mulh without scalarization.
-// CHECK-CORALNPU-FC-LABEL: fc_per_channel_dispatch_0
-// CHECK-CORALNPU-FC: mulh
-// CHECK-CORALNPU-S16-LABEL: dw_scale16_dispatch_0
-// CHECK-CORALNPU-S16: vmulh.vv
-// CHECK-CORALNPU-U8-LABEL: u8_rescale_dispatch_0
-// CHECK-CORALNPU-U8: vmulh.vv
-// CHECK-CORALNPU-U8S16-LABEL: u8_scale16_zp0_dispatch_0
-// CHECK-CORALNPU-U8S16: vmulh.vv
+// CHECK-COREINTNPU-FC-LABEL: fc_per_channel_dispatch_0
+// CHECK-COREINTNPU-FC: mulh
+// CHECK-COREINTNPU-S16-LABEL: dw_scale16_dispatch_0
+// CHECK-COREINTNPU-S16: vmulh.vv
+// CHECK-COREINTNPU-U8-LABEL: u8_rescale_dispatch_0
+// CHECK-COREINTNPU-U8: vmulh.vv
+// CHECK-COREINTNPU-U8S16-LABEL: u8_scale16_zp0_dispatch_0
+// CHECK-COREINTNPU-U8S16: vmulh.vv
 
 func.func @dw_per_channel(
     %input: tensor<1x1x17x48xi8>,

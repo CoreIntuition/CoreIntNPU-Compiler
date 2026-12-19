@@ -28,7 +28,7 @@ wiring, pins mutable external asset URLs, and gates all six CI AOT examples on
 MPACT in one pass.
 
 - **Goals**:
-  - Guard all core CoralNPU Zvt and RVV codegen paths against cycle, codegen,
+  - Guard all core CoreIntNPU Zvt and RVV codegen paths against cycle, codegen,
     and memory regressions on MPACT and Verilator in `//tests:ci`.
   - Validate benchmark outputs across MPACT, Verilator, baseline refreshers, and
     FPGA lab tarballs without adding external Python dependencies to `metrics/`
@@ -60,19 +60,19 @@ MPACT in one pass.
 
 ## 2. Proposed Change & Component Doc Delta
 
-Consider `matmul_bf16` in `CL 2a`. One `coralnpu_workload_report` target
+Consider `matmul_bf16` in `CL 2a`. One `coreintnpu_workload_report` target
 compiles `matmul_bf16.mlir` and pairs signed dyadic splat inputs (`0.25`,
 `-0.5`) with exact `--expected_output=16x64xbf16=-8`. Its underlying
-`coralnpu_metrics_gate` runs MPACT (`stack,inst,mem`) and Verilator (`""`) on
+`coreintnpu_metrics_gate` runs MPACT (`stack,inst,mem`) and Verilator (`""`) on
 that `.vmfb`, writes one side-by-side `report.md`, and ratchets
 `matmul_bf16.baseline.json`. Existing `manual` `mlp_f32_fpga` adopts `highmem =
 True` and signed splat validation so `mlp_f32_fpga_lab_tar` also checks outputs
 on Nexus hardware.
 
-Now consider `anomaly_detection_test` in `CL 2b`. `coralnpu_example_test`
-enables compiler metrics on multi-device (`local` + `coralnpu`) compilation and
-delegates execution to the `coralnpu_metrics_gate` landed in `CL 2a`.
-`workload_report.py --runner` injects `CORALNPU_STATS_*` and scoped
+Now consider `anomaly_detection_test` in `CL 2b`. `coreintnpu_example_test`
+enables compiler metrics on multi-device (`local` + `coreintnpu`) compilation and
+delegates execution to the `coreintnpu_metrics_gate` landed in `CL 2a`.
+`workload_report.py --runner` injects `COREINTNPU_STATS_*` and scoped
 `LD_LIBRARY_PATH` into `detect_anomaly` and runs inference once. That single
 pass checks `reference.npy`, writes `report.{md,json}`, and ratchets
 `anomaly_detection_test.baseline.json`.
@@ -80,12 +80,12 @@ pass checks `reference.npy`, writes `report.{md,json}`, and ratchets
 - **Single-Mode Runner Gate & High-Memory Compilation (`CL 2a`,
   [metrics.md §3.2–3.3](../metrics.md))**: Convert `workload_report.py` to one
   generic `--runner` / `--runner-arg` mode with per-simulator `--stats-collect`
-  and `CORALNPU_STATS_*` env injection. Introduce `coralnpu_metrics_gate` backed
-  by a private Starlark test rule (`_coralnpu_metrics_gate_test`) sharing one
-  Bash/runfiles builder with `_coralnpu_update_baseline`. Keep
-  `coralnpu_workload_report` as a thin wrapper forwarding `highmem` and
+  and `COREINTNPU_STATS_*` env injection. Introduce `coreintnpu_metrics_gate` backed
+  by a private Starlark test rule (`_coreintnpu_metrics_gate_test`) sharing one
+  Bash/runfiles builder with `_coreintnpu_update_baseline`. Keep
+  `coreintnpu_workload_report` as a thin wrapper forwarding `highmem` and
   `stats_collect`, and centralize high-memory linker/DTCM flags under `highmem =
-  False` on `coralnpu_bytecode_module` (`build_tools/bazel/bytecode_module.bzl`).
+  False` on `coreintnpu_bytecode_module` (`build_tools/bazel/bytecode_module.bzl`).
 - **7-Kernel Micro-Benchmark Suite & Splat Validation (`CL 2a`,
   [benchmarks.md §1](../benchmarks.md))**: Declare seven orthogonal kernels
   directly in `metrics/tests/report/BUILD.bazel` (`mlp_f32`, `matmul_bf16`,
@@ -104,11 +104,11 @@ pass checks `reference.npy`, writes `report.{md,json}`, and ratchets
   `//build_tools/bazel:simulator.bzl`, normalizing `"hw"` -> `"fpga"` and
   leaving `LD_LIBRARY_PATH` unset on `mpact`. Migrate `metrics/tools/defs.bzl`,
   `tests/examples/defs.bzl`, `tests/defs.bzl`, and `tests/fpga/BUILD.bazel`
-  (applying `highmem = True` on `coralnpu_bytecode_module` and leaving
+  (applying `highmem = True` on `coreintnpu_bytecode_module` and leaving
   `fpga_tests_tar` untouched).
 - **AOT Example Model Baselines (`CL 2b`,
   [metrics.md §3.3](../metrics.md), [benchmarks.md §2](../benchmarks.md))**:
-  Wire `coralnpu_example_test` onto `coralnpu_metrics_gate` (exposing `baseline`
+  Wire `coreintnpu_example_test` onto `coreintnpu_metrics_gate` (exposing `baseline`
   and `stats_collect`, defaulting to `""` on Verilator, and preserving
   `requires-network`). Pin the four mutable GitHub `master`/`main` URLs in
   `examples/`, baseline all six CI MPACT models, and add
@@ -116,9 +116,9 @@ pass checks `reference.npy`, writes `report.{md,json}`, and ratchets
 
 | Edge Case / Invariant                             | Handling & Guarantee                                                                                                       |
 | :------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------- |
-| Multi-file `py_binary` `runner_tool`              | Private `_coralnpu_metrics_gate_test` uses `executable = True` (`native_test` fails `rootpath`).                           |
+| Multi-file `py_binary` `runner_tool`              | Private `_coreintnpu_metrics_gate_test` uses `executable = True` (`native_test` fails `rootpath`).                           |
 | Child `py_binary` runfiles & `PYTHONPATH`         | Strip `RUNFILES_MANIFEST_*`, keep `RUNFILES_DIR`, and assert no leaked `PYTHONPATH` in `mock_py_runner.py`.                |
-| `highmem = True` with caller linker dep           | Deduplicate `coralnpu_tcm_highmem{_ld,.ld}` in `srcs`; `moonshine_test` gains `--iree-scheduling-optimize-bindings=false`. |
+| `highmem = True` with caller linker dep           | Deduplicate `coreintnpu_tcm_highmem{_ld,.ld}` in `srcs`; `moonshine_test` gains `--iree-scheduling-optimize-bindings=false`. |
 | `"hw"` alias across wrappers and Python           | Canonicalize `"hw"` -> `"fpga"` in `simulator.bzl`, macros, and `workload_report.py`.                                      |
 | Verilator `stats_collect = ""` vs. stack coverage | Same `.vmfb` runs on MPACT with `stack`; deterministic RV32 `stack_peak` is byte-exact.                                    |
 | Numerical mismatch during test or refresh         | Runner exits `1`; test and updater fail while still writing `report.{md,json}`.                                            |
@@ -157,12 +157,12 @@ pass checks `reference.npy`, writes `report.{md,json}`, and ratchets
 
 - [x] **Step 1 (`build_tools/bazel/bytecode_module.bzl`,
   `metrics/tools/workload_report.py`, `metrics/tools/defs.bzl`)**: Add `highmem
-  = False` to `coralnpu_bytecode_module` (deduplicating linker `srcs`). Convert
+  = False` to `coreintnpu_bytecode_module` (deduplicating linker `srcs`). Convert
   `workload_report.py` to single-mode `--runner` with `"hw"` canonicalization
   and validated per-simulator `--stats-collect` (fast `exit 2` on invalid specs;
-  see [metrics.md §3.2](../metrics.md)). Implement `coralnpu_metrics_gate`
-  (`_coralnpu_metrics_gate_test` + `_coralnpu_update_baseline`) and delegate
-  `coralnpu_workload_report` (forwarding `highmem` and `stats_collect`) to it.
+  see [metrics.md §3.2](../metrics.md)). Implement `coreintnpu_metrics_gate`
+  (`_coreintnpu_metrics_gate_test` + `_coreintnpu_update_baseline`) and delegate
+  `coreintnpu_workload_report` (forwarding `highmem` and `stats_collect`) to it.
 - [x] **Step 2 (`metrics/tests/report/` — `*.mlir`, `BUILD.bazel`)**: Add the
   six new Linalg kernels per [benchmarks.md §1](../benchmarks.md) (plain
   `func.func` passing `%c` as `outs(%c)` on `matmul_i16`). Declare all seven
@@ -179,8 +179,8 @@ pass checks `reference.npy`, writes `report.{md,json}`, and ratchets
 - [x] **Stage 1 Tests (`metrics/tests/tools/`, `metrics/tests/report/...`)**:
   - *Positive*: Update `report_test.py` to `--runner`, covering global and
     per-simulator `--stats-collect`, `"hw"` canonicalization, env injection
-    (`CORALNPU_FPGA_SERIAL` kept), and `runner_<sim>.log`. Add Starlark analysis
-    tests (or a mock `py_binary` runner test) for `coralnpu_metrics_gate`, run
+    (`COREINTNPU_FPGA_SERIAL` kept), and `runner_<sim>.log`. Add Starlark analysis
+    tests (or a mock `py_binary` runner test) for `coreintnpu_metrics_gate`, run
     `bazel test --config=dev //metrics/tests/...`, and build
     `//metrics/tests/report:mlp_f32_fpga_lab_tar`.
   - *Negative / Fallback*: Verify perturbed `--expected_output` and non-zero
@@ -196,14 +196,14 @@ pass checks `reference.npy`, writes `report.{md,json}`, and ratchets
   `tests/examples/defs.bzl`, `tests/defs.bzl`, `tests/fpga/BUILD.bazel`)**:
   Extract `//build_tools/bazel:simulator.bzl` per
   [metrics.md §3.2](../metrics.md) and migrate all four callers (`_mlir` +
-  `_vmfb` compile tags, `highmem = True` on `coralnpu_bytecode_module`,
+  `_vmfb` compile tags, `highmem = True` on `coreintnpu_bytecode_module`,
   `fpga_tests_tar` untouched).
 - [x] **Step 5 (`examples/*/`, `metrics/tools/{baseline.py,workload_report.py,defs.bzl}`,
   `tests/examples/{defs.bzl,BUILD.bazel}`, `tests/examples/*.baseline.json`)**:
   Pin the four mutable GitHub URLs to commit SHAs. Add summary-scope
   (`SUMMARY_METRIC_RULES`, `--baseline-scope`) and fractional `--tolerance`
   support in `baseline.py`, `workload_report.py`, and `defs.bzl`. Wire
-  `coralnpu_example_test` onto `coralnpu_metrics_gate` (preserving
+  `coreintnpu_example_test` onto `coreintnpu_metrics_gate` (preserving
   `requires-network`, defaulting `stats_collect = ""` on Verilator, and gating
   with summary scope + `+5%` tolerance), drop the stale CI comment on
   `mobilenetv1_tflite_test`, and bootstrap all six CI baselines via `bazel run
@@ -230,7 +230,7 @@ pass checks `reference.npy`, writes `report.{md,json}`, and ratchets
 
 ### Implementation Notes & Adaptations
 
-- **Stage 1 (`CL 2a`) Measured RTL Cycles**: On synced `third_party/coralnpu`
+- **Stage 1 (`CL 2a`) Measured RTL Cycles**: On synced `third_party/coreintnpu`
   (`eea8019a`), the seven curated kernels span `2,745` (`vecmat_bf16`) to
   `24,022` (`softmax_f32`) Verilator cycles (`matmul_i8`: `12,171` cycles), all
   completing in `0.5 s`–`3.9 s` wall time inside `timeout = "short"`. Updated
@@ -240,7 +240,7 @@ pass checks `reference.npy`, writes `report.{md,json}`, and ratchets
   `"fpga"` canonicalization and FPGA tag scoping via `native.existing_rule` +
   `unittest.make` in `metrics/tests/tools/metrics_gate_test.bzl` so CI tests in
   `//metrics/tests/...` carry zero dependency edges to LGPL-2.1
-  `//runtime/sim/fpga:libcoralnpu_simulator_fpga.so`. Added
+  `//runtime/sim/fpga:libcoreintnpu_simulator_fpga.so`. Added
   `metrics_gate_py_runner_test`, `metrics_gate_updater_failure_test`, and
   `metrics_gate_analysis_tests` to [metrics.md](../metrics.md) §3.2.
 - **Stage 2 (`CL 2b`) MPACT AOT Latency & `PYTHONPATH` Isolation**: All six CI

@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -38,7 +39,7 @@ def init_iree_func(vmfb_path):
     raise e
 
   try:
-    npu_device = ireert.get_device("coralnpu")
+    npu_device = ireert.get_device("coreintnpu")
     print("Created NPU device")
   except Exception as e:
     print(f"Failed to create NPU device: {e}")

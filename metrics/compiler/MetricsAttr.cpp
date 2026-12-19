@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,7 +19,7 @@
 #include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/OperationSupport.h"
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 Attribute getMetricsEntry(Operation *funcOp, llvm::StringRef key) {
   auto dictAttr = funcOp->getAttrOfType<DictionaryAttr>(kMetricsAttrName);
@@ -35,4 +36,4 @@ void setMetricsEntry(Operation *funcOp, llvm::StringRef key, Attribute value) {
                   entries.getDictionary(funcOp->getContext()));
 }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

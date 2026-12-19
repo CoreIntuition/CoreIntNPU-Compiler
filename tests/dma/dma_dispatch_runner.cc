@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -27,7 +28,7 @@
 // Usage:
 //   dma_dispatch_runner <default_elf> <highmem_elf>
 
-#include "crt/coralnpu_dma.h"
+#include "crt/coreintnpu_dma.h"
 #include "runtime/sim/simulator_api.h"
 #include "runtime/sim/simulator_inline.h"
 
@@ -75,9 +76,9 @@ std::vector<uint8_t> ReadFile(const char* path) {
 // Writes highmem ITCM data at 0x00032000 followed by a [0x10000, 0x18000)
 // .rodata-style write to verify phdr ordering cannot flip highmem back off.
 void StageHighmemItcmSegments(void* /*self*/,
-                              const iree_hal_coralnpu_run_t* run) {
+                              const iree_hal_coreintnpu_run_t* run) {
   const uint32_t sentinel = kHighmemItcmSentinel;
-  run->core.write_mem(run->core.self, CORALNPU_DMA_DEFAULT_BASE, &sentinel,
+  run->core.write_mem(run->core.self, COREINTNPU_DMA_DEFAULT_BASE, &sentinel,
                       sizeof(sentinel));
   const uint32_t rodata_words[4] = {0x11111111u, 0x22222222u, 0x33333333u,
                                     0x44444444u};
@@ -87,19 +88,19 @@ void StageHighmemItcmSegments(void* /*self*/,
 
 // Returns true if the trace holds one START and one DONE of |bytes| bytes at
 // seq=1.
-bool CheckTrace(coralnpu_simulator_t* sim, uint32_t bytes) {
+bool CheckTrace(coreintnpu_simulator_t* sim, uint32_t bytes) {
   uint32_t count = 0;
-  coralnpu_simulator_read_mem(sim, CORALNPU_DMA_TRACE_ADDR, &count,
+  coreintnpu_simulator_read_mem(sim, COREINTNPU_DMA_TRACE_ADDR, &count,
                               sizeof(count));
   if (count != 2) {
     std::fprintf(stderr, "FAIL: trace count is %u, expected 2\n", count);
     return false;
   }
-  coralnpu_dma_trace_t records[2];
-  coralnpu_simulator_read_mem(sim, CORALNPU_DMA_TRACE_ADDR + sizeof(count),
+  coreintnpu_dma_trace_t records[2];
+  coreintnpu_simulator_read_mem(sim, COREINTNPU_DMA_TRACE_ADDR + sizeof(count),
                               records, sizeof(records));
-  const uint32_t phases[2] = {CORALNPU_DMA_EVENT_START,
-                              CORALNPU_DMA_EVENT_DONE};
+  const uint32_t phases[2] = {COREINTNPU_DMA_EVENT_START,
+                              COREINTNPU_DMA_EVENT_DONE};
   for (int i = 0; i < 2; ++i) {
     // .bss is re-zeroed before each dispatch, so ++g_dma.seq starts at 1.
     if (records[i].phase != phases[i] || records[i].bytes != bytes ||
@@ -116,7 +117,7 @@ bool CheckTrace(coralnpu_simulator_t* sim, uint32_t bytes) {
 }
 
 // Runs the dispatch once on |sim| and checks its output and the trace.
-bool RunOnce(coralnpu_simulator_t* sim, const std::vector<uint8_t>& image,
+bool RunOnce(coreintnpu_simulator_t* sim, const std::vector<uint8_t>& image,
              bool is_highmem, int run) {
   std::vector<uint32_t> input(kBindingSize / sizeof(uint32_t));
   for (size_t i = 0; i < input.size(); ++i) {
@@ -141,7 +142,7 @@ bool RunOnce(coralnpu_simulator_t* sim, const std::vector<uint8_t>& image,
   dispatch_state.binding_ptrs = binding_ptrs;
   dispatch_state.binding_lengths = binding_lengths;
 
-  iree_hal_coralnpu_run_hooks_t hooks = {};
+  iree_hal_coreintnpu_run_hooks_t hooks = {};
   if (is_highmem) {
     hooks.before_run = StageHighmemItcmSegments;
   }
@@ -182,7 +183,7 @@ int main(int argc, char** argv) {
   std::vector<uint8_t> default_image = ReadFile(argv[1]);
   std::vector<uint8_t> highmem_image = ReadFile(argv[2]);
 
-  coralnpu_simulator_t* sim = coralnpu_simulator_mpact_create();
+  coreintnpu_simulator_t* sim = coreintnpu_simulator_mpact_create();
   if (sim == nullptr) {
     std::fprintf(stderr, "failed to create MPACT simulator\n");
     return 2;
@@ -197,6 +198,6 @@ int main(int argc, char** argv) {
   }
 
   iree_hal_simulator_inline_forget(sim);
-  coralnpu_simulator_destroy(sim);
+  coreintnpu_simulator_destroy(sim);
   return ok ? 0 : 1;
 }

@@ -1,7 +1,7 @@
-# CoralNPU Compiler Design Documents & CL Workflow
+# CoreIntNPU Compiler Design Documents & CL Workflow
 
 This directory holds the architectural documentation, optional topic roadmaps,
-and change design briefs for the CoralNPU Compiler. For non-trivial changes (new
+and change design briefs for the CoreIntNPU Compiler. For non-trivial changes (new
 compiler passes, operation enablements, third-party patches, or changes larger
 than ~150 LOC), the project uses a **Two-CL Spec-Driven Development (SDD)**
 workflow supported by the `/roadmap` (optional multi-change planning),

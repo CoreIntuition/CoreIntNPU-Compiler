@@ -1,7 +1,7 @@
 # YOLOv8n TFLite AOT Example
 
 This directory provides two end-to-end flows for compiling and running YOLOv8n
-(`f32`) on CoralNPU:
+(`f32`) on CoreIntNPU:
 
 1. **640x640 (Original Resolution)**
    - Downloads the standard `640x640` `yolov8n.tflite` (`8.7 GFLOPs`, `8400`

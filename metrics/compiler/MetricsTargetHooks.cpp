@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -44,9 +45,9 @@
 #include <string>
 #include <utility>
 
-#define DEBUG_TYPE "coralnpu-metrics"
+#define DEBUG_TYPE "coreintnpu-metrics"
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 namespace {
 
@@ -92,7 +93,7 @@ std::optional<llvm::json::Value> attrToJson(Attribute attr) {
   return std::nullopt;
 }
 
-// Copies the entries of the `coralnpu.metrics` attribute of function
+// Copies the entries of the `coreintnpu.metrics` attribute of function
 // |funcName| in |innerModule| into |info.extra|. Skips the reserved keys and
 // the unsupported values, which only a faulty metrics pass sets.
 void readMetricsAttr(ModuleOp innerModule, llvm::StringRef funcName,
@@ -128,7 +129,7 @@ MetricsTargetInfo makeTargetInfo(HAL::ExecutableVariantOp variantOp,
   targetInfo.triple = target.getTriple();
   targetInfo.cpuFeatures = target.getCpuFeatures();
   targetInfo.abi = target.llvmTargetOptions.MCOptions.ABIName;
-  targetInfo.hasFloat = hasCoralNPUTargetFeature(variantOp, "+f");
+  targetInfo.hasFloat = hasCoreIntNPUTargetFeature(variantOp, "+f");
   targetInfo.hasZvt = hasZvtTargetFeature(variantOp);
   if (FailureOr<int64_t> vlen =
           getVlenFromTargetFeatures(variantOp.getTarget().getConfiguration());
@@ -140,7 +141,7 @@ MetricsTargetInfo makeTargetInfo(HAL::ExecutableVariantOp variantOp,
   return targetInfo;
 }
 
-// Returns the entry of |exportOp|, with the `coralnpu.metrics` entries of its
+// Returns the entry of |exportOp|, with the `coreintnpu.metrics` entries of its
 // function in |innerModule|. |innerModule| is null for external variants.
 MetricsDispatchInfo makeDispatchInfo(HAL::ExecutableExportOp exportOp,
                                      ModuleOp innerModule) {
@@ -166,14 +167,14 @@ MetricsDispatchInfo makeDispatchInfo(HAL::ExecutableExportOp exportOp,
     dispatch.constantCount = layoutAttr.getConstants();
     dispatch.bindingCount = layoutAttr.getBindings().size();
   }
-  // External variants have no inner module, so no coralnpu.metrics entries.
+  // External variants have no inner module, so no coreintnpu.metrics entries.
   if (innerModule) readMetricsAttr(innerModule, dispatch.name, dispatch);
   return dispatch;
 }
 
 // The hooks that add the metrics passes and fill and write the metrics
 // bundle of each executable.
-class MetricsTargetHooks final : public CoralNPUTargetHooks {
+class MetricsTargetHooks final : public CoreIntNPUTargetHooks {
  public:
   // Creates target hooks configured by |options| and |config|.
   MetricsTargetHooks(const MetricsOptions &options,
@@ -239,10 +240,10 @@ void registerMetricsPasses() {
   registerRecordZvtLoweringPass();
 }
 
-std::shared_ptr<CoralNPUTargetHooks> createMetricsTargetHooks(
+std::shared_ptr<CoreIntNPUTargetHooks> createMetricsTargetHooks(
     const MetricsOptions &options, const MetricsTargetConfig &config) {
   if (!options.enabled()) return nullptr;
   return std::make_shared<MetricsTargetHooks>(options, config);
 }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler

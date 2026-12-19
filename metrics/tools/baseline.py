@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,8 +14,8 @@
 # limitations under the License.
 """Presubmit baseline extraction, comparison, and refresh for workload reports.
 
-Projects `coralnpu.report.v1` JSON documents into compact, canonically sorted
-`coralnpu.baseline.v1` snapshots driven by the declarative `METRIC_RULES` and
+Projects `coreintnpu.report.v1` JSON documents into compact, canonically sorted
+`coreintnpu.baseline.v1` snapshots driven by the declarative `METRIC_RULES` and
 `SUMMARY_METRIC_RULES` allowlists, compares reports or baselines with
 directional ratchets and structural parity checks, and formats space-aligned
 Markdown diff tables.
@@ -41,7 +42,7 @@ import sys
 
 from metrics.tools import report
 
-SCHEMA = "coralnpu.baseline.v1"
+SCHEMA = "coreintnpu.baseline.v1"
 _REPORT_SCHEMA = report.SCHEMA
 
 # Supported baseline granularities. Existing dispatch baselines omit `scope`
@@ -113,7 +114,7 @@ METRIC_RULES = {
 # Coarse workload-summary allowlist for `scope == "summary"` baselines (full AOT
 # models). Omits dispatch names/counts and tile_grid to stay invariant across
 # fusion and dispatch-renaming changes while guarding whole-model cost, Zvt MAC
-# coverage, and CoralNPU-offloaded MAC work.
+# coverage, and CoreIntNPU-offloaded MAC work.
 SUMMARY_METRIC_RULES = {
     "summary": {
         "firmware": {
@@ -312,12 +313,12 @@ def load_document(path, allowed_schemas):
 
 
 def load_baseline(path):
-  """Loads a `coralnpu.baseline.v1` JSON document from |path|."""
+  """Loads a `coreintnpu.baseline.v1` JSON document from |path|."""
   return load_document(path, (SCHEMA,))
 
 
 def check_report_health(report_doc):
-  """Returns health problem strings for a `coralnpu.report.v1` document.
+  """Returns health problem strings for a `coreintnpu.report.v1` document.
 
   Checks any runner-recorded `problems` list in |report_doc|, runs
   `report.find_problems(report_doc, [])`, and verifies that `simulators` and
@@ -373,7 +374,7 @@ def _project_map(source, rule_tree):
 
 
 def extract_baseline(report_doc, scope=SCOPE_DISPATCH):
-  """Projects a `coralnpu.report.v1` dict into a canonical `coralnpu.baseline.v1` dict.
+  """Projects a `coreintnpu.report.v1` dict into a canonical `coreintnpu.baseline.v1` dict.
 
   When |scope| is `"dispatch"` (the default), omits the `"scope"` key and
   projects per-dispatch metrics via `METRIC_RULES`. When |scope| is `"summary"`,
@@ -432,7 +433,7 @@ def format_baseline(baseline_doc):
 
 
 def _as_baseline(doc, scope=SCOPE_DISPATCH):
-  """Normalizes a `baseline.v1` or `report.v1` dict to `coralnpu.baseline.v1`."""
+  """Normalizes a `baseline.v1` or `report.v1` dict to `coreintnpu.baseline.v1`."""
   if not isinstance(doc, dict):
     raise ValueError(f"expected a JSON object, got {type(doc).__name__}")
   schema = doc.get("schema")
@@ -895,7 +896,7 @@ def _parse_args(argv):
 
   update_parser = subparsers.add_parser(
       "update", help="Extract a baseline.v1 snapshot from a report.v1 JSON.")
-  update_parser.add_argument("report", help="Source coralnpu.report.v1 JSON.")
+  update_parser.add_argument("report", help="Source coreintnpu.report.v1 JSON.")
   update_parser.add_argument(
       "--output", help="Destination baseline JSON path (default: stdout).")
   update_parser.add_argument(

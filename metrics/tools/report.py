@@ -1,4 +1,5 @@
 # Copyright 2026 Google LLC
+# Modifications Copyright 2026 CoreIntuition
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -15,11 +16,11 @@
 
 Reads
   - compiler metrics bundles (--compiler-metrics, schema
-    "coralnpu.metrics.v1", from iree-compile
-    --coralnpu-dump-metrics-format=json): files with one or more bundles, or
+    "coreintnpu.metrics.v1", from iree-compile
+    --coreintnpu-dump-metrics-format=json): files with one or more bundles, or
     directories of *.metrics.json files;
-  - runtime stats (--runtime-stats, JSON Lines of "coralnpu.stats.v1", from
-    --coralnpu_stats_format=json),
+  - runtime stats (--runtime-stats, JSON Lines of "coreintnpu.stats.v1", from
+    --coreintnpu_stats_format=json),
 joins the dispatches of the bundles with the stats records on (executable,
 dispatch name), and reports, per dispatch and for the whole workload:
   - the cycles of the runs and of their kernels (the workgroup loops);
@@ -32,11 +33,11 @@ dispatch name), and reports, per dispatch and for the whole workload:
   - optional whole-dispatch dynamic instruction mix and core data memory
     traffic from tracing-capable simulators.
 Prints the report as markdown (--format=pretty) or as one JSON document
-(--format=json, schema "coralnpu.report.v1"). Values that were not reported
+(--format=json, schema "coreintnpu.report.v1"). Values that were not reported
 are left out of the JSON and shown as n/a.
 
 The JSON document has these keys:
-  schema       "coralnpu.report.v1"
+  schema       "coreintnpu.report.v1"
   target       the target of the first bundle (with itcm_kb from the ELF)
   simulators   [the backend.simulator values of the stats]
   executables  [{executable, itcm, dtcm}]: the ELF regions of the bundles
@@ -87,9 +88,9 @@ import sys
 
 from metrics.tools import roofline
 
-SCHEMA = "coralnpu.report.v1"
-_BUNDLE_SCHEMA = "coralnpu.metrics.v1"
-_STATS_SCHEMA = "coralnpu.stats.v1"
+SCHEMA = "coreintnpu.report.v1"
+_BUNDLE_SCHEMA = "coreintnpu.metrics.v1"
+_STATS_SCHEMA = "coreintnpu.stats.v1"
 
 # Canonical two-level leaf schemas for atomic simulator telemetry aggregation.
 _INST_MIX_SCHEMA = (
@@ -121,7 +122,7 @@ def load_bundles(paths):
   """Returns the compiler metrics bundles of |paths|.
 
   A path is a file with one or more JSON bundles, one after the other (e.g.
-  the output of --coralnpu-dump-metrics-dir=-), or a directory of
+  the output of --coreintnpu-dump-metrics-dir=-), or a directory of
   *.metrics.json files, read in name order. Raises OSError or ValueError if a
   file can't be read.
   """
@@ -767,7 +768,7 @@ def _static_work_caption(target):
 def format_pretty(report):
   """Returns the report document |report| as markdown."""
   names = dispatch_names(report["dispatches"])
-  out = ["# CoralNPU workload report\n\n"]
+  out = ["# CoreIntNPU workload report\n\n"]
   out += _summary_lines(report)
   out.append("\n## Dispatches\n\n")
   out.append(

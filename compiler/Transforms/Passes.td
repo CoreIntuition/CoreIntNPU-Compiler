@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,44 +15,44 @@
 
 include "mlir/Pass/PassBase.td"
 
-#ifndef IREE_CORALNPU_PASSES
-#define IREE_CORALNPU_PASSES
+#ifndef IREE_COREINTNPU_PASSES
+#define IREE_COREINTNPU_PASSES
 
-def CoralNPUMaterializeDeviceTopology : Pass<"coralnpu-materialize-device-topology", "mlir::ModuleOp"> {
-  let summary = "Materializes the CoralNPU device topology on the module";
+def CoreIntNPUMaterializeDeviceTopology : Pass<"coreintnpu-materialize-device-topology", "mlir::ModuleOp"> {
+  let summary = "Materializes the CoreIntNPU device topology on the module";
 
   let description = [{
     Configures stream.topology and stream.affinity.default on the module when
-    targeting both a host device and a CoralNPU device.
+    targeting both a host device and a CoreIntNPU device.
   }];
 
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPUMaterializeDeviceTopologyPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPUMaterializeDeviceTopologyPass()
   }];
 }
 
-def CoralNPUAffinityAnnotation : Pass<"coralnpu-affinity-annotation", "mlir::ModuleOp"> {
-  let summary = "Assigns dispatches to CoralNPU or the host";
+def CoreIntNPUAffinityAnnotation : Pass<"coreintnpu-affinity-annotation", "mlir::ModuleOp"> {
+  let summary = "Assigns dispatches to CoreIntNPU or the host";
 
   let description = [{
-    Places supported dispatches on CoralNPU or the host using a roofline
+    Places supported dispatches on CoreIntNPU or the host using a roofline
     latency model, and unsupported ones on the host.
   }];
 
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPUAffinityAnnotationPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPUAffinityAnnotationPass()
   }];
 
   let options = [
     Option<"rooflineSpeedupThreshold", "roofline-speedup-threshold", "double",
            /*default=*/"1.0",
            "Minimum estimated speedup (CPU latency / NPU latency) required to "
-           "place a dispatch on CoralNPU; 0 places all supported dispatches "
+           "place a dispatch on CoreIntNPU; 0 places all supported dispatches "
            "(default: 1.0).">,
   ];
 }
 
-def CoralNPUDumpAffinityExecutionProfile : Pass<"coralnpu-dump-affinity-execution-profile", "mlir::ModuleOp"> {
+def CoreIntNPUDumpAffinityExecutionProfile : Pass<"coreintnpu-dump-affinity-execution-profile", "mlir::ModuleOp"> {
   let summary = "Dumps execution profile statistics grouped by affinity";
 
   let description = [{
@@ -59,18 +60,18 @@ def CoralNPUDumpAffinityExecutionProfile : Pass<"coralnpu-dump-affinity-executio
   }];
 
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPUDumpAffinityExecutionProfilePass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPUDumpAffinityExecutionProfilePass()
   }];
 
   let options = [
-    Option<"outputFormat", "output-format", "::mlir::coralnpu_compiler::DumpOutputFormat",
-           /*default=*/"::mlir::coralnpu_compiler::DumpOutputFormat::Pretty",
+    Option<"outputFormat", "output-format", "::mlir::coreintnpu_compiler::DumpOutputFormat",
+           /*default=*/"::mlir::coreintnpu_compiler::DumpOutputFormat::Pretty",
            "Format of the output statistics.",
            [{::llvm::cl::values(
-             clEnumValN(::mlir::coralnpu_compiler::DumpOutputFormat::Pretty, "pretty", "Human-readable pretty printed output."),
-             clEnumValN(::mlir::coralnpu_compiler::DumpOutputFormat::Verbose, "verbose", "Pretty printed output with additional IR."),
-             clEnumValN(::mlir::coralnpu_compiler::DumpOutputFormat::CSV, "csv", "Comma separated values."),
-             clEnumValN(::mlir::coralnpu_compiler::DumpOutputFormat::JSON, "json", "JSON format.")
+             clEnumValN(::mlir::coreintnpu_compiler::DumpOutputFormat::Pretty, "pretty", "Human-readable pretty printed output."),
+             clEnumValN(::mlir::coreintnpu_compiler::DumpOutputFormat::Verbose, "verbose", "Pretty printed output with additional IR."),
+             clEnumValN(::mlir::coreintnpu_compiler::DumpOutputFormat::CSV, "csv", "Comma separated values."),
+             clEnumValN(::mlir::coreintnpu_compiler::DumpOutputFormat::JSON, "json", "JSON format.")
            )}]>,
     Option<"outputFile", "output-file", "std::string",
            /*default=*/"\"\"",
@@ -78,11 +79,11 @@ def CoralNPUDumpAffinityExecutionProfile : Pass<"coralnpu-dump-affinity-executio
   ];
 }
 
-def CoralNPUTileSizeSelectionDTCM : InterfacePass<"coralnpu-tile-size-selection-dtcm", "mlir::FunctionOpInterface"> {
-  let summary = "Selects DTCM-, workgroup-, and vector-level tile sizes for CoralNPU operations";
+def CoreIntNPUTileSizeSelectionDTCM : InterfacePass<"coreintnpu-tile-size-selection-dtcm", "mlir::FunctionOpInterface"> {
+  let summary = "Selects DTCM-, workgroup-, and vector-level tile sizes for CoreIntNPU operations";
   let description = [{
     This pass determines the optimal DTCM-, workgroup-, and vector-level tile
-    sizes for CoralNPU. It runs after LLVMCPUSelectLoweringStrategyPass and
+    sizes for CoreIntNPU. It runs after LLVMCPUSelectLoweringStrategyPass and
     refines the lowering config of the root op: it refines the Zvt and RVV
     vector tile sizes and CPU lowering pipeline, sets the cache_parallel and
     cache_reduction tile sizes, sets the distribution tile sizes to
@@ -106,7 +107,7 @@ def CoralNPUTileSizeSelectionDTCM : InterfacePass<"coralnpu-tile-size-selection-
     time.
   }];
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPUTileSizeSelectionDTCMPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPUTileSizeSelectionDTCMPass()
   }];
   let options = [
     Option<"dtcmSizeKb", "dtcm-size-kb", "int",
@@ -125,24 +126,24 @@ def CoralNPUTileSizeSelectionDTCM : InterfacePass<"coralnpu-tile-size-selection-
   ];
 }
 
-def CoralNPUPromoteOperands : InterfacePass<"coralnpu-promote-operands", "mlir::FunctionOpInterface"> {
+def CoreIntNPUPromoteOperands : InterfacePass<"coreintnpu-promote-operands", "mlir::FunctionOpInterface"> {
   let summary = "Copies the tiles of the operands of a root op to DTCM";
   let description = [{
     Runs after the cache-level tiling, on a root op whose lowering config has
-    a `promote_operands` entry (set by CoralNPUTileSizeSelectionDTCM). In the
+    a `promote_operands` entry (set by CoreIntNPUTileSizeSelectionDTCM). In the
     workgroup tile (DTCM tile), it copies each binding tile that the root op
     and the ops fused with it read into a DTCM tensor, with a
     `bufferization.materialize_in_destination` op. The root op accumulates in
     DTCM if the tile splits K or if its result is stored, and each stored
     result goes through an output staging buffer in DTCM: the store op copies
     it to memory when it bufferizes. After bufferization,
-    CoralNPULowerDTCMCopies lowers the copies.
+    CoreIntNPULowerDTCMCopies lowers the copies.
 
     First, the pass clones into the tile loop the elementwise producers (e.g.
     dequantizations) that IREE left out of it, because no tiled loop indexes
     their result. Thus their binding inputs get DTCM copies like the inputs of
     the producers that IREE fuses (the footprint model of
-    CoralNPUTileSizeSelectionDTCM counts them too).
+    CoreIntNPUTileSizeSelectionDTCM counts them too).
 
     The DTCM buffers are static `bufferization.alloc_tensor` ops in
     `#iree_codegen.workgroup_local`, with the upper bounds of the tile sizes,
@@ -152,7 +153,7 @@ def CoralNPUPromoteOperands : InterfacePass<"coralnpu-promote-operands", "mlir::
     become `memref.alloc` ops in the entry block of the function.
   }];
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPUPromoteOperandsPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPUPromoteOperandsPass()
   }];
   let dependentDialects = [
     "::mlir::bufferization::BufferizationDialect",
@@ -161,16 +162,16 @@ def CoralNPUPromoteOperands : InterfacePass<"coralnpu-promote-operands", "mlir::
   ];
 }
 
-def CoralNPULowerDTCMCopies : InterfacePass<"coralnpu-lower-dtcm-copies", "mlir::FunctionOpInterface"> {
+def CoreIntNPULowerDTCMCopies : InterfacePass<"coreintnpu-lower-dtcm-copies", "mlir::FunctionOpInterface"> {
   let summary = "Lowers the copies between memory and DTCM to vector loads and stores";
   let description = [{
     Runs after bufferization and the vector lowering (in the pre-LLVM hook of
-    the CoralNPU target). It lowers each copy (a `memref.copy`, or a linalg
+    the CoreIntNPU target). It lowers each copy (a `memref.copy`, or a linalg
     copy on memrefs) whose source or target is in DTCM
     (`#iree_codegen.workgroup_local`) and whose rows are contiguous to loops
     of vector loads and stores along the rows. The last vector of a row has a
     mask if the length of the rows is not a multiple of the vector size.
-    These copies are the tile copies of CoralNPUPromoteOperands; without this
+    These copies are the tile copies of CoreIntNPUPromoteOperands; without this
     pass, the pre-LLVM hook makes a copy of fewer than 1024 elements one
     vector (GenericVectorizationPass), and IREE lowers the other copies to
     scalar loops.
@@ -178,7 +179,7 @@ def CoralNPULowerDTCMCopies : InterfacePass<"coralnpu-lower-dtcm-copies", "mlir:
     loops as the fallback.
   }];
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPULowerDTCMCopiesPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPULowerDTCMCopiesPass()
   }];
   let dependentDialects = [
     "::mlir::arith::ArithDialect",
@@ -187,13 +188,13 @@ def CoralNPULowerDTCMCopies : InterfacePass<"coralnpu-lower-dtcm-copies", "mlir:
   ];
 }
 
-def CoralNPULimitLoopUnrolling : Pass<"coralnpu-limit-loop-unrolling", "mlir::func::FuncOp"> {
+def CoreIntNPULimitLoopUnrolling : Pass<"coreintnpu-limit-loop-unrolling", "mlir::func::FuncOp"> {
   let summary = "Limit loop unrolling by annotating loops";
   let description = [{
     This pass limits unrolling with llvm.loop_annotation to disable further unrolling in LLVM.
   }];
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPULimitLoopUnrollingPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPULimitLoopUnrollingPass()
   }];
   let options = [
     Option<"maxLoopUnrolling", "max-loop-unrolling", "int", /*default=*/"32",
@@ -201,7 +202,7 @@ def CoralNPULimitLoopUnrolling : Pass<"coralnpu-limit-loop-unrolling", "mlir::fu
   ];
 }
 
-def CoralNPUOptimizeVectorLoops : Pass<"coralnpu-optimize-vector-loops", "mlir::func::FuncOp"> {
+def CoreIntNPUOptimizeVectorLoops : Pass<"coreintnpu-optimize-vector-loops", "mlir::func::FuncOp"> {
   let summary = "Restructure vectorized loops";
   let description = [{
     Accumulates loop-carried vector.reduction <add> sums in vectors, unrolls
@@ -209,7 +210,7 @@ def CoralNPUOptimizeVectorLoops : Pass<"coralnpu-optimize-vector-loops", "mlir::
     budget, and interchanges 2-D broadcast nests.
   }];
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPUOptimizeVectorLoopsPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPUOptimizeVectorLoopsPass()
   }];
   let dependentDialects = [
     "::mlir::arith::ArithDialect",
@@ -226,7 +227,7 @@ def CoralNPUOptimizeVectorLoops : Pass<"coralnpu-optimize-vector-loops", "mlir::
   ];
 }
 
-def CoralNPUApproximateMath : Pass<"coralnpu-approximate-math", "mlir::func::FuncOp"> {
+def CoreIntNPUApproximateMath : Pass<"coreintnpu-approximate-math", "mlir::func::FuncOp"> {
   let summary = "Replace math ops with fast approximations";
   let description = [{
     Replaces f32, f16 and bf16 math.tanh, math.exp and math.erf, and the
@@ -237,7 +238,7 @@ def CoralNPUApproximateMath : Pass<"coralnpu-approximate-math", "mlir::func::Fun
     lookups. Inputs are clamped, so NaN inputs do not produce NaN results.
   }];
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPUApproximateMathPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPUApproximateMathPass()
   }];
   let dependentDialects = [
     "::mlir::arith::ArithDialect",
@@ -245,7 +246,7 @@ def CoralNPUApproximateMath : Pass<"coralnpu-approximate-math", "mlir::func::Fun
   ];
 }
 
-def CoralNPURestoreConvInputChannel : InterfacePass<"coralnpu-restore-conv-input-channel", "mlir::FunctionOpInterface"> {
+def CoreIntNPURestoreConvInputChannel : InterfacePass<"coreintnpu-restore-conv-input-channel", "mlir::FunctionOpInterface"> {
   let summary = "Restore the unit input channel of convolutions";
   let description = [{
     IREE's unit dim folding also drops the unit input channel of a
@@ -257,12 +258,12 @@ def CoralNPURestoreConvInputChannel : InterfacePass<"coralnpu-restore-conv-input
     before InsertBatchDimForBatchlessConv.
   }];
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPURestoreConvInputChannelPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPURestoreConvInputChannelPass()
   }];
   let dependentDialects = ["::mlir::tensor::TensorDialect"];
 }
 
-def CoralNPUPromoteBF16Accumulator : Pass<"coralnpu-promote-bf16-accumulator"> {
+def CoreIntNPUPromoteBF16Accumulator : Pass<"coreintnpu-promote-bf16-accumulator"> {
   let summary = "Promote BF16 contraction, convolution, and reduction accumulators to FP32";
   let description = [{
     Rewrites BF16 contractions, convolutions, and sum/product reductions to
@@ -271,11 +272,11 @@ def CoralNPUPromoteBF16Accumulator : Pass<"coralnpu-promote-bf16-accumulator"> {
     Host-only modules keep dynamic shapes in BF16.
   }];
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPUPromoteBF16AccumulatorPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPUPromoteBF16AccumulatorPass()
   }];
 }
 
-def CoralNPUFoldIdentityBroadcast : Pass<"coralnpu-fold-identity-broadcast"> {
+def CoreIntNPUFoldIdentityBroadcast : Pass<"coreintnpu-fold-identity-broadcast"> {
   let summary = "Fold identity scf.if dynamic-broadcast branches";
   let description = [{
     Folds TosaToLinalg's rank >= 3 `scf.if (dim == 1)` dynamic-broadcast
@@ -285,11 +286,11 @@ def CoralNPUFoldIdentityBroadcast : Pass<"coralnpu-fold-identity-broadcast"> {
     GlobalOptimization and DispatchCreation; host-only modules are skipped.
   }];
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPUFoldIdentityBroadcastPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPUFoldIdentityBroadcastPass()
   }];
 }
 
-def CoralNPUMatrixCodegen : InterfacePass<"coralnpu-matrix-codegen", "mlir::FunctionOpInterface"> {
+def CoreIntNPUMatrixCodegen : InterfacePass<"coreintnpu-matrix-codegen", "mlir::FunctionOpInterface"> {
   let summary = "Lowers vector.contract to Zvt matrix inline assembly";
   let description = [{
     Lowers FP32, BF16, INT16 and INT8 vector.contract ops with a 16x16,
@@ -300,7 +301,7 @@ def CoralNPUMatrixCodegen : InterfacePass<"coralnpu-matrix-codegen", "mlir::Func
     vfwmaccbf16.vf. Other contractions in the function get MLIR's generic
     contract lowering.
   }];
-  let constructor = "::mlir::coralnpu_compiler::createCoralNPUMatrixCodegenPass()";
+  let constructor = "::mlir::coreintnpu_compiler::createCoreIntNPUMatrixCodegenPass()";
   let dependentDialects = [
     "::mlir::arith::ArithDialect", "::mlir::LLVM::LLVMDialect",
     "::mlir::memref::MemRefDialect", "::mlir::vector::VectorDialect",
@@ -308,18 +309,18 @@ def CoralNPUMatrixCodegen : InterfacePass<"coralnpu-matrix-codegen", "mlir::Func
   ];
 }
 
-def CoralNPUClampBufferAlignment : Pass<"coralnpu-clamp-buffer-alignment", "mlir::ModuleOp"> {
-  let summary = "Clamps buffer and constant global alignment to CoralNPU's 16-byte beat/ABI alignment";
+def CoreIntNPUClampBufferAlignment : Pass<"coreintnpu-clamp-buffer-alignment", "mlir::ModuleOp"> {
+  let summary = "Clamps buffer and constant global alignment to CoreIntNPU's 16-byte beat/ABI alignment";
   let description = [{
-    Temporary CoralNPU-pipeline pass that clamps any explicit byte alignment
+    Temporary CoreIntNPU-pipeline pass that clamps any explicit byte alignment
     greater than `kBufferAlignmentBytes` (16 bytes) on `memref.alloc`,
     `memref.alloca`, and `constant` `memref.global` / `llvm.mlir.global`
     (`LLVM::GlobalOp`) operations down to 16 bytes, matching current
-    `VLEN = 128` CoralNPU 128-bit (16-byte) `Sram_Nx128` DTCM/ITCM beats and
+    `VLEN = 128` CoreIntNPU 128-bit (16-byte) `Sram_Nx128` DTCM/ITCM beats and
     RISC-V `S128` ABI stack alignment. Skips buffers/globals whose type
     contains a `VectorType`, non-`constant` `memref.global` / `llvm.mlir.global`
     ops, and `memref.alloc` / `memref.alloca` ops with a direct
-    `vector.type_cast` user (relying on CoralNPU's
+    `vector.type_cast` user (relying on CoreIntNPU's
     `splitVectorTransfersTo != "vector-transfers"`, `enableFullUnroll()`,
     `useVectorAlignment = false`, and `MemRefToLLVM` copying `memref.global`
     alignment only onto `llvm.mlir.global` instead of transitive view/symbol
@@ -329,9 +330,9 @@ def CoralNPUClampBufferAlignment : Pass<"coralnpu-clamp-buffer-alignment", "mlir
     pre-order walk on the post-LLVM run).
   }];
   let constructor = [{
-    ::mlir::coralnpu_compiler::createCoralNPUClampBufferAlignmentPass()
+    ::mlir::coreintnpu_compiler::createCoreIntNPUClampBufferAlignmentPass()
   }];
 }
 
-#endif // IREE_CORALNPU_PASSES
+#endif // IREE_COREINTNPU_PASSES
 

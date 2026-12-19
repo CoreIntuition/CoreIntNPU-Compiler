@@ -1,4 +1,5 @@
 // Copyright 2026 Google LLC
+// Modifications Copyright 2026 CoreIntuition
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -26,7 +27,7 @@
 using namespace mlir;
 using namespace mlir::iree_compiler;
 
-namespace mlir::coralnpu_compiler {
+namespace mlir::coreintnpu_compiler {
 
 FailureOr<DeviceAffinities> lookupDeviceAffinities(ModuleOp moduleOp) {
   MLIRContext *context = moduleOp.getContext();
@@ -38,10 +39,10 @@ FailureOr<DeviceAffinities> lookupDeviceAffinities(ModuleOp moduleOp) {
 
   DeviceAffinities affinities;
 
-  // Scan all device globals to find the CoralNPU and host device affinities.
+  // Scan all device globals to find the CoreIntNPU and host device affinities.
   for (auto globalOp : deviceAnalysis.getDeviceGlobals()) {
-    // Stop once both CoralNPU and host affinities have been found.
-    if (affinities.coralnpu && affinities.host) break;
+    // Stop once both CoreIntNPU and host affinities have been found.
+    if (affinities.coreintnpu && affinities.host) break;
     auto deviceSet = deviceAnalysis.lookupDeviceTargets(globalOp);
     // Skip globals without resolved device targets.
     if (!deviceSet) continue;
@@ -50,17 +51,17 @@ FailureOr<DeviceAffinities> lookupDeviceAffinities(ModuleOp moduleOp) {
       auto deviceAffinity = IREE::HAL::DeviceAffinityAttr::get(
           context, SymbolRefAttr::get(globalOp.getGlobalName()),
           /*queue_mask=*/-1ll);
-      // Record the CoralNPU device affinity, or fallback to host.
-      if (targetAttr.getDeviceID().getValue() == "coralnpu") {
-        // Keep the first matching CoralNPU device global.
-        if (!affinities.coralnpu) {
-          affinities.coralnpu = deviceAffinity;
+      // Record the CoreIntNPU device affinity, or fallback to host.
+      if (targetAttr.getDeviceID().getValue() == "coreintnpu") {
+        // Keep the first matching CoreIntNPU device global.
+        if (!affinities.coreintnpu) {
+          affinities.coreintnpu = deviceAffinity;
           auto targets = targetAttr.getExecutableTargets();
           if (!targets.empty())
-            affinities.coralnpuTargetConfig = targets[0].getConfiguration();
+            affinities.coreintnpuTargetConfig = targets[0].getConfiguration();
         }
       } else if (!affinities.host) {
-        // Keep the first non-CoralNPU device as the host fallback.
+        // Keep the first non-CoreIntNPU device as the host fallback.
         affinities.host = deviceAffinity;
       }
     }
@@ -69,8 +70,8 @@ FailureOr<DeviceAffinities> lookupDeviceAffinities(ModuleOp moduleOp) {
   // Prefer the module's existing default affinity as the host device.
   if (auto defaultAffinity = dyn_cast_if_present<IREE::HAL::DeviceAffinityAttr>(
           IREE::Stream::AffinityAttr::lookupOrDefault(moduleOp))) {
-    // Only use the default affinity as host if it is not the CoralNPU itself.
-    if (defaultAffinity != affinities.coralnpu) {
+    // Only use the default affinity as host if it is not the CoreIntNPU itself.
+    if (defaultAffinity != affinities.coreintnpu) {
       affinities.host = defaultAffinity;
     }
   }
@@ -78,4 +79,4 @@ FailureOr<DeviceAffinities> lookupDeviceAffinities(ModuleOp moduleOp) {
   return affinities;
 }
 
-}  // namespace mlir::coralnpu_compiler
+}  // namespace mlir::coreintnpu_compiler
