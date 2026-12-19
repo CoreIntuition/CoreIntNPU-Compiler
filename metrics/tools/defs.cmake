@@ -38,8 +38,8 @@ function(coreintnpu_workload_report)
   cmake_parse_arguments(
     _RULE
     ""
-    "NAME;SRC;FUNCTION;BASELINE;TIMEOUT"
-    "SIMULATORS;COMPILER_FLAGS;RUN_MODULE_FLAGS;INPUTS;LABELS;DEPENDS"
+    "NAME;SRC;FUNCTION;BASELINE;BASELINE_SCOPE;BASELINE_TOLERANCE;TIMEOUT"
+    "SIMULATORS;STATS_COLLECT;COMPILER_FLAGS;RUN_MODULE_FLAGS;INPUTS;LABELS;DEPENDS"
     ${ARGN}
   )
 
@@ -96,23 +96,29 @@ function(coreintnpu_workload_report)
   endif()
 
   set(_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/${_RULE_NAME}_outputs")
-  set(_WR_ARGS
-    "--run-module=$<TARGET_FILE:iree-run-module>"
-    "--module=${_VMFB_OUT}"
+  set(_WR_COMMON_ARGS
+    "--runner=$<TARGET_FILE:iree-run-module>"
+    "--runner-arg=--device=coreintnpu"
+    "--runner-arg=--module=${_VMFB_OUT}"
+    "--runner-arg=--function=${_RULE_FUNCTION}"
+    "--runner-arg=--simulator={simulator}"
     "--compiler-metrics=${_METRICS_OUT}"
-    "--function=${_RULE_FUNCTION}"
     "--output-dir=${_OUT_DIR}"
-    "--flag=--device=coreintnpu"
   )
   foreach(_SIM IN LISTS _RULE_SIMULATORS)
-    list(APPEND _WR_ARGS "--simulator=${_SIM}")
+    list(APPEND _WR_COMMON_ARGS "--simulator=${_SIM}")
+  endforeach()
+  foreach(_SC IN LISTS _RULE_STATS_COLLECT)
+    list(APPEND _WR_COMMON_ARGS "--stats-collect=${_SC}")
   endforeach()
   foreach(_FLAG IN LISTS _RULE_RUN_MODULE_FLAGS)
-    list(APPEND _WR_ARGS "--flag=${_FLAG}")
+    list(APPEND _WR_COMMON_ARGS "--runner-arg=${_FLAG}")
   endforeach()
   foreach(_INP IN LISTS _RULE_INPUTS)
-    list(APPEND _WR_ARGS "--input=${_INP}")
+    list(APPEND _WR_COMMON_ARGS "--runner-arg=--input=${_INP}")
   endforeach()
+
+  set(_WR_ARGS ${_WR_COMMON_ARGS})
 
   set(_SIM_LD_PATH
     "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coreintnpu_runtime/sim"
@@ -128,24 +134,12 @@ function(coreintnpu_workload_report)
       "--baseline=${_BASELINE_ABS}"
       "--update-hint=cmake --build --preset dev --target ${_RULE_NAME}_update_baseline"
     )
-
-    set(_UPDATE_WR_ARGS
-      "--run-module=$<TARGET_FILE:iree-run-module>"
-      "--module=${_VMFB_OUT}"
-      "--compiler-metrics=${_METRICS_OUT}"
-      "--function=${_RULE_FUNCTION}"
-      "--output-dir=${_OUT_DIR}"
-      "--flag=--device=coreintnpu"
-    )
-    foreach(_SIM IN LISTS _RULE_SIMULATORS)
-      list(APPEND _UPDATE_WR_ARGS "--simulator=${_SIM}")
-    endforeach()
-    foreach(_INP IN LISTS _RULE_INPUTS)
-      list(APPEND _UPDATE_WR_ARGS "--input=${_INP}")
-    endforeach()
-    foreach(_RF IN LISTS _RULE_RUN_MODULE_FLAGS)
-      list(APPEND _UPDATE_WR_ARGS "--flag=${_RF}")
-    endforeach()
+    if(_RULE_BASELINE_SCOPE)
+      list(APPEND _WR_ARGS "--baseline-scope=${_RULE_BASELINE_SCOPE}")
+    endif()
+    if(_RULE_BASELINE_TOLERANCE)
+      list(APPEND _WR_ARGS "--baseline-tolerance=${_RULE_BASELINE_TOLERANCE}")
+    endif()
 
     add_custom_target("${_RULE_NAME}_update_baseline"
       COMMAND ${CMAKE_COMMAND} -E env
@@ -153,7 +147,7 @@ function(coreintnpu_workload_report)
         "LD_LIBRARY_PATH=${_SIM_LD_PATH}"
         "${Python3_EXECUTABLE}"
         "${CMAKE_SOURCE_DIR}/metrics/tools/workload_report.py"
-        ${_UPDATE_WR_ARGS}
+        ${_WR_COMMON_ARGS}
       COMMAND ${CMAKE_COMMAND} -E env
         "PYTHONPATH=${CMAKE_SOURCE_DIR}"
         "${Python3_EXECUTABLE}"

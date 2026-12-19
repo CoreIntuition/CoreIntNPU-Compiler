@@ -52,6 +52,17 @@ add_library(coreintnpu_crt STATIC
   coreintnpu_dma.c
 )
 
+add_library(coreintnpu_crt_immediate STATIC
+  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coreintnpu/toolchain/crt/crt.S"
+  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coreintnpu/toolchain/crt/coreintnpu_start.S"
+  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coreintnpu/toolchain/crt/coreintnpu_exceptions.cc"
+  "${CMAKE_CURRENT_LIST_DIR}/../third_party/coreintnpu/toolchain/crt/cxx_guards.cc"
+  coreintnpu_dma.c
+)
+target_compile_definitions(coreintnpu_crt_immediate PRIVATE
+  COREINTNPU_DMA_ISSUE_MODE=0
+)
+
 add_library(coreintnpu_iree STATIC
   coreintnpu_main.c
 )
@@ -63,6 +74,7 @@ target_include_directories(coreintnpu_iree
 
 foreach(target
     coreintnpu_crt
+    coreintnpu_crt_immediate
     coreintnpu_iree
 )
   target_include_directories(${target}

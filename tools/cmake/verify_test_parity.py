@@ -24,10 +24,10 @@ import sys
 REQUIRED_SUITES = {
     "iree_pjrt/common": 2,
     "metrics/tests/compiler": 6,
-    "metrics/tests/report": 1,
+    "metrics/tests/report": 7,
     "metrics/tests/runtime": 8,
     "metrics/tests/tools": 5,
-    "tests/dma": 7,
+    "tests/dma": 9,
     "tests/examples": 6,
     "tests/fpga": 2,
     "tests/models/linalg": 1402,

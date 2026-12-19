@@ -155,6 +155,13 @@ ExternalProject_Add(
     -DCMAKE_TOOLCHAIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/crt/riscv32-toolchain.cmake
     -DRISCV_TOOLCHAIN_ROOT=${CMAKE_BINARY_DIR}/toolchain_rv32
     -DCMAKE_BUILD_TYPE=Release
+  BUILD_ALWAYS TRUE
+  BUILD_BYPRODUCTS
+    "${CMAKE_BINARY_DIR}/crt/libcoreintnpu_crt.a"
+    "${CMAKE_BINARY_DIR}/crt/libcoreintnpu_crt_immediate.a"
+    "${CMAKE_BINARY_DIR}/crt/libcoreintnpu_iree.a"
+    "${CMAKE_BINARY_DIR}/crt/coreintnpu_tcm.ld"
+    "${CMAKE_BINARY_DIR}/crt/coreintnpu_tcm_highmem.ld"
   INSTALL_COMMAND ""
 )
 
@@ -218,6 +225,12 @@ foreach(_pr_tgt
   metrics_tests_runtime_py_modules
   metrics_tests_tools_mock_fpga_lab_tar
   metrics_report_mlp_f32_module
+  metrics_report_matmul_bf16_module
+  metrics_report_matmul_i8_module
+  metrics_report_matmul_i16_module
+  metrics_report_conv2d_i8_module
+  metrics_report_vecmat_bf16_module
+  metrics_report_softmax_f32_module
   IREECompilerPythonModules
   iree_runtime_bindings_python_runtime
 )

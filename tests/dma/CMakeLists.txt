@@ -34,6 +34,16 @@ coreintnpu_add_rv32_elf(
 )
 
 coreintnpu_add_rv32_elf(
+  NAME tests_dma_runtime_immediate_test_elf
+  SRC dma_runtime_test.c
+  OUT dma_runtime_immediate_test.elf
+  HDRS ${_DMA_COMMON_HDRS}
+  COPTS "-DCOREINTNPU_DMA_ISSUE_MODE=0" "-DEXPECTED_DMA_BASE=0x00032000u"
+  CRT_ARCHIVE "${CMAKE_BINARY_DIR}/crt/libcoreintnpu_crt_immediate.a"
+  OUT_PATH_VAR _DMA_RUNTIME_IMMEDIATE_ELF
+)
+
+coreintnpu_add_rv32_elf(
   NAME tests_dma_runtime_highmem_test_elf
   SRC dma_runtime_test.c
   OUT dma_runtime_highmem_test.elf
@@ -74,6 +84,17 @@ coreintnpu_add_rv32_elf(
   HDRS ${_DMA_COMMON_HDRS}
   LDFLAGS "--defsym=__dma_base=0x20001000"
   OUT_PATH_VAR _DMA_TIMEOUT_ELF
+)
+
+coreintnpu_add_rv32_elf(
+  NAME tests_dma_timeout_immediate_test_elf
+  SRC dma_timeout_test.c
+  OUT dma_timeout_immediate_test.elf
+  HDRS ${_DMA_COMMON_HDRS}
+  COPTS "-DCOREINTNPU_DMA_ISSUE_MODE=0"
+  CRT_ARCHIVE "${CMAKE_BINARY_DIR}/crt/libcoreintnpu_crt_immediate.a"
+  LDFLAGS "--defsym=__dma_base=0x20001000"
+  OUT_PATH_VAR _DMA_TIMEOUT_IMMEDIATE_ELF
 )
 
 # Dispatch firmware ELFs
@@ -120,11 +141,13 @@ target_link_libraries(tests_dma_sim_runner PRIVATE
 add_dependencies(tests_dma_sim_runner
   coreintnpu_simulator_mpact_staged
   tests_dma_runtime_test_elf
+  tests_dma_runtime_immediate_test_elf
   tests_dma_runtime_highmem_test_elf
   tests_dma_runtime_nowait_test_elf
   tests_dma_chain_test_elf
   tests_dma_double_buffer_test_elf
   tests_dma_timeout_test_elf
+  tests_dma_timeout_immediate_test_elf
 )
 if(TARGET iree-test-deps)
   add_dependencies(iree-test-deps tests_dma_sim_runner)
@@ -144,11 +167,13 @@ function(_add_dma_sim_ctest name elf_path expect_hex)
 endfunction()
 
 _add_dma_sim_ctest(dma_runtime_test "${_DMA_RUNTIME_ELF}" "D11A0000")
+_add_dma_sim_ctest(dma_runtime_immediate_test "${_DMA_RUNTIME_IMMEDIATE_ELF}" "D11A0000")
 _add_dma_sim_ctest(dma_runtime_highmem_test "${_DMA_RUNTIME_HIGHMEM_ELF}" "D11A0000")
 _add_dma_sim_ctest(dma_runtime_nowait_test "${_DMA_NOWAIT_ELF}" "D11B0040")
 _add_dma_sim_ctest(dma_chain_test "${_DMA_CHAIN_ELF}" "D11C0000")
 _add_dma_sim_ctest(dma_double_buffer_test "${_DMA_DOUBLE_BUFFER_ELF}" "D11E0000")
 _add_dma_sim_ctest(dma_timeout_test "${_DMA_TIMEOUT_ELF}" "D11F0000")
+_add_dma_sim_ctest(dma_timeout_immediate_test "${_DMA_TIMEOUT_IMMEDIATE_ELF}" "D11F0000")
 
 # Dispatch DMA test runner
 add_executable(tests_dma_dispatch_test

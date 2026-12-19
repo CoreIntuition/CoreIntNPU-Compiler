@@ -16,7 +16,7 @@
 // Dispatch firmware for dma_dispatch_runner: verifies clean DmaCore CSR reset
 // at dispatch entry, DMA-copies binding 0 into binding 1, checks highmem ITCM
 // at 0x00032000 when linked for highmem, and leaves dirty CSRs / sticky errors
-// (or DONE on highmem) at exit so the next dispatch on the reused simulator
+// (and DONE_COUNT = 1) at exit so the next dispatch on the reused simulator
 // verifies per-run CSR reset.
 
 #include "crt/coreintnpu_dma.h"
@@ -46,11 +46,14 @@ static int dma_copy_dispatch(
   // Reused simulator must start every dispatch with all DmaCore CSRs in their
   // hardware reset state regardless of what the previous dispatch left behind.
   if (REG32(COREINTNPU_DMA_CTRL) != 0u || REG32(COREINTNPU_DMA_STATUS) != 0u ||
+      REG32(COREINTNPU_DMA_DONE_COUNT) != 0u ||
+      REG32(COREINTNPU_DMA_PASS_REM) != 0u || REG32(COREINTNPU_DMA_ROW_REM) != 0u ||
       REG32(COREINTNPU_DMA_SRC_ADDR) != 0u ||
       REG32(COREINTNPU_DMA_DST_ADDR) != 0u ||
-      REG32(COREINTNPU_DMA_LEN_FLAGS) != 0u ||
-      REG32(COREINTNPU_DMA_XFER_CFG) != 1u ||
-      REG32(COREINTNPU_DMA_AREA_SIZE) != 0u) {
+      REG32(COREINTNPU_DMA_SRC_STRIDE) != 0u ||
+      REG32(COREINTNPU_DMA_DST_STRIDE) != 0u ||
+      REG32(COREINTNPU_DMA_ROW_BYTES) != 0u || REG32(COREINTNPU_DMA_ROWS) != 0u ||
+      REG32(COREINTNPU_DMA_PLANE_STRIDE) != 0u || REG32(COREINTNPU_DMA_CFG) != 0u) {
     return 5;
   }
 
@@ -65,25 +68,73 @@ static int dma_copy_dispatch(
   if (coreintnpu_dma_copy_async(dst, src, size) != COREINTNPU_DMA_OK) {
     return 3;
   }
-  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK) return 4;
+  if (coreintnpu_dma_wait_done() != COREINTNPU_DMA_OK ||
+      REG32(COREINTNPU_DMA_DONE_COUNT) != 1u) {
+    return 4;
+  }
 
-  // On default dispatches, latch all three sticky error flags plus non-default
-  // XFER_CFG and AREA_SIZE; on highmem, leave DONE and address CSRs set from
-  // the completed copy so the next dispatch verifies Reset() clears every CSR.
+  // Exercise every resettable CSR bit across the runner's 4 dispatches
+  // (REG32(src) == 0xA5000000u distinguishes run 0 from runs 1 and 3 via
+  // dma_dispatch_runner.cc's `0xA5000000 + run * 0x10000 + i` fill pattern):
+  //   run 0 (default): XFER_ERROR + CFG_ERROR, CTRL.ENABLE = 1, dirty W0..W7;
+  //   run 1 (default): STATUS.DONE = 1 + CFG_ERROR, CTRL.ENABLE = 1,
+  //     DONE_COUNT;
+  //   run 2 (highmem): ALIGN_ERROR + CFG_ERROR, CTRL.ENABLE = 1, DONE_COUNT;
+  //   run 3 (default): same branch as run 1 (verifies highmem -> default).
   if (coreintnpu_dma_base() != COREINTNPU_DMA_HIGHMEM_BASE) {
-    REG32(COREINTNPU_DMA_SRC_ADDR) = 0u;
-    REG32(COREINTNPU_DMA_DST_ADDR) = dst;
-    REG32(COREINTNPU_DMA_LEN_FLAGS) = 16u;
-    REG32(COREINTNPU_DMA_XFER_CFG) = 1u;
-    REG32(COREINTNPU_DMA_CTRL) =
-        COREINTNPU_DMA_CTRL_ENABLE | COREINTNPU_DMA_CTRL_START;
+    if (REG32(src) == 0xA5000000u) {
+      REG32(COREINTNPU_DMA_SRC_ADDR) = 0u;
+      REG32(COREINTNPU_DMA_DST_ADDR) = dst;
+      REG32(COREINTNPU_DMA_SRC_STRIDE) = 64u;
+      REG32(COREINTNPU_DMA_DST_STRIDE) = 32u;
+      REG32(COREINTNPU_DMA_ROW_BYTES) = 16u;
+      REG32(COREINTNPU_DMA_ROWS) = 4u;
+      REG32(COREINTNPU_DMA_PLANE_STRIDE) = 48u;
+      REG32(COREINTNPU_DMA_CFG) =
+          coreintnpu_dma_make_cfg(COREINTNPU_DMA_MODE_COPY, /*elem_width_log2=*/0u,
+                                /*n_channels=*/0u);
+      coreintnpu_dma_fence();
+      // Wait for XFER_ERROR to settle before disabling CTRL so this holds on
+      // asynchronous hardware as well as synchronous MPACT.
+      while ((REG32(COREINTNPU_DMA_STATUS) & COREINTNPU_DMA_STATUS_BUSY) != 0u ||
+             (REG32(COREINTNPU_DMA_STATUS) &
+              (COREINTNPU_DMA_STATUS_DONE | COREINTNPU_DMA_STATUS_ERROR)) == 0u) {
+      }
+      coreintnpu_dma_fence();
+      REG32(COREINTNPU_DMA_CTRL) = 0u;
+      REG32(COREINTNPU_DMA_CFG) = coreintnpu_dma_make_cfg(
+          COREINTNPU_DMA_MODE_DEINTERLEAVE, /*elem_width_log2=*/2u,
+          /*n_channels=*/3u);
+      coreintnpu_dma_fence();
+      REG32(COREINTNPU_DMA_CTRL) = COREINTNPU_DMA_CTRL_ENABLE;
+      coreintnpu_dma_fence();
+      if (coreintnpu_dma_error_flags() !=
+          (COREINTNPU_DMA_STATUS_XFER_ERROR | COREINTNPU_DMA_STATUS_CFG_ERROR)) {
+        return 7;
+      }
+    } else {
+      REG32(COREINTNPU_DMA_CTRL) = 0u;
+      REG32(COREINTNPU_DMA_CFG) = coreintnpu_dma_make_cfg(
+          COREINTNPU_DMA_MODE_DEINTERLEAVE, /*elem_width_log2=*/2u,
+          /*n_channels=*/3u);
+      coreintnpu_dma_fence();
+      REG32(COREINTNPU_DMA_CTRL) = COREINTNPU_DMA_CTRL_ENABLE;
+      coreintnpu_dma_fence();
+      if (REG32(COREINTNPU_DMA_STATUS) !=
+          (COREINTNPU_DMA_STATUS_DONE | COREINTNPU_DMA_STATUS_ERROR |
+           COREINTNPU_DMA_STATUS_CFG_ERROR)) {
+        return 7;
+      }
+    }
+  } else {
     REG32(COREINTNPU_DMA_SRC_ADDR) = src + 4u;
-    REG32(COREINTNPU_DMA_XFER_CFG) = 3u;
-    REG32(COREINTNPU_DMA_AREA_SIZE) = 0u;
-    REG32(COREINTNPU_DMA_CTRL) =
-        COREINTNPU_DMA_CTRL_ENABLE | COREINTNPU_DMA_CTRL_START;
-    REG32(COREINTNPU_DMA_AREA_SIZE) = 16u;
-    if (coreintnpu_dma_error_flags() != COREINTNPU_DMA_STATUS_ERROR_FLAGS_MASK) {
+    REG32(COREINTNPU_DMA_ROWS) = 0u;
+    REG32(COREINTNPU_DMA_CFG) =
+        coreintnpu_dma_make_cfg(COREINTNPU_DMA_MODE_COPY, /*elem_width_log2=*/0u,
+                              /*n_channels=*/0u);
+    coreintnpu_dma_fence();
+    if (coreintnpu_dma_error_flags() !=
+        (COREINTNPU_DMA_STATUS_ALIGN_ERROR | COREINTNPU_DMA_STATUS_CFG_ERROR)) {
       return 7;
     }
   }
