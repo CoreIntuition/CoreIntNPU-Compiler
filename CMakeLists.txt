@@ -191,7 +191,8 @@ foreach(_pr_tgt
   coreintnpu_crt_project
   coreintnpu_simulator_mpact_staged
   coreintnpu_simulator_spike
-  coreintnpu_simulator_vme_staged
+  iree_pjrt_common_tensor_utils_test
+  iree_pjrt_common_command_line_utils_test
   tests_dma_sim_runner
   tests_dma_dispatch_test
   tests_runtime_local_memory_size_test
@@ -226,3 +227,6 @@ foreach(_pr_tgt
 endforeach()
 
 add_dependencies(coreintnpu_full_ci_deps coreintnpu_pr_ci_deps)
+if(TARGET coreintnpu_simulator_vme_staged)
+  add_dependencies(coreintnpu_full_ci_deps coreintnpu_simulator_vme_staged)
+endif()
