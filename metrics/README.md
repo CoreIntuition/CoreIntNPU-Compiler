@@ -46,11 +46,19 @@ per dispatch and for the whole workload:
   DMA transfers).
 
 The `coreintnpu_workload_report` Bazel macro (`metrics/tools/defs.bzl`)
-compiles a workload with its bundles, runs it on MPACT with the statistics,
-and writes the report to the test outputs. For example:
+compiles a workload once via `coreintnpu_bytecode_module` (supporting
+`highmem = True` for 1024 KiB ITCM/DTCM builds), delegates execution to the
+generic `coreintnpu_metrics_gate` macro (which runs any executable `runner_tool`
+under `workload_report.py --runner` with per-simulator `stats_collect`,
+defaulting to `"stack,inst,mem"`), and writes `report.md`, `report.json`,
+`runner_<sim>.log`, and (when baselined and changed) `diff.md` to test outputs.
+The curated seven-kernel micro-benchmark suite under `metrics/tests/report/`
+(`mlp_f32`, `matmul_bf16`, `matmul_i8`, `matmul_i16`, `conv2d_i8`,
+`vecmat_bf16`, and `softmax_f32`) runs on both MPACT (`stack,inst,mem`) and
+Verilator (`""`) with signed dyadic splat output validation:
 
 ```shell
-bazel test --config=dev //metrics/tests/report:mlp_f32
+bazel test --config=dev //metrics/tests/report:ci
 cat bazel-testlogs/metrics/tests/report/mlp_f32/test.outputs/report.md
 ```
 
@@ -121,36 +129,53 @@ Keep these limits in mind:
 
 ## Presubmit baseline checks
 
-A `coreintnpu_workload_report` target can opt in to zero-tolerance regression
-ratcheting by setting `baseline = "<name>.baseline.json"` (a package-local
-filename storing a compact `coreintnpu.baseline.v1` JSON snapshot). During
-`bazel test`, `workload_report.py` checks the merged report against the
+A `coreintnpu_workload_report` (or `coreintnpu_metrics_gate`) target can opt in to
+regression ratcheting by setting `baseline = "<name>.baseline.json"` (a
+package-local filename storing a compact `coreintnpu.baseline.v1` JSON snapshot).
+Two baseline scopes are supported:
+
+- **Dispatch scope (`baseline_scope = "dispatch"`, default)**: Used for the 7
+  curated micro-benchmarks (`metrics/tests/report/`). Enforces zero-tolerance
+  ratcheting on per-dispatch memory, cycles, instructions, DDR bytes, and Zvt
+  lowering, plus exact parity on target config, dispatch set, `tile_grid`,
+  `zvt.candidate`, and run counts.
+- **Summary scope (`baseline_scope = "summary"`,
+  `baseline_tolerance = "0.05"`)**: Default for the 6 CI AOT example models
+  (`tests/examples/`). Stores only whole-model summary totals (`firmware`,
+  `work.ops.macs`, `zvt.mac_rate`, and per-simulator `cycles`, `instret`,
+  `mem_traffic.ddr`, `memory`, `zvt.mac_rate`) so routine dispatch renames,
+  fusion shifts, and small (`<= +5%`) cost jitter do not churn baselines while
+  `> 5%` regressions and drops in `zvt.mac_rate` or offloaded `work.ops.macs`
+  still fail presubmit.
+
+During `bazel test`, `workload_report.py` checks the merged report against the
 checked-in baseline via `metrics/tools/baseline.py`:
 
-- Regressions in memory footprint, cycle/instruction counts, DDR read/write
-  bytes (`mem_traffic.ddr`), or Zvt lowering, and structural changes (target
-  config, simulator/dispatch set, `tile_grid`, `zvt.candidate`, or run counts)
-  fail the test (`exit 1`) and write `diff.md` to `test.outputs/` (instruction
-  mix and ITCM/DTCM/`other` traffic are intentionally unratcheted so
-  vectorization, Zvt lowering, and DTCM promotion do not fail presubmit).
+- Regressions exceeding `baseline_tolerance` (or any drop on `>=` / structural
+  mismatch on `==`) fail the test (`exit 1`) and write `diff.md` to
+  `test.outputs/` (instruction mix and ITCM/DTCM/`other` traffic are
+  intentionally unratcheted).
 - Pure improvements pass (`exit 0`), write `diff.md`, and print an
   `Improvements` table plus a refresh command to `stderr`.
 
 To refresh a baseline after an intentional change, run the target's generated
-updater or the package suite:
+updater or the package suite (`//metrics/tests/report:update_baselines` for
+offline micro-benchmarks, or `//tests/examples:update_baselines` for CI AOT
+example models):
 
 ```shell
 bazel run --config=dev //metrics/tests/report:mlp_f32_update_baseline
 bazel run --config=dev //metrics/tests/report:update_baselines
+bazel run --config=dev //tests/examples:update_baselines
 ```
 
 For offline A/B report diffing or updating CI-only FPGA baselines from a
 downloaded `test.outputs/report.json` artifact, use `//metrics/tools:baseline`:
 
 ```shell
-bazel run --config=dev //metrics/tools:baseline -- diff before.json after.json [--check]
+bazel run --config=dev //metrics/tools:baseline -- diff before.json after.json [--check] [--tolerance 0.05]
 bazel run --config=dev //metrics/tools:baseline -- update report.json \
-  --output metrics/tests/report/<name>.baseline.json
+  [--scope summary] --output metrics/tests/report/<name>.baseline.json
 ```
 
 ## Compiler metrics

@@ -52,7 +52,7 @@ function(coreintnpu_add_rv32_elf)
   cmake_parse_arguments(
     _RULE
     "DISPATCH"
-    "NAME;SRC;OUT;LINKER_SCRIPT;OUT_PATH_VAR"
+    "NAME;SRC;OUT;CRT_ARCHIVE;LINKER_SCRIPT;OUT_PATH_VAR"
     "HDRS;COPTS;LDFLAGS"
     ${ARGN}
   )
@@ -98,7 +98,11 @@ function(coreintnpu_add_rv32_elf)
     ${_RULE_COPTS}
   )
 
-  set(_ARCHIVES "${CMAKE_BINARY_DIR}/crt/libcoreintnpu_crt.a")
+  if(_RULE_CRT_ARCHIVE)
+    set(_ARCHIVES "${_RULE_CRT_ARCHIVE}")
+  else()
+    set(_ARCHIVES "${CMAKE_BINARY_DIR}/crt/libcoreintnpu_crt.a")
+  endif()
   if(_RULE_DISPATCH)
     list(APPEND _COMPILE_ARGS "-I${CMAKE_SOURCE_DIR}/third_party/iree/runtime/src")
     list(PREPEND _ARCHIVES "${CMAKE_BINARY_DIR}/crt/libcoreintnpu_iree.a")
@@ -113,6 +117,8 @@ function(coreintnpu_add_rv32_elf)
       --whole-archive ${_ARCHIVES} --no-whole-archive
     DEPENDS
       coreintnpu_crt_project
+      ${_ARCHIVES}
+      "${_RULE_LINKER_SCRIPT}"
       "${_SRC_ABS}"
       ${_HDRS_ABS}
     COMMENT "Building RV32 bare-metal ELF ${_RULE_OUT}"
