@@ -22,6 +22,7 @@ import sys
 
 # Required CI test packages and minimum expected test counts matching //tests:ci.
 REQUIRED_SUITES = {
+    "iree_pjrt/common": 2,
     "metrics/tests/compiler": 6,
     "metrics/tests/report": 1,
     "metrics/tests/runtime": 8,
@@ -41,11 +42,21 @@ REQUIRED_SUITES = {
 def main() -> None:
   parser = argparse.ArgumentParser()
   parser.add_argument("--preset", default="dev")
+  parser.add_argument(
+      "--build-dir",
+      default=None,
+      help="Explicit CMake build directory (overrides --preset).",
+  )
   parser.add_argument("--require-verilator", action="store_true")
   args = parser.parse_args()
 
+  if args.build_dir:
+    cmd = ["ctest", "--test-dir", args.build_dir, "-L", "ci", "-N"]
+  else:
+    cmd = ["ctest", "--preset", args.preset, "-L", "ci", "-N"]
+
   res = subprocess.run(
-      ["ctest", "--preset", args.preset, "-L", "ci", "-N"],
+      cmd,
       capture_output=True,
       text=True,
       check=True,

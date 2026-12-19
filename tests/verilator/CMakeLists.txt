@@ -36,5 +36,8 @@ if(COREINTNPU_ENABLE_VERILATOR)
       LABELS
         "ci"
     )
+    if(TARGET "tests_verilator_${_BASE_NAME}_verilator_test" AND TARGET coreintnpu_simulator_vme_staged)
+      add_dependencies("tests_verilator_${_BASE_NAME}_verilator_test" coreintnpu_simulator_vme_staged)
+    endif()
   endforeach()
 endif()

@@ -101,22 +101,110 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
         endif()
       endforeach()
     endif()
-    if(NOT COREINTNPU_VERILATOR_SIMULATOR_LIB OR NOT EXISTS "${COREINTNPU_VERILATOR_SIMULATOR_LIB}")
-      message(FATAL_ERROR
-        "[CoreIntNPU Runtime] COREINTNPU_ENABLE_VERILATOR=ON requires libcoreintnpu_simulator_vme.so. "
-        "Build it with CMake in CoreIntNPU (`cmake --build --preset dev --target coreintnpu_simulator_vme`) "
-        "and pass -DCOREINTNPU_VERILATOR_SIMULATOR_LIB=/path/to/libcoreintnpu_simulator_vme.so.")
-    endif()
+
     set(_STAGED_VME_SO "${CMAKE_BINARY_DIR}/runtime/sim/libcoreintnpu_simulator_vme.so")
-    add_custom_command(
-      OUTPUT "${_STAGED_VME_SO}"
-      COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/runtime/sim"
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${COREINTNPU_VERILATOR_SIMULATOR_LIB}"
-        "${_STAGED_VME_SO}"
-      DEPENDS "${COREINTNPU_VERILATOR_SIMULATOR_LIB}"
-      COMMENT "[CoreIntNPU Runtime] Staging libcoreintnpu_simulator_vme.so"
-    )
+    if(COREINTNPU_VERILATOR_SIMULATOR_LIB AND EXISTS "${COREINTNPU_VERILATOR_SIMULATOR_LIB}")
+      add_custom_command(
+        OUTPUT "${_STAGED_VME_SO}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/runtime/sim"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          "${COREINTNPU_VERILATOR_SIMULATOR_LIB}"
+          "${_STAGED_VME_SO}"
+        DEPENDS "${COREINTNPU_VERILATOR_SIMULATOR_LIB}"
+        COMMENT "[CoreIntNPU Runtime] Staging prebuilt libcoreintnpu_simulator_vme.so"
+      )
+    else()
+      set(_COREINTNPU_HW_DIR "${CMAKE_SOURCE_DIR}/third_party/coreintnpu")
+      if(NOT EXISTS "${_COREINTNPU_HW_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR
+          "[CoreIntNPU Runtime] COREINTNPU_ENABLE_VERILATOR=ON requires either "
+          "-DCOREINTNPU_VERILATOR_SIMULATOR_LIB=/path/to/libcoreintnpu_simulator_vme.so "
+          "or initialized third_party/coreintnpu submodule.")
+      endif()
+
+      if(DEFINED COREINTNPU_DEPS_CACHE_DIR AND NOT "${COREINTNPU_DEPS_CACHE_DIR}" STREQUAL "")
+        set(_VME_CACHE_ROOT "${COREINTNPU_DEPS_CACHE_DIR}")
+      else()
+        set(_VME_CACHE_ROOT "$ENV{HOME}/.cache/coreint-cmake-deps")
+      endif()
+
+      execute_process(
+        COMMAND git -C "${_COREINTNPU_HW_DIR}" rev-parse HEAD
+        OUTPUT_VARIABLE _vme_hw_head
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _vme_git_rc
+        ERROR_QUIET
+      )
+      execute_process(
+        COMMAND git -C "${_COREINTNPU_HW_DIR}" status --porcelain --untracked-files=no
+        OUTPUT_VARIABLE _vme_hw_dirty
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _vme_status_rc
+        ERROR_QUIET
+      )
+      set(_vme_can_cache FALSE)
+      if(_vme_git_rc EQUAL 0 AND _vme_status_rc EQUAL 0 AND NOT "${_vme_hw_head}" STREQUAL "" AND "${_vme_hw_dirty}" STREQUAL "")
+        set(_vme_can_cache TRUE)
+      endif()
+
+      string(SHA256 _vme_fp_hash "coreintnpu-vme=${_vme_hw_head}|${CMAKE_CXX_COMPILER}")
+      string(SUBSTRING "${_vme_fp_hash}" 0 12 _vme_fp_short)
+      set(_VME_CACHE_DIR "${_VME_CACHE_ROOT}/vme-${_vme_fp_short}")
+      set(_VME_CACHE_SO "${_VME_CACHE_DIR}/libcoreintnpu_simulator_vme.so")
+
+      if(_vme_can_cache AND EXISTS "${_VME_CACHE_SO}")
+        message(STATUS "[CoreIntNPU Verilator] Using cached libcoreintnpu_simulator_vme.so at ${_VME_CACHE_SO}")
+        add_custom_command(
+          OUTPUT "${_STAGED_VME_SO}"
+          COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/runtime/sim"
+          COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_VME_CACHE_SO}"
+            "${_STAGED_VME_SO}"
+          DEPENDS "${_VME_CACHE_SO}"
+          COMMENT "[CoreIntNPU Runtime] Staging cached libcoreintnpu_simulator_vme.so"
+        )
+      else()
+        include(ExternalProject)
+        set(_VME_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/coreintnpu_vme_build")
+        set(_BUILT_VME_SO "${_VME_BUILD_DIR}/hw_sim/libcoreintnpu_simulator_vme.so")
+        if(_vme_can_cache)
+          set(_VME_INSTALL_CMD
+            sh -c "mkdir -p '${_VME_CACHE_DIR}' && cp '${_BUILT_VME_SO}' '${_VME_CACHE_SO}.tmp' && mv -f '${_VME_CACHE_SO}.tmp' '${_VME_CACHE_SO}'"
+          )
+        else()
+          set(_VME_INSTALL_CMD ${CMAKE_COMMAND} -E true)
+        endif()
+        ExternalProject_Add(coreintnpu_verilator_vme_external
+          SOURCE_DIR "${_COREINTNPU_HW_DIR}"
+          BINARY_DIR "${_VME_BUILD_DIR}"
+          CMAKE_GENERATOR "Ninja"
+          CMAKE_ARGS
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo
+            -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+            -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+            -DPython3_EXECUTABLE=${Python3_EXECUTABLE}
+            -DCOREINTNPU_DEPS_CACHE_DIR=${_VME_CACHE_ROOT}
+            -DCOREINTNPU_BUILD_TESTS=OFF
+            -DCOREINTNPU_ENABLE_VERILATOR=ON
+            -DCOREINTNPU_ENABLE_CHISEL=ON
+            -DCOREINTNPU_ENABLE_SIMULATORS=OFF
+            -DCOREINTNPU_ENABLE_COCOTB=OFF
+          BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target coreintnpu_simulator_vme
+          INSTALL_COMMAND ${_VME_INSTALL_CMD}
+          BUILD_BYPRODUCTS "${_BUILT_VME_SO}"
+          USES_TERMINAL_BUILD TRUE
+        )
+        add_custom_command(
+          OUTPUT "${_STAGED_VME_SO}"
+          COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/runtime/sim"
+          COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_BUILT_VME_SO}"
+            "${_STAGED_VME_SO}"
+          DEPENDS coreintnpu_verilator_vme_external "${_BUILT_VME_SO}"
+          COMMENT "[CoreIntNPU Runtime] Staging CMake-built libcoreintnpu_simulator_vme.so"
+        )
+      endif()
+    endif()
     add_custom_target(coreintnpu_simulator_vme_staged ALL DEPENDS "${_STAGED_VME_SO}")
   endif()
 

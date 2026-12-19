@@ -24,6 +24,22 @@ include(protobuf_cc_library)
 add_subdirectory("../third_party/iree/integrations/pjrt/third_party/pjrt_c_api" pjrt_c_api)
 add_subdirectory("../third_party/iree/integrations/pjrt/src" integrations_pjrt)
 
+if(IREE_BUILD_TESTS)
+  get_filename_component(_PJRT_COMMON_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/iree/integrations/pjrt/src/iree_pjrt/common"
+    ABSOLUTE)
+  if(TARGET iree_pjrt_common_tensor_utils_test)
+    set_property(TEST "iree_pjrt/common/tensor_utils_test"
+      DIRECTORY "${_PJRT_COMMON_DIR}"
+      APPEND PROPERTY LABELS ci)
+  endif()
+  if(TARGET iree_pjrt_common_command_line_utils_test)
+    set_property(TEST "iree_pjrt/common/command_line_utils_test"
+      DIRECTORY "${_PJRT_COMMON_DIR}"
+      APPEND PROPERTY LABELS ci)
+  endif()
+endif()
+
 iree_cc_library(
   NAME
     client

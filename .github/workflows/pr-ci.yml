@@ -63,13 +63,14 @@ jobs:
           if [[ -d "${HOME}/venv/bin" ]]; then
             export PATH="${HOME}/venv/bin:${PATH}"
           fi
-          cmake --preset ci
-          python3 tools/cmake/verify_test_parity.py --preset ci
-
           if [[ "${{ github.event_name }}" == "schedule" || "${{ inputs.suite }}" == "full" ]]; then
+            cmake --preset ci -DCOREINTNPU_ENABLE_VERILATOR=ON
+            python3 tools/cmake/verify_test_parity.py --preset ci --require-verilator
             cmake --build --preset ci --target coreintnpu_full_ci_deps -j "$(nproc)"
             ctest --preset ci -L ci -j "$(nproc)" --output-on-failure
           else
+            cmake --preset ci -DCOREINTNPU_ENABLE_VERILATOR=OFF
+            python3 tools/cmake/verify_test_parity.py --preset ci
             cmake --build --preset ci --target coreintnpu_pr_ci_deps -j "$(nproc)"
-            ctest --preset ci -R "^(tests/(transforms|runtime|dma|fpga|spike|python-bindings)/|metrics/tests/|tests/models/.*/check_generated$)" -j "$(nproc)" --output-on-failure
+            ctest --preset ci -R "^(tests/(transforms|runtime|dma|fpga|spike|python-bindings)/|metrics/tests/|iree_pjrt/common/|tests/models/.*/check_generated$)" -j "$(nproc)" --output-on-failure
           fi
