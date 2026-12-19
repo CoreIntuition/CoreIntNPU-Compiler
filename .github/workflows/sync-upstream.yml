@@ -13,6 +13,7 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 jobs:
   sync:
@@ -33,9 +34,10 @@ jobs:
           git merge --ff-only upstream/main
           git push origin upstream-main
 
-      - name: Replay rebrand onto upstream-rebranded and open sync PR
+      - name: Prepare rebranded sync commit and open/update PR
         env:
           GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
         run: |
           set -euo pipefail
           git fetch origin main
@@ -47,24 +49,61 @@ jobs:
           fi
 
           LOG="$(git log --oneline -n 30 origin/main..upstream-main)"
-          BUILD_CHANGES="$(git diff --name-status origin/main...upstream-main -- 'BUILD' 'BUILD.bazel' 'MODULE.bazel' '**/BUILD' '**/BUILD.bazel' '**/*.bzl' || true)"
+          BUILD_CHANGES="$(git diff --name-status origin/main...upstream-main -- \
+            'BUILD' 'BUILD.bazel' 'MODULE.bazel' '**/BUILD' '**/BUILD.bazel' '*.bzl' '**/*.bzl' '*.BUILD' '**/*.BUILD' || true)"
 
           git config user.name "coreint-sync-bot"
           git config user.email "sync-bot@coreintuition.local"
-          git checkout origin/main -- tools/sync/prepare_upstream_rebranded.sh
-          bash tools/sync/prepare_upstream_rebranded.sh upstream-main origin/main upstream-rebranded
+          git checkout origin/main -- tools/sync
+
+          STATUS_FILE="$(mktemp)"
+          trap 'rm -f "${STATUS_FILE}"' EXIT
+          SYNC_STATUS_FILE="${STATUS_FILE}" \
+            bash tools/sync/prepare_upstream_rebranded.sh upstream-main origin/main upstream-rebranded
           git push --force origin upstream-rebranded
+
+          SYNC_MODE="$(awk -F= '$1=="SYNC_MODE"{print $2}' "${STATUS_FILE}")"
+          CONFLICT_COUNT="$(awk -F= '$1=="CONFLICT_COUNT"{print $2}' "${STATUS_FILE}")"
+          BRAND_CHECK="$(awk -F= '$1=="BRAND_CHECK"{print $2}' "${STATUS_FILE}")"
+          CONFLICT_FILES="$(awk '/^CONFLICT_FILES<<EOF$/{flag=1;next} /^EOF$/{flag=0} flag' "${STATUS_FILE}")"
+
+          AUTO_MERGE_READY="no"
+          if [[ "${SYNC_MODE}" == "clean_merge" && -z "${BUILD_CHANGES}" && "${BRAND_CHECK}" == "pass" ]]; then
+            AUTO_MERGE_READY="yes"
+          fi
+
+          CONFLICT_SECTION=""
+          if [[ "${CONFLICT_COUNT}" != "0" ]]; then
+            CONFLICT_SECTION="$(cat <<EOF
+
+          ### Genuine merge conflicts (rebranded 3-way check)
+          \`\`\`
+          ${CONFLICT_FILES}
+          \`\`\`
+          EOF
+          )"
+          fi
 
           UPSTREAM_REPO="google-coral/coralnpu-compiler"  # coreintnpu-rebrand: keep-upstream
           BODY="$(cat <<EOF
           Automated upstream sync from \`${UPSTREAM_REPO}\` \`main\` via \`upstream-main\` -> \`upstream-rebranded\`.
 
-          - New upstream commits: ${AHEAD}
-          - Rebrand rules & Bazel retirement replayed automatically onto \`upstream-rebranded\`.
+          | Check | Status |
+          | --- | --- |
+          | New upstream commits | ${AHEAD} |
+          | Sync mode | \`${SYNC_MODE}\` |
+          | Genuine conflicts | ${CONFLICT_COUNT} |
+          | Brand check | \`${BRAND_CHECK}\` |
+          | Bazel build changes | $([[ -n "${BUILD_CHANGES}" ]] && echo "yes (check CMake parity)" || echo "none") |
+          | Auto-merge eligible | ${AUTO_MERGE_READY} |
+
+          > [!IMPORTANT]
+          > Always merge upstream sync PRs using **Create a merge commit** (never Squash or Rebase) so \`origin/main..upstream-main\` resets to \`0\`.
 
           \`\`\`
           ${LOG}
           \`\`\`
+          ${CONFLICT_SECTION}
 
           ### Bazel build-file changes (check CMake parity)
           \`\`\`
@@ -74,16 +113,43 @@ jobs:
           )"
 
           PR_TITLE="chore: sync upstream ${UPSTREAM_REPO} main (rebranded)"
-          EXISTING="$(gh pr list --repo "${GITHUB_REPOSITORY}" --base main --head upstream-rebranded --state open --json number --jq '.[0].number // empty')"
-          if [[ -n "${EXISTING}" ]]; then
-            gh pr edit "${EXISTING}" --repo "${GITHUB_REPOSITORY}" --title "${PR_TITLE}" --body "${BODY}"
-            echo "Sync PR #${EXISTING} is already open and its body has been updated."
-            exit 0
+          PR_NUM="$(gh pr list --repo "${GITHUB_REPOSITORY}" --base main --head upstream-rebranded --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${PR_NUM}" ]]; then
+            gh pr edit "${PR_NUM}" --repo "${GITHUB_REPOSITORY}" --title "${PR_TITLE}" --body "${BODY}"
+            echo "Updated existing sync PR #${PR_NUM}."
+          else
+            PR_URL="$(gh pr create \
+              --repo "${GITHUB_REPOSITORY}" \
+              --base main \
+              --head upstream-rebranded \
+              --title "${PR_TITLE}" \
+              --body "${BODY}")"
+            PR_NUM="${PR_URL##*/}"
+            echo "Created sync PR #${PR_NUM}: ${PR_URL}"
           fi
 
-          gh pr create \
-            --repo "${GITHUB_REPOSITORY}" \
-            --base main \
-            --head upstream-rebranded \
-            --title "${PR_TITLE}" \
-            --body "${BODY}"
+          sync_label() {
+            local name="$1" color="$2" desc="$3" active="$4"
+            if [[ "${active}" == "1" ]]; then
+              gh label create "${name}" --repo "${GITHUB_REPOSITORY}" --color "${color}" --description "${desc}" --force >/dev/null 2>&1 || true
+              gh pr edit "${PR_NUM}" --repo "${GITHUB_REPOSITORY}" --add-label "${name}" >/dev/null 2>&1 || true
+            else
+              gh pr edit "${PR_NUM}" --repo "${GITHUB_REPOSITORY}" --remove-label "${name}" >/dev/null 2>&1 || true
+            fi
+          }
+
+          sync_label "sync-conflict" "d73a4a" "Genuine merge conflict during upstream sync" "$([[ "${SYNC_MODE}" == "conflict" ]] && echo 1 || echo 0)"
+          sync_label "needs-cmake-parity" "fbca04" "Upstream Bazel build files changed; verify CMake parity" "$([[ -n "${BUILD_CHANGES}" ]] && echo 1 || echo 0)"
+          sync_label "brand-check-failed" "b60205" "Brand compliance check failed on rebranded upstream" "$([[ "${BRAND_CHECK}" != "pass" ]] && echo 1 || echo 0)"
+
+          if [[ "${AUTO_MERGE_READY}" == "yes" ]]; then
+            ALLOW_AUTO_MERGE="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.allow_auto_merge' 2>/dev/null || echo "false")"
+            if [[ "${HAS_SYNC_TOKEN}" == "true" && "${ALLOW_AUTO_MERGE}" == "true" ]]; then
+              gh pr merge "${PR_NUM}" --repo "${GITHUB_REPOSITORY}" --auto --merge
+              echo "Enabled auto-merge (--merge) on sync PR #${PR_NUM}."
+            else
+              echo "Auto-merge skipped (HAS_SYNC_TOKEN=${HAS_SYNC_TOKEN}, allow_auto_merge=${ALLOW_AUTO_MERGE})."
+            fi
+          else
+            echo "Auto-merge skipped (SYNC_MODE=${SYNC_MODE}, BRAND_CHECK=${BRAND_CHECK}, BUILD_CHANGES=$([[ -n "${BUILD_CHANGES}" ]] && echo present || echo empty))."
+          fi

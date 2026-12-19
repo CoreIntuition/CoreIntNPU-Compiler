@@ -54,6 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/rebrand/rebrand_test.py
+          python3 tools/sync/prepare_upstream_rebranded_test.py
           python3 tools/rebrand/rebrand.py --check
           python3 tools/rebrand/check_brand.py
 
