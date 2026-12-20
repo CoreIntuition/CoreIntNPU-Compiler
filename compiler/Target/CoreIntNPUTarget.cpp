@@ -123,9 +123,9 @@ struct CoreIntNPUSession
   void extendPreprocessingPassPipeline(OpPassManager &passManager) override {
     passManager.addPass(createCoreIntNPUMaterializeDeviceTopologyPass());
 
-    // Run before GlobalOptimization's integer optimizations and before the
-    // affinity annotation estimates the cost of each dispatch.
-    passManager.addPass(createCoreIntNPURaiseApplyScalePass());
+    // Fold identity dynamic-broadcast scf.if guards before GlobalOptimization
+    // and DispatchCreation so they do not block fusion or affinity placement.
+    passManager.addPass(createCoreIntNPUFoldIdentityBroadcastPass());
 
     // Run in global preprocessing so host and device agree and the trailing
     // cast is generalized and fused into its producer during DispatchCreation.

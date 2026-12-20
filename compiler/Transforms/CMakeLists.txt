@@ -38,6 +38,7 @@ iree_cc_library(
     "CoreIntNPUApproximateMath.cpp"
     "CoreIntNPUClampBufferAlignment.cpp"
     "CoreIntNPUDumpAffinityExecutionProfile.cpp"
+    "CoreIntNPUFoldIdentityBroadcast.cpp"
     "CoreIntNPULimitLoopUnrolling.cpp"
     "CoreIntNPULowerDTCMCopies.cpp"
     "CoreIntNPUMaterializeDeviceTopology.cpp"
@@ -45,7 +46,6 @@ iree_cc_library(
     "CoreIntNPUOptimizeVectorLoops.cpp"
     "CoreIntNPUPromoteBF16Accumulator.cpp"
     "CoreIntNPUPromoteOperands.cpp"
-    "CoreIntNPURaiseApplyScale.cpp"
     "CoreIntNPURestoreConvInputChannel.cpp"
     "CoreIntNPUTileSizeSelectionDTCM.cpp"
     "CoreIntNPUTileSizeSelectionFootprint.cpp"
@@ -91,7 +91,6 @@ iree_cc_library(
     MLIRSideEffectInterfaces
     MLIRTensorDialect
     MLIRTilingInterface
-    MLIRTosaDialect
     MLIRTransformUtils
     MLIRValueBoundsOpInterface
     MLIRVectorDialect

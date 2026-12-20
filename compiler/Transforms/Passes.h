@@ -78,7 +78,7 @@ createCoreIntNPURestoreConvInputChannelPass();
 
 std::unique_ptr<Pass> createCoreIntNPUPromoteBF16AccumulatorPass();
 
-std::unique_ptr<Pass> createCoreIntNPURaiseApplyScalePass();
+std::unique_ptr<Pass> createCoreIntNPUFoldIdentityBroadcastPass();
 
 std::unique_ptr<InterfacePass<mlir::FunctionOpInterface>>
 createCoreIntNPUMatrixCodegenPass();
