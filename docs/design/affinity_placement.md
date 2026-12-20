@@ -58,10 +58,10 @@ device globals:
   when present and distinct from CoreIntNPU, or falls back to the first
   non-CoreIntNPU device global.
 - **Host-Only Guard (`targetsOnlyHost`)**: Global preprocessing passes
-  (`CoreIntNPURaiseApplyScale` and `CoreIntNPUPromoteBF16Accumulator`) call
+  (`CoreIntNPUFoldIdentityBroadcast` and `CoreIntNPUPromoteBF16Accumulator`) call
   `targetsOnlyHost` ([DeviceUtils.h](../../compiler/Transforms/DeviceUtils.h))
   to detect modules that target only a host CPU. Host-only compilations skip
-  raising 64-bit `tosa.apply_scale` expansions and preserve dynamic BF16
+  folding identity dynamic-broadcast `scf.if` guards and preserve dynamic BF16
   accumulator shapes. Because `targetsOnlyHost` is a module-wide check in
   `Preprocessing` (before per-dispatch placement), multi-device compilations
   still apply both rewrites to operations later placed on the CPU.
