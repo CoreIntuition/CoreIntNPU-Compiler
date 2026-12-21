@@ -33,3 +33,14 @@ func.func @gemm_bf16(%a: tensor<32x64xbf16>, %b: tensor<64x32xbf16>) -> tensor<3
   %mm = linalg.matmul ins(%a, %b : tensor<32x64xbf16>, tensor<64x32xbf16>) outs(%f : tensor<32x32xf32>) -> tensor<32x32xf32>
   return %mm : tensor<32x32xf32>
 }
+
+// The 64x16 strip must split into two 32x16 accumulators. The vector
+// fallback overflows ITCM for this K.
+// OPS-DAG: vtmms.tvv mt0
+func.func @gemm_strip(%a: tensor<64x256xi8>, %b: tensor<256x16xi8>) -> tensor<64x16xi32> {
+  %z = arith.constant 0 : i32
+  %e = tensor.empty() : tensor<64x16xi32>
+  %f = linalg.fill ins(%z : i32) outs(%e : tensor<64x16xi32>) -> tensor<64x16xi32>
+  %mm = linalg.matmul ins(%a, %b : tensor<64x256xi8>, tensor<256x16xi8>) outs(%f : tensor<64x16xi32>) -> tensor<64x16xi32>
+  return %mm : tensor<64x16xi32>
+}

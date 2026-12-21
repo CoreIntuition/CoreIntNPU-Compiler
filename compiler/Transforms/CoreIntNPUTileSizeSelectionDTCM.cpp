@@ -17,6 +17,7 @@
 // CoreIntNPU DTCM Tile Size Selection Pass
 //===----------------------------------------------------------------------===//
 
+#include "compiler/Target/Utils.h"
 #include "compiler/Transforms/CoreIntNPUTileSizeSelectionFootprint.h"
 #include "compiler/Transforms/CoreIntNPUTileSizeSelectionRVV.h"
 #include "compiler/Transforms/CoreIntNPUTileSizeSelectionUtils.h"
@@ -391,6 +392,13 @@ bool setZvtVectorSizes(const DTCMRoot &root,
       : ranges[n] % 12 == 0                                       ? 12
                                                                   : 8;
   if (nTile == 16 && ranges[m] % 64 == 0) mTile = 64;
+  // Wide Zvt lowering uses a single 32x32 accumulator. Split 64-element
+  // strips here to avoid expanding them into oversized RVV code.
+  auto func = linalgOp->getParentOfType<FunctionOpInterface>();
+  if (func && getVlenFromTargetFeatures(func).value_or(128) == 256) {
+    mTile = std::min<int64_t>(mTile, 32);
+    nTile = std::min<int64_t>(nTile, 32);
+  }
   // The smallest DTCM tile that the search reaches with these vector tiles: it
   // does not split K (Zvt streams it), it does not shrink the parallel loops
   // without a vector tile, and it keeps M on an exact divisor of its range.

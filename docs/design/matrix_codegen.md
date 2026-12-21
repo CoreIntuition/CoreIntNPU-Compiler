@@ -3,6 +3,8 @@
 This document describes the direct codegen path in the CoreIntNPU compiler for
 the RISC-V **Zvt (Matrix)** extension.
 
+See [256-PE verification](pe256_verification.md) for the RTL and MPACT workflow.
+
 ## 1. Overview
 
 The Zvt path lowers contractions
