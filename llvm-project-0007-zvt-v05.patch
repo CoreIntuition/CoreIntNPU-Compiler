@@ -1,3 +1,11 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: CoreIntuition <2597146+CoreIntuition@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 23:22:34 +0800
+Subject: [PATCH] [RISCV] Update Zvt feature versions and BF16 predicates for v0.5
+
+Keep the legacy integer extension available for existing CoreIntNPU targets.
+
+diff --git a/llvm/lib/Target/RISCV/RISCVFeatures.td b/llvm/lib/Target/RISCV/RISCVFeatures.td
 --- a/llvm/lib/Target/RISCV/RISCVFeatures.td
 +++ b/llvm/lib/Target/RISCV/RISCVFeatures.td
 @@ -791,72 +791,77 @@
@@ -114,6 +122,7 @@
 
  def HasZvtAnyIMM : Predicate<"Subtarget->hasStdExtZvti8i32mm() || Subtarget->hasStdExtZvti16i32mm()">,
                     AssemblerPredicate<(any_of FeatureStdExtZvti8i32mm, FeatureStdExtZvti16i32mm),
+diff --git a/llvm/lib/Target/RISCV/RISCVInstrInfoZvt.td b/llvm/lib/Target/RISCV/RISCVInstrInfoZvt.td
 --- a/llvm/lib/Target/RISCV/RISCVInstrInfoZvt.td
 +++ b/llvm/lib/Target/RISCV/RISCVInstrInfoZvt.td
 @@ -7,8 +7,8 @@
