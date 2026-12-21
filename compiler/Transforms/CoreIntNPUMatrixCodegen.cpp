@@ -221,8 +221,8 @@ constexpr const char* kClobbers =
     "~{v24},~{v25},~{v26},~{v27},~{v28},~{v29},~{v30},~{v31},~{memory}";
 
 // msetmtype operands (decode: third_party/coreintnpu .../design/RvvFrontEnd.sv).
-// mtype (rs1): tm = bits[23:10], tk = bits[7:5], mtwiden = bits[1:0]. Always
-// TM=16; mtwiden is 3 for i8 (TWIDEN=4), 2 for bf16/i16 and 1 for f32.
+// mtype (rs1): tm = bits[23:10], tk = bits[7:5], mtwiden = bits[1:0]. The tile edge
+// is VLEN/8; mtwiden is 3 for i8 (TWIDEN=4), 2 for bf16/i16 and 1 for f32.
 // vtype (rs2): SEW = bits[5:3], LMUL = bits[2:0], altfmt = bit 8. altfmt makes
 // the *second* operand signed INT8 / INT16 / BF16; the opcode does so for the
 // first (vtmms, vtfmm.alt). FP32 leaves it clear. vtype is 256 (SEW8, LMUL1,
@@ -231,13 +231,14 @@ constexpr const char* kClobbers =
 // Programs mtype/vtype, then TN (msetmtype zeroes vl). Emitted per block, as
 // LLVM may insert a vset* between blocks, which clears mtype and vtype.altfmt.
 // Clobbers t5 and t6. A null `elTy` selects the 32-bit accumulator config.
-std::string emitTileConfigAsm(Type elTy = {}, int64_t tk = 1, int64_t tn = 16) {
+std::string emitTileConfigAsm(Type elTy = {}, int64_t tk = 1, int64_t tn = 16,
+                              int64_t edge = 16) {
   unsigned bits = elTy ? elTy.getIntOrFloatBitWidth() : 32;
   int w = bits == 8 ? 3 : (bits == 16 ? 2 : 1);
   return llvm::formatv(
       "li t5, {0}\n\tli t6, {1}\n\tmsetmtype t5, t6\n\tli t6, {2}\n\t"
       "msettn zero, t6\n\t",
-      16384 | (tk << 5) | w, w == 3 ? 256 : (w == 2 ? 265 : 18), tn);
+      (edge << 10) | (tk << 5) | w, w == 3 ? 256 : (w == 2 ? 265 : 18), tn);
 }
 
 // Drains accumulator tiles mt0..mt12 to memory via vtmv.v.t + vse32.v (for a
@@ -247,11 +248,11 @@ std::string emitTileConfigAsm(Type elTy = {}, int64_t tk = 1, int64_t tn = 16) {
 // Clobbers t0-t6 and v0-v31.
 std::string emitTileRowsAsm(int64_t numTilesM, int64_t numTilesN,
                             StringRef ptrReg, StringRef strideReg, Type outElTy,
-                            int64_t rowsM, int64_t colsN) {
+                            int64_t rowsM, int64_t colsN, int64_t edge = 16) {
   bool isBF16 = outElTy && outElTy.isBF16();
-  int64_t tn = std::min<int64_t>(colsN, 16);
+  int64_t tn = std::min(colsN, edge);
   std::string asmStr = (isBF16 ? llvm::formatv("li t1, {0}\n\t", tn).str()
-                               : emitTileConfigAsm({}, 1, tn)) +
+                               : emitTileConfigAsm({}, 1, tn, edge)) +
                        llvm::formatv("mv t5, {0}\n\t", strideReg).str();
   const char* lui[] = {"li t0, 0\n\t", "lui t0, 0x20000\n\t",
                        "lui t0, 0x40000\n\t", "lui t0, 0x60000\n\t"};
@@ -275,7 +276,7 @@ std::string emitTileRowsAsm(int64_t numTilesM, int64_t numTilesN,
                                 : "vtmv.v.t v0, t0\n\tvse32.v v0, (t4)\n\t") +
            "add t4, t4, t5\n\taddi t0, t0, 1\n\t";
   }
-  int64_t rows = std::min<int64_t>(rowsM, 16);
+  int64_t rows = std::min(rowsM, edge);
   int64_t iters = isBF16 ? rows / 4 : rows;
   int64_t unroll = !isBF16 && iters % 4 == 0 ? 4 : 1;
   std::string body;
@@ -302,14 +303,15 @@ std::string emitTileRowsAsm(int64_t numTilesM, int64_t numTilesN,
 
 // Clears the tiles (vtfmm/vtmms accumulate in place) under the 32-bit
 // accumulator config. Clobbers t5 and t6.
-std::string emitTileZeroAsm(int64_t numTilesM, int64_t numTilesN) {
-  std::string asmStr = emitTileConfigAsm();
+std::string emitTileZeroAsm(int64_t numTilesM, int64_t numTilesN,
+                            int64_t edge = 16) {
+  std::string asmStr = emitTileConfigAsm({}, 1, edge, edge);
   for (int64_t t = 0; t < numTilesM * numTilesN; ++t)
     asmStr += llvm::formatv("vtzero mt{0}\n\t", t * 4);
   return asmStr;
 }
 
-// Returns the base register of Zvt operand slot `slot`. Zvt v0.4 operand bases
+// Returns the base register of Zvt operand slot `slot`. Zvt operand bases
 // are LMUL-aligned (LMUL = inBytes) and in the first 8 / KMAX registers of
 // their 8-register group (KMAX = 4 / inBytes), so slot pairs share a group.
 int64_t getZvtOperandBase(int64_t slot, int64_t inBytes) {
@@ -323,7 +325,8 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
                          const TileAddr& init, int64_t numTilesM,
                          int64_t numTilesN, int64_t numKSteps, Type inputElTy,
                          bool contigA, bool contigB, int64_t rowsM,
-                         int64_t colsN, int64_t tk, bool configSet = false) {
+                         int64_t colsN, int64_t tk, bool configSet,
+                         int64_t edge) {
   int64_t inBytes = inputElTy.getIntOrFloatBitWidth() / 8;
   int64_t step = numKSteps >= 32 && numKSteps % (8 * tk) == 0   ? 8 * tk
                  : numKSteps >= 16 && numKSteps % (4 * tk) == 0 ? 4 * tk
@@ -337,10 +340,10 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
   std::string asmStr;
   if (dst)
     asmStr = init ? emitTileRowsAsm(numTilesM, numTilesN, "$6", "$7", {}, rowsM,
-                                    colsN)
-                  : emitTileZeroAsm(numTilesM, numTilesN);
-  if (!configSet && (!dst || !inputElTy.isF32() || (init && colsN < 16)))
-    asmStr += emitTileConfigAsm(inputElTy, tk);
+                                    colsN, edge)
+                  : emitTileZeroAsm(numTilesM, numTilesN, edge);
+  if (!configSet && (!dst || !inputElTy.isF32() || (init && colsN < edge)))
+    asmStr += emitTileConfigAsm(inputElTy, tk, edge, edge);
   asmStr += "mv t0, $0\n\tmv t1, $1\n\tmv t2, $2\n\tmv t3, $3\n\t";
 
   // A: pointer t0 (second M tile t5), stride t1. B: t2 (second N tile t4), t3.
@@ -375,12 +378,12 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
           o.p[1], o.p[0], o.contig ? std::to_string(16 * inBytes) : o.s);
     else if (o.tiles > 2 && !o.contig)
       fmt("slli {0}, {1}, 4\n\t", o.p[2], o.s);
-  // A partial tile's operand loads still take 16 elements, so mask them to the
+  // A partial tile's operand loads still take a full row, so mask them to the
   // rowsM (A) or colsN (B) valid ones to stay within the operand. With both
   // partial, the masks wait in v0-v7 registers clear of slot 1's A operand
   // (v1/v3/v5/v7 for i8, v2-v3/v6-v7 for bf16/i16, v4-v7 for f32) and are
   // copied to v0 before each operand's loads.
-  bool masked[2] = {rowsM < 16, colsN < 16};
+  bool masked[2] = {rowsM < edge, colsN < edge};
   int64_t maskReg[2] = {masked[0] && masked[1] ? (inBytes == 1 ? 2 : 1) : 0,
                         masked[0] && masked[1] ? (inBytes == 4 ? 2 : 4) : 0};
   if (masked[0] || masked[1]) fmt("vid.v v8\n\t");
@@ -420,7 +423,7 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
   if (numKSteps > step) asmStr += "addi t6, t6, -1\n\tbnez t6, 1b\n\t";
   if (dst)
     asmStr += emitTileRowsAsm(numTilesM, numTilesN, "$4", "$5",
-                              getElementTypeOrSelf(dst.base), rowsM, colsN);
+                              getElementTypeOrSelf(dst.base), rowsM, colsN, edge);
   std::string constraints = std::string("{a0},{a1},{a2},{a3},") +
                             (dst ? "{a4},{a5}," : "") +
                             (init ? "{a6},{a7}," : "") + kClobbers;
@@ -1173,8 +1176,10 @@ struct CoreIntNPUMatrixCodegenPass
           root->getResult(0), root->getBlock(),
           hasCoreIntNPUTargetFeature(funcOp, "+zvfbfmin") && rowsM % 4 == 0);
 
-      int64_t numTilesM = llvm::divideCeil(rowsM, 16);
-      int64_t numTilesN = llvm::divideCeil(colsN, 16);
+      const int64_t vlen = getVlenFromTargetFeatures(funcOp).value_or(128);
+      const int64_t edge = vlen / 8;
+      int64_t numTilesM = llvm::divideCeil(rowsM, edge);
+      int64_t numTilesN = llvm::divideCeil(colsN, edge);
       Type inputElTy =
           getElementTypeOrSelf(traceToSourceValue(contractOp.getLhs()));
       Location loc = contractOp.getLoc();
@@ -1210,6 +1215,19 @@ struct CoreIntNPUMatrixCodegenPass
           fuse = hoistAddr(lhs, forOp) && hoistAddr(rhs, forOp);
         }
       }
+      // The strip, unfused and narrowing paths below use 16-row offsets.
+      // Only use the wide register layout for a single fused accumulator.
+      if (vlen != 128 &&
+          !(vlen == 256 && fuse && loopChain.size() == 1 && c &&
+            numTilesM == 1 && numTilesN == 1 &&
+            getElementTypeOrSelf(c.base) == accTy.getElementType() &&
+            ((inputElTy.isBF16() &&
+              hasCoreIntNPUTargetFeature(funcOp, "+zvtbf16fmm")) ||
+             (inputElTy.isInteger(8) &&
+              hasCoreIntNPUTargetFeature(funcOp, "+zvti8i32mm"))))) {
+        recordMissed(contractOp, "unsupported wide Zvt tile layout");
+        continue;
+      }
       // The unfused asm takes full tiles of readable operand values as
       // inputElTy.
       if (!fuse &&
@@ -1224,8 +1242,8 @@ struct CoreIntNPUMatrixCodegenPass
       TileAddr dst = c ? c : getScratchTile(accTy);
       Operation* firstAfterRoot = root->getNextNode();
       int64_t inBytes = inputElTy.getIntOrFloatBitWidth() / 8;
-      int64_t tk = (kA != 1 || rowsM % 16 == 0) &&
-                           (kB != 1 || colsN % 16 == 0) &&
+      int64_t tk = (kA != 1 || rowsM % edge == 0) &&
+                           (kB != 1 || colsN % edge == 0) &&
                            kTripCount % (4 / inBytes) == 0
                        ? 4 / inBytes
                        : 1;
@@ -1248,7 +1266,7 @@ struct CoreIntNPUMatrixCodegenPass
         emitInlineFusedGEMM(builder, loc, lhs, rhs, multi ? TileAddr{} : dst,
                             multi ? TileAddr{} : init, numTilesM, numTilesN,
                             kTripCount, inputElTy, kA == 1, kB == 1, rowsM,
-                            colsN, tk, hoistConfig);
+                            colsN, tk, hoistConfig, edge);
       }
       if (!fuse || loopChain.size() > 1) {
         std::string inputConfig =

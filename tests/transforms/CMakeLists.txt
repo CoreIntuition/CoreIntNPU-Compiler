@@ -37,6 +37,7 @@ iree_lit_test_suite(
     "tile_size_selection_vector.mlir"
     "tosa_apply_scale_zve32x.mlir"
     "zvt_i16_assembler.mlir"
+    "zvt_pe256.mlir"
   TOOLS
     FileCheck
     iree-compile
