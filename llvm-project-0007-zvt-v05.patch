@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: CoreIntuition <2597146+CoreIntuition@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 23:22:34 +0800
+Subject: [PATCH] [RISCV] Update Zvt feature versions and BF16 predicates for v0.5
+
+Keep the legacy integer extension available for existing CoreIntNPU targets.
+
+diff --git a/llvm/lib/Target/RISCV/RISCVFeatures.td b/llvm/lib/Target/RISCV/RISCVFeatures.td
+--- a/llvm/lib/Target/RISCV/RISCVFeatures.td
++++ b/llvm/lib/Target/RISCV/RISCVFeatures.td
+@@ -791,72 +791,77 @@
+ //===----------------------------------------------------------------------===//
+
+ def FeatureStdExtZvtbase
+-    : RISCVExtension<0, 4, "RISC-V Vector Matrix Extension Base",
+-                     [FeatureStdExtZve32f]>;
++    : RISCVExtension<0, 5, "RISC-V Vector Matrix Extension Base",
++                     [FeatureStdExtZve32x]>;
+ def HasStdExtZvtbase : Predicate<"Subtarget->hasStdExtZvtbase()">,
+                        AssemblerPredicate<(all_of FeatureStdExtZvtbase),
+                            "'Zvtbase' (RISC-V Vector Matrix Extension Base)">;
+
+ def FeatureStdExtZvt8e
+-    : RISCVExtension<0, 4, "RISC-V Vector Matrix Extension 8-bit Element",
++    : RISCVExtension<0, 5, "RISC-V Vector Matrix Extension 8-bit Element",
+                      [FeatureStdExtZvtbase]>;
+ def HasStdExtZvt8e : Predicate<"Subtarget->hasStdExtZvt8e()">,
+                      AssemblerPredicate<(all_of FeatureStdExtZvt8e),
+                          "'Zvt8e' (RISC-V Vector Matrix Extension 8-bit Element)">;
+
+ def FeatureStdExtZvt16e
+-    : RISCVExtension<0, 4, "RISC-V Vector Matrix Extension 16-bit Element",
++    : RISCVExtension<0, 5, "RISC-V Vector Matrix Extension 16-bit Element",
+                      [FeatureStdExtZvtbase]>;
+ def HasStdExtZvt16e : Predicate<"Subtarget->hasStdExtZvt16e()">,
+                       AssemblerPredicate<(all_of FeatureStdExtZvt16e),
+                           "'Zvt16e' (RISC-V Vector Matrix Extension 16-bit Element)">;
+
+ def FeatureStdExtZvt64e
+-    : RISCVExtension<0, 4, "RISC-V Vector Matrix Extension 64-bit Element",
+-                     [FeatureStdExtZvtbase]>;
++    : RISCVExtension<0, 5, "RISC-V Vector Matrix Extension 64-bit Element",
++                     [FeatureStdExtZvtbase, FeatureStdExtZve64x]>;
+ def HasStdExtZvt64e : Predicate<"Subtarget->hasStdExtZvt64e()">,
+                       AssemblerPredicate<(all_of FeatureStdExtZvt64e),
+                           "'Zvt64e' (RISC-V Vector Matrix Extension 64-bit Element)">;
+
+ def FeatureStdExtZvti8i32mm
+-    : RISCVExtension<0, 4, "RISC-V Vector Matrix Extension Int8-Int32 Matrix Multiply",
+-                     [FeatureStdExtZvtbase]>;
++    : RISCVExtension<0, 5, "RISC-V Vector Matrix Extension Int8-Int32 Matrix Multiply",
++                     [FeatureStdExtZvtbase, FeatureStdExtZvt8e]>;
+ def HasStdExtZvti8i32mm : Predicate<"Subtarget->hasStdExtZvti8i32mm()">,
+                           AssemblerPredicate<(all_of FeatureStdExtZvti8i32mm),
+                               "'Zvti8i32mm' (RISC-V Vector Matrix Extension Int8-Int32 Matrix Multiply)">;
+
++// Legacy CoreIntNPU extension, outside Zvt v0.5.
+ def FeatureStdExtZvti16i32mm
+     : RISCVExtension<0, 4, "RISC-V Vector Matrix Extension Int16-Int32 Matrix Multiply",
+                      [FeatureStdExtZvtbase]>;
+
+-def FeatureStdExtZvtf8f32mm
+-    : RISCVExtension<0, 4, "RISC-V Vector Matrix Extension FP8-FP32 Matrix Multiply",
+-                     [FeatureStdExtZvtbase]>;
+-def HasStdExtZvtf8f32mm : Predicate<"Subtarget->hasStdExtZvtf8f32mm()">,
+-                          AssemblerPredicate<(all_of FeatureStdExtZvtf8f32mm),
+-                              "'Zvtf8f32mm' (RISC-V Vector Matrix Extension FP8-FP32 Matrix Multiply)">;
+-
+-def FeatureStdExtZvtf16f32mm
+-    : RISCVExtension<0, 4, "RISC-V Vector Matrix Extension FP16-FP32 Matrix Multiply",
+-                     [FeatureStdExtZvtbase]>;
+-def HasStdExtZvtf16f32mm : Predicate<"Subtarget->hasStdExtZvtf16f32mm()">,
+-                           AssemblerPredicate<(all_of FeatureStdExtZvtf16f32mm),
+-                               "'Zvtf16f32mm' (RISC-V Vector Matrix Extension FP16-FP32 Matrix Multiply)">;
+-
+-def FeatureStdExtZvtf32f32mm
+-    : RISCVExtension<0, 4, "RISC-V Vector Matrix Extension FP32-FP32 Matrix Multiply",
+-                     [FeatureStdExtZvtbase]>;
+-def HasStdExtZvtf32f32mm : Predicate<"Subtarget->hasStdExtZvtf32f32mm()">,
+-                           AssemblerPredicate<(all_of FeatureStdExtZvtf32f32mm),
+-                               "'Zvtf32f32mm' (RISC-V Vector Matrix Extension FP32-FP32 Matrix Multiply)">;
+-
+-def HasZvtAnyFMM : Predicate<"Subtarget->hasStdExtZvtf16f32mm() || Subtarget->hasStdExtZvtf32f32mm()">,
+-                   AssemblerPredicate<(any_of FeatureStdExtZvtf16f32mm, FeatureStdExtZvtf32f32mm),
+-                       "either 'Zvtf16f32mm' or 'Zvtf32f32mm'">;
+-
+-def HasZvtAltFMM : Predicate<"Subtarget->hasStdExtZvtf8f32mm() || Subtarget->hasStdExtZvtf16f32mm()">,
+-                   AssemblerPredicate<(any_of FeatureStdExtZvtf8f32mm, FeatureStdExtZvtf16f32mm),
+-                       "either 'Zvtf8f32mm' or 'Zvtf16f32mm'">;
++def FeatureStdExtZvtofp8fmm
++    : RISCVExtension<0, 5, "RISC-V Vector Matrix Extension FP8-FP32 Matrix Multiply",
++                     [FeatureStdExtZvtbase, FeatureStdExtZvt8e, FeatureStdExtZve32f]>;
++def HasStdExtZvtofp8fmm : Predicate<"Subtarget->hasStdExtZvtofp8fmm()">,
++                          AssemblerPredicate<(all_of FeatureStdExtZvtofp8fmm),
++                              "'Zvtofp8fmm' (RISC-V Vector Matrix Extension FP8-FP32 Matrix Multiply)">;
++
++def FeatureStdExtZvtbf16fmm
++    : RISCVExtension<0, 5, "RISC-V Vector Matrix Extension BF16-FP32 Matrix Multiply",
++                     [FeatureStdExtZvtbase, FeatureStdExtZvt16e, FeatureStdExtZve32f]>;
++
++def FeatureStdExtZvtfp16fmm
++    : RISCVExtension<0, 5, "RISC-V Vector Matrix Extension FP16-FP32 Matrix Multiply",
++                     [FeatureStdExtZvtbase, FeatureStdExtZvt16e, FeatureStdExtZve32f]>;
++def HasStdExtZvtfp16fmm : Predicate<"Subtarget->hasStdExtZvtfp16fmm()">,
++                           AssemblerPredicate<(all_of FeatureStdExtZvtfp16fmm),
++                               "'Zvtfp16fmm' (RISC-V Vector Matrix Extension FP16-FP32 Matrix Multiply)">;
++
++def FeatureStdExtZvtfmm
++    : RISCVExtension<0, 5, "RISC-V Vector Matrix Extension FP32-FP32 Matrix Multiply",
++                     [FeatureStdExtZvtbase, FeatureStdExtZve32f]>;
++def HasStdExtZvtfmm : Predicate<"Subtarget->hasStdExtZvtfmm()">,
++                           AssemblerPredicate<(all_of FeatureStdExtZvtfmm),
++                               "'Zvtfmm' (RISC-V Vector Matrix Extension FP32-FP32 Matrix Multiply)">;
++
++def HasZvtAnyFMM : Predicate<"Subtarget->hasStdExtZvtofp8fmm() || Subtarget->hasStdExtZvtfp16fmm() || Subtarget->hasStdExtZvtfmm()">,
++                   AssemblerPredicate<(any_of FeatureStdExtZvtofp8fmm, FeatureStdExtZvtfp16fmm, FeatureStdExtZvtfmm),
++                       "'Zvtofp8fmm', 'Zvtfp16fmm' or 'Zvtfmm'">;
++
++def HasZvtAltFMM : Predicate<"Subtarget->hasStdExtZvtofp8fmm() || Subtarget->hasStdExtZvtbf16fmm()">,
++                   AssemblerPredicate<(any_of FeatureStdExtZvtofp8fmm, FeatureStdExtZvtbf16fmm),
++                       "either 'Zvtofp8fmm' or 'Zvtbf16fmm'">;
+
+ def HasZvtAnyIMM : Predicate<"Subtarget->hasStdExtZvti8i32mm() || Subtarget->hasStdExtZvti16i32mm()">,
+                    AssemblerPredicate<(any_of FeatureStdExtZvti8i32mm, FeatureStdExtZvti16i32mm),
+diff --git a/llvm/lib/Target/RISCV/RISCVInstrInfoZvt.td b/llvm/lib/Target/RISCV/RISCVInstrInfoZvt.td
+--- a/llvm/lib/Target/RISCV/RISCVInstrInfoZvt.td
++++ b/llvm/lib/Target/RISCV/RISCVInstrInfoZvt.td
+@@ -7,8 +7,8 @@
+ //===----------------------------------------------------------------------===//
+ //
+ // This file describes the instructions of the RISC-V Vector Matrix Extension
+-// (VME), i.e. the Zvt family of extensions, as defined by the draft spec v0.4
+-// (vme0_4). These instructions are not yet upstream; they are added here
++// (VME), i.e. the Zvt family of extensions, as defined by the draft spec v0.5
++// (84fd41f8c003). These instructions are not yet upstream; they are added here
+ // so the CoralNPU toolchain can assemble VME programs without raw .insn/.word
+ // directives.
+ //

@@ -3,6 +3,8 @@
 This document describes the direct codegen path in the CoreIntNPU compiler for
 the RISC-V **Zvt (Matrix)** extension.
 
+See [256-PE verification](pe256_verification.md) for the RTL and MPACT workflow.
+
 ## 1. Overview
 
 The Zvt path lowers contractions
@@ -22,7 +24,16 @@ IREE vectorizes the tiled loop nest into 2D `vector.contract` ops,
 `CoreIntNPUMatrixCodegen` (§2.3) fuses each contraction and its $K$-reduction
 loop into a Zvt inline-assembly microkernel.
 
-In hardware, the Zvt unit computes outer-product multiply-accumulates on
+For the 256-PE configuration select `+zvl256b`, `+zvtbase` and the
+corresponding multiply features. A fused single-accumulator contraction
+with signed INT8 or BF16 inputs can use one 32 by 32 tile. The emitter
+masks partial rows and columns, uses TK=1 for an uneven reduction, and
+drains INT32 or FP32 results. Larger problems can use multiple such
+contractions. Layouts that still require 16-row offsets, including
+narrowed outputs, use the vector fallback at this width.
+
+The following geometry describes the default VLEN=128 target.
+The Zvt unit computes outer-product multiply-accumulates on
 $16 \times 16$ tiles ($TM = 16, TN = 16$). Each instruction processes
 $TK \in \{1, 2, 4\}$ reduction steps at once: $TK = 1$ for FP32, up to
 $TK = 2$ for BF16 and INT16, and up to $TK = 4$ for INT8. The unit provides 16
@@ -254,7 +265,7 @@ converting to the LLVM dialect, `CoreIntNPUTargetBackend` runs its
 >    a contraction-level lowering would expand per $K$ step.
 > 3. The fused microkernel and seed/drain blocks use a fixed register assignment
 >    (`t0`–`t6`, `v0`–`v31`); unfused multiply blocks pin their operands to the
->    bases of slots 0, 1, 2, ... (`getZvtOperandBase`). Zvt v0.4 requires each
+>    bases of slots 0, 1, 2, ... (`getZvtOperandBase`). Zvt v0.5 requires each
 >    operand base to be LMUL-aligned and in the first $8 / K_{\max}$ registers
 >    of its 8-register group ($K_{\max} = 32 / \text{SEW}$).
 >
@@ -413,15 +424,15 @@ converting to the LLVM dialect, `CoreIntNPUTargetBackend` runs its
 
 ### 2.4. LLVM RISCV Backend
 
-The LLVM RISC-V backend adds Zvt v0.4 support via
-`llvm-project-0001-add-zvt-support.patch`:
+Apply `llvm-project-0001-add-zvt-support.patch` and the subsequent
+`llvm-project-0007-zvt-v05.patch` in order. The latter updates the
+extension versions, names and prerequisites for the supported subset of the
+[Zvt v0.5 draft](https://github.com/riscv/riscv-isa-manual/blob/84fd41f8c00363ac258005a29a288d79168168d8/src/unpriv/zvt.adoc).
 
-- **Extension Features** (`RISCVFeatures.td`): Defines `Zvtbase`, `Zvt8e`,
-  `Zvt16e`, `Zvt64e`, `Zvti8i32mm`, `Zvti16i32mm`, `Zvtf8f32mm`, `Zvtf16f32mm`,
-  and `Zvtf32f32mm`. By default, `CoreIntNPUTargetBackend` enables
-  `+zvtbase,+zvt8e,+zvt16e,+zvti8i32mm,+zvti16i32mm,+zvtf16f32mm,+zvtf32f32mm`
-  (`vtfmm.alt.tvv` is gated by `Zvtf16f32mm` or `Zvtf8f32mm`, and `vtmms.tvv`
-  and `vtmmu.tvv` by `Zvti8i32mm` or `Zvti16i32mm`).
+- `Zvtbase` requires `Zve32x`. `Zvti8i32mm` requires `Zvt8e`.
+  `Zvtbf16fmm` and `Zvtfp16fmm` require `Zvt16e` and `Zve32f`.
+  The assembler accepts `vtfmm.alt.tvv` with `Zvtbf16fmm` or `Zvtofp8fmm`.
+  `Zvti16i32mm` remains a legacy CoreIntNPU extension outside the draft.
 - **Instruction Registration** (`RISCVInstrInfoZvt.td`): Registers encodings,
   pseudos, and assembler parsing for `vtfmm.tvv`, `vtfmm.alt.tvv`, `vtmms.tvv`,
   `vtmmu.tvv`, `vtzero`, `vtmv.v.t`, `vtmv.t.v`, `msetmtype`, `msetmtypei`,
@@ -440,17 +451,17 @@ The LLVM RISC-V backend adds Zvt v0.4 support via
 
 | Linalg Operation                   | Input Type                                | Accumulator Type     | Extension                                        | Target Instruction / Path                    | Status                                                            |
 | :--------------------------------- | :---------------------------------------: | :------------------: | :----------------------------------------------: | :------------------------------------------: | :---------------------------------------------------------------: |
-| `matmul`, `batch_matmul`, `mmt4d`  | **FP32**                                  | **FP32**             | `+zvtf32f32mm`                                   | `vtfmm.tvv` (Zvt Hardware)                   | **Supported**                                                     |
-| `matmul`, `batch_matmul`, `mmt4d`  | **BF16**                                  | **FP32**             | `+zvtf16f32mm`                                   | `vtfmm.alt.tvv` (Zvt Hardware)               | **Supported**                                                     |
+| `matmul`, `batch_matmul`, `mmt4d`  | **FP32**                                  | **FP32**             | `+zvtfmm`                                   | `vtfmm.tvv` (Zvt Hardware)                   | **Supported**                                                     |
+| `matmul`, `batch_matmul`, `mmt4d`  | **BF16**                                  | **FP32**             | `+zvtbf16fmm`                                   | `vtfmm.alt.tvv` (Zvt Hardware)               | **Supported**                                                     |
 | `matmul`, `batch_matmul`, `mmt4d`  | **INT16**                                 | **INT32**            | `+zvti16i32mm`                                   | `vtmms.tvv` (Zvt Hardware)                   | **Supported**                                                     |
 | `matmul`, `batch_matmul`, `mmt4d`  | **INT8**                                  | **INT32**            | `+zvti8i32mm`                                    | `vtmms.tvv` (Zvt Hardware)                   | **Supported**                                                     |
 | `matmul`, `batch_matmul`, `mmt4d`  | **INT16**                                 | **INT16**            | `+m,+f,+zvl128b,+zve32f`                         | RVV Vector Path / Fallback                   | **Supported**                                                     |
 | `matmul`, `batch_matmul`, `mmt4d`  | **INT32**                                 | **INT32**            | `+m,+f,+zvl128b,+zve32f`                         | RVV Vector Path / Fallback                   | **Supported**                                                     |
-| `conv_2d_nhwc_hwcf` / spatial conv | **FP32** / **BF16** / **INT16** / **INT8** | **FP32** / **INT32** | `+zvtf32f32mm` / `+zvtf16f32mm` / `+zvti16i32mm` / `+zvti8i32mm` | `vtfmm.tvv` / `vtfmm.alt.tvv` / `vtmms.tvv`  | **Supported** (direct multi-reduction loop chain; IGEMM see §2.0) |
+| `conv_2d_nhwc_hwcf` / spatial conv | **FP32** / **BF16** / **INT16** / **INT8** | **FP32** / **INT32** | `+zvtfmm` / `+zvtbf16fmm` / `+zvti16i32mm` / `+zvti8i32mm` | `vtfmm.tvv` / `vtfmm.alt.tvv` / `vtmms.tvv`  | **Supported** (direct multi-reduction loop chain; IGEMM see §2.0) |
 
-Both compiler passes gate only on `+zvtbase`. The `Extension` column lists each
+The default 128-bit lowering gates on `+zvtbase`. The `Extension` column lists each
 multiply instruction's feature flag, though the assembler also accepts
-`vtfmm.tvv` under `+zvtf16f32mm`, `vtfmm.alt.tvv` under `+zvtf8f32mm`, and
+`vtfmm.tvv` under `+zvtfp16fmm`, `vtfmm.alt.tvv` under `+zvtofp8fmm`, and
 `vtmms.tvv` under either integer flag. If `+zvtbase` is enabled without an
 accepted multiply sub-extension, the inline assembler rejects the instruction
 rather than falling back. RTL gates `SEW=16` `vtmms.tvv` on `ZVTI16I32MM_ON`
@@ -650,6 +661,6 @@ python3 test_mmt4d.py --bazel
 - **Per-Precision Zvt Sub-Extension Gating (`TODO(zvt)`)**: Pre-HAL placement,
   DTCM tiling/footprint estimation, `CoreIntNPUMatrixCodegen`, and `iree-0006`
   currently gate only on `+zvtbase` (§3). Checking per-precision flags
-  (`+zvtf32f32mm`, `+zvtf16f32mm`, `+zvti16i32mm`, `+zvti8i32mm`) will let
+  (`+zvtfmm`, `+zvtbf16fmm`, `+zvti16i32mm`, `+zvti8i32mm`) will let
   partial-precision Zvt targets fall back to RVV in the compiler instead of
   failing inline assembly or trapping at RTL decode.
