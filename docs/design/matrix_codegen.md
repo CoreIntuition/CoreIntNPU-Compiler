@@ -32,6 +32,16 @@ drains INT32 or FP32 results. Larger problems can use multiple such
 contractions. Layouts that still require 16-row offsets, including
 narrowed outputs, use the vector fallback at this width.
 
+For a full 32 by 32 output tile with row-major A and B, a pair of
+matrix instructions consumes eight consecutive bytes from each row of A.
+When K is a multiple of eight for INT8 or four for BF16, a single
+`vlsseg8e8.v` or `vlsseg4e16.v` places the two groups in v16–v23.
+Whole-register moves interleave with B loads and place the fields in the
+alternating Zvt register groups. The A pointer advances eight bytes per
+pair. This preserves reduction order and requires no scratch buffer or
+change to the caller's layout. Masked tiles, unpaired reductions and
+transposed inputs keep the existing load sequence.
+
 The following geometry describes the default VLEN=128 target.
 The Zvt unit computes outer-product multiply-accumulates on
 $16 \times 16$ tiles ($TM = 16, TN = 16$). Each instruction processes

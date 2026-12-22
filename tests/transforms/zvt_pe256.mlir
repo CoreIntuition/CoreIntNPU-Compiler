@@ -4,6 +4,8 @@
 // RUN:   --iree-hal-dump-executable-files-to=%t.dir %s -o /dev/null
 // RUN: cat %t.dir/*.s | FileCheck %s
 // RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=OPS
+// RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=PAIRS
+// RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=ODD
 
 // A full 32x32 result occupies one wide tile. Check TM (32 << 10),
 // TN (32), and the absence of the old 2x2 register strip.
@@ -18,6 +20,13 @@
 // CHECK: vtmv.v.t
 // OPS-DAG: vtmms.tvv mt0
 // OPS-DAG: vtfmm.alt.tvv mt0
+// Stage two K groups per strided load. The second group starts at v20.
+// OPS-DAG: vlsseg8e8.v v16, (t0), t1
+// OPS-DAG: vmv1r.v v1, v20
+// OPS-DAG: vmv1r.v v7, v23
+// OPS-DAG: vlsseg4e16.v v16, (t0), t1
+// OPS-DAG: vmv2r.v v2, v20
+// OPS-DAG: vmv2r.v v6, v22
 
 func.func @gemm_i8(%a: tensor<32x64xi8>, %b: tensor<64x32xi8>) -> tensor<32x32xi32> {
   %z = arith.constant 0 : i32
@@ -43,4 +52,35 @@ func.func @gemm_strip(%a: tensor<64x256xi8>, %b: tensor<256x16xi8>) -> tensor<64
   %f = linalg.fill ins(%z : i32) outs(%e : tensor<64x16xi32>) -> tensor<64x16xi32>
   %mm = linalg.matmul ins(%a, %b : tensor<64x256xi8>, tensor<256x16xi8>) outs(%f : tensor<64x16xi32>) -> tensor<64x16xi32>
   return %mm : tensor<64x16xi32>
+}
+
+// A non-unrolled multiple of eight must advance by a complete pair.
+// PAIRS-LABEL: matmul_32x32x24_i8xi8xi32:
+// PAIRS: li t6, 3
+// PAIRS: vlsseg8e8.v v16, (t0), t1
+// PAIRS: vtmms.tvv mt0
+// PAIRS-NOT: vlsseg
+// PAIRS: vtmms.tvv mt0
+// PAIRS-NEXT: addi t0, t0, 8
+// PAIRS: bnez t6
+func.func @gemm_k24(%a: tensor<32x24xi8>, %b: tensor<24x32xi8>) -> tensor<32x32xi32> {
+  %z = arith.constant 0 : i32
+  %e = tensor.empty() : tensor<32x32xi32>
+  %f = linalg.fill ins(%z : i32) outs(%e : tensor<32x32xi32>) -> tensor<32x32xi32>
+  %mm = linalg.matmul ins(%a, %b : tensor<32x24xi8>, tensor<24x32xi8>) outs(%f : tensor<32x32xi32>) -> tensor<32x32xi32>
+  return %mm : tensor<32x32xi32>
+}
+
+// Three TK=4 groups cannot be paired without reading beyond the last row.
+// ODD-LABEL: matmul_32x32x12_i8xi8xi32:
+// ODD-NOT: vlsseg
+// ODD: vlse8.v v1, (t0), t1
+// ODD-NOT: vlsseg
+// ODD: vtmv.v.t
+func.func @gemm_k12(%a: tensor<32x12xi8>, %b: tensor<12x32xi8>) -> tensor<32x32xi32> {
+  %z = arith.constant 0 : i32
+  %e = tensor.empty() : tensor<32x32xi32>
+  %f = linalg.fill ins(%z : i32) outs(%e : tensor<32x32xi32>) -> tensor<32x32xi32>
+  %mm = linalg.matmul ins(%a, %b : tensor<32x12xi8>, tensor<12x32xi8>) outs(%f : tensor<32x32xi32>) -> tensor<32x32xi32>
+  return %mm : tensor<32x32xi32>
 }
