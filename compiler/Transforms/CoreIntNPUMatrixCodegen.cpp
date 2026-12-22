@@ -391,10 +391,27 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
     if (masked[i])
       fmt("li t6, {0}\n\tvmsltu.vx v{1}, v8, t6\n\t", i ? colsN : rowsM,
           maskReg[i]);
+  // On a full VLEN=256 tile each row of A contributes four bytes per
+  // multiply. Fetch two adjacent K groups with one strided segment load
+  // (8 x i8 or 4 x bf16). The fields occupy v16..v23, disjoint from both
+  // operands. Keep the original masks and loads for tails and other layouts.
+  bool pairRows = edge == 32 && !contigA && contigB && numTilesM == 1 &&
+                  numTilesN == 1 && !masked[0] && !masked[1] &&
+                  tk * inBytes == 4 && numKSteps % (2 * tk) == 0;
+  if (pairRows && step == tk) step = 2 * tk;
   if (numKSteps > step) fmt("li t6, {0}\n\t1:\n\t", numKSteps / step);
   for (int64_t s = 0; s < step; ++s) {
     int64_t kk = s % tk;
     for (auto [i, o] : llvm::enumerate(ab)) {
+      if (pairRows && i == 0) {
+        if (s % (2 * tk) == 0)
+          fmt("vlsseg{0}e{1}.v v16, (t0), t1\n\t", 2 * tk, inBytes * 8);
+        // Zvt takes alternating register groups. Interleave the field
+        // moves with the contiguous B loads, preserving reduction order.
+        fmt("vmv{0}r.v v{1}, v{2}\n\t", inBytes, vReg(o.slots[0], kk),
+            16 + (s % (2 * tk)) * inBytes);
+        continue;
+      }
       if (masked[0] && masked[1]) fmt("vmv1r.v v0, v{0}\n\t", maskReg[i]);
       for (int64_t t = 0; t < o.tiles; t += tStep(o)) {
         if (o.tiles > 2 && t > 0)
@@ -415,10 +432,15 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
               (m * numTilesN + n) * 4, vReg(ab[0].slots[m], 0),
               vReg(ab[1].slots[n], 0));
     if (s + 1 < numKSteps)
-      for (Opnd& o : ab)
+      for (Opnd& o : ab) {
+        if (pairRows && !o.contig) {
+          if ((s + 1) % (2 * tk) == 0) asmStr += "addi t0, t0, 8\n\t";
+          continue;
+        }
         for (int64_t t = 0; t < (o.tiles == 2 && tStep(o) == 1 ? 2 : 1); ++t)
           fmt("add{0} {1}, {1}, {2}\n\t", o.contig ? "" : "i", o.p[t],
               o.contig ? o.s : std::to_string(inBytes));
+      }
   }
   if (numKSteps > step) asmStr += "addi t6, t6, -1\n\tbnez t6, 1b\n\t";
   if (dst)
