@@ -32,6 +32,15 @@ drains INT32 or FP32 results. Larger problems can use multiple such
 contractions. Layouts that still require 16-row offsets, including
 narrowed outputs, use the vector fallback at this width.
 
+For VLEN=256 the tiler can combine adjacent 32 by 32 outputs into a
+32 by 64 strip. This requires a matmul with a contiguous B row, M divisible
+by 32, N divisible by 64, K divisible by eight, and a supported INT8 or
+BF16 multiply. The tiler skips fused Linalg consumers and can shrink the
+strip to fit the memory budget. The direct 32-bit drain uses mt0 and mt4
+and offsets the second tile by 128 bytes. Each A group feeds both
+accumulators. A two-register INT8 load or four-register BF16 load supplies
+both B halves. The input and output layouts are unchanged.
+
 For a full 32 by 32 output tile with row-major A and B, a pair of
 matrix instructions consumes eight consecutive bytes from each row of A.
 When K is a multiple of eight for INT8 or four for BF16, a single

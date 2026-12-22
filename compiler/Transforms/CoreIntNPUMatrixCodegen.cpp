@@ -151,9 +151,10 @@ bool hasZvtElementTypes(vector::ContractionOp op) {
       getElementTypeOrSelf(op.getAccType()));
 }
 
-// The accumulator shapes are those of isZvtAccumulatorShape, which the DTCM
-// footprint model uses too. Caller must check hasZvtElementTypes(op).
-bool isSupportedMatrixContraction(vector::ContractionOp op, bool& swap) {
+// The extra wide pair drains directly into the result. Shapes that may
+// require scratch must also be handled by the DTCM footprint model.
+bool isSupportedMatrixContraction(vector::ContractionOp op, bool& swap,
+                                  int64_t vlen) {
   auto accTy = dyn_cast<VectorType>(op.getAccType());
   if (!accTy || (accTy.getRank() != 1 && accTy.getRank() != 2) ||
       accTy.isScalable())
@@ -167,7 +168,8 @@ bool isSupportedMatrixContraction(vector::ContractionOp op, bool& swap) {
   Value lhs = swap ? op.getRhs() : op.getLhs();
   Value rhs = swap ? op.getLhs() : op.getRhs();
   int64_t m = rank1 ? 1 : accTy.getDimSize(0), n = accTy.getShape().back();
-  if (!isZvtAccumulatorShape(m, n, rank1, swap) ||
+  bool widePair = vlen == 256 && m == 32 && n == 64 && !swap;
+  if ((!widePair && !isZvtAccumulatorShape(m, n, rank1, swap)) ||
       cast<VectorType>(lhs.getType()).getNumElements() != m ||
       cast<VectorType>(rhs.getType()).getNumElements() != n)
     return false;
@@ -289,7 +291,8 @@ std::string emitTileRowsAsm(int64_t numTilesM, int64_t numTilesN,
             m ? llvm::formatv("slli t4, t5, 4\n\tadd t4, {0}, t4\n\t", ptrReg)
               : llvm::formatv("mv t4, {0}\n\t", ptrReg);
       if (n)
-        asmStr += llvm::formatv("addi t4, t4, {0}\n\t", n * (isBF16 ? 32 : 64));
+        asmStr +=
+            llvm::formatv("addi t4, t4, {0}\n\t", n * edge * (isBF16 ? 2 : 4));
       if (iters == unroll)
         asmStr += llvm::formatv("{0}{1}", lui[t], body);
       else
@@ -396,7 +399,7 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
   // (8 x i8 or 4 x bf16). The fields occupy v16..v23, disjoint from both
   // operands. Keep the original masks and loads for tails and other layouts.
   bool pairRows = edge == 32 && !contigA && contigB && numTilesM == 1 &&
-                  numTilesN == 1 && !masked[0] && !masked[1] &&
+                  numTilesN <= 2 && !masked[0] && !masked[1] &&
                   tk * inBytes == 4 && numKSteps % (2 * tk) == 0;
   if (pairRows && step == tk) step = 2 * tk;
   if (numKSteps > step) fmt("li t6, {0}\n\t1:\n\t", numKSteps / step);
@@ -1138,11 +1141,12 @@ struct CoreIntNPUMatrixCodegenPass
 
     SmallVector<vector::ContractionOp> contracts;
     funcOp.walk([&](vector::ContractionOp op) { contracts.push_back(op); });
+    const int64_t vlen = getVlenFromTargetFeatures(funcOp).value_or(128);
     for (vector::ContractionOp contractOp : contracts) {
       // Contractions of non-Zvt element types are never lowered to Zvt.
       if (!hasZvtElementTypes(contractOp)) continue;
       bool swap = false;
-      if (!isSupportedMatrixContraction(contractOp, swap)) {
+      if (!isSupportedMatrixContraction(contractOp, swap, vlen)) {
         recordMissed(contractOp, "unsupported contraction shape or layout");
         continue;
       }
@@ -1198,7 +1202,6 @@ struct CoreIntNPUMatrixCodegenPass
           root->getResult(0), root->getBlock(),
           hasCoreIntNPUTargetFeature(funcOp, "+zvfbfmin") && rowsM % 4 == 0);
 
-      const int64_t vlen = getVlenFromTargetFeatures(funcOp).value_or(128);
       const int64_t edge = vlen / 8;
       int64_t numTilesM = llvm::divideCeil(rowsM, edge);
       int64_t numTilesN = llvm::divideCeil(colsN, edge);
@@ -1237,11 +1240,13 @@ struct CoreIntNPUMatrixCodegenPass
           fuse = hoistAddr(lhs, forOp) && hoistAddr(rhs, forOp);
         }
       }
-      // The strip, unfused and narrowing paths below use 16-row offsets.
-      // Only use the wide register layout for a single fused accumulator.
+      // Two wide accumulators share A only with full K groups and a
+      // contiguous B row. All other wide strips need different offsets.
+      bool widePair =
+          rowsM == 32 && colsN == 64 && kB == 1 && kTripCount % 8 == 0;
       if (vlen != 128 &&
           !(vlen == 256 && fuse && loopChain.size() == 1 && c &&
-            numTilesM == 1 && numTilesN == 1 &&
+            numTilesM == 1 && (numTilesN == 1 || widePair) &&
             getElementTypeOrSelf(c.base) == accTy.getElementType() &&
             ((inputElTy.isBF16() &&
               hasCoreIntNPUTargetFeature(funcOp, "+zvtbf16fmm")) ||

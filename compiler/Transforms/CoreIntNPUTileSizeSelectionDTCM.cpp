@@ -392,12 +392,27 @@ bool setZvtVectorSizes(const DTCMRoot &root,
       : ranges[n] % 12 == 0                                       ? 12
                                                                   : 8;
   if (nTile == 16 && ranges[m] % 64 == 0) mTile = 64;
-  // Wide Zvt lowering uses a single 32x32 accumulator. Split 64-element
-  // strips here to avoid expanding them into oversized RVV code.
+  // A full wide matmul can reuse one A panel across two adjacent N
+  // tiles. Keep the single-accumulator layout for tails and strided B.
   auto func = linalgOp->getParentOfType<FunctionOpInterface>();
   if (func && getVlenFromTargetFeatures(func).value_or(128) == 256) {
     mTile = std::min<int64_t>(mTile, 32);
     nTile = std::min<int64_t>(nTile, 32);
+    if (isa<linalg::MatmulOp>(root.op) && ranges[m] % 32 == 0 &&
+        ranges[n] % 64 == 0 && ranges[root.reductionLoops.front()] % 8 == 0) {
+      Type elem = getElementTypeOrSelf(linalgOp.getDpsInputOperand(0)->get());
+      auto rhsMap = linalgOp.getIndexingMapsArray()[1];
+      bool supported =
+          (elem.isInteger(8) &&
+           hasCoreIntNPUTargetFeature(func, "+zvti8i32mm")) ||
+          (elem.isBF16() && hasCoreIntNPUTargetFeature(func, "+zvtbf16fmm"));
+      if (supported && rhsMap.getNumResults() == 2 &&
+          llvm::none_of(
+              root.op->getUsers(),
+              [](Operation *user) { return isa<linalg::LinalgOp>(user); }) &&
+          rhsMap.getResult(1) == getAffineDimExpr(n, func.getContext()))
+        nTile = 64;
+    }
   }
   // The smallest DTCM tile that the search reaches with these vector tiles: it
   // does not split K (Zvt streams it), it does not shrink the parallel loops

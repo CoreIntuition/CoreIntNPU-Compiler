@@ -6,6 +6,7 @@
 // RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=OPS
 // RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=PAIRS
 // RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=ODD
+// RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=REUSE
 
 // A full 32x32 result occupies one wide tile. Check TM (32 << 10),
 // TN (32), and the absence of the old 2x2 register strip.
@@ -83,4 +84,25 @@ func.func @gemm_k12(%a: tensor<32x12xi8>, %b: tensor<12x32xi8>) -> tensor<32x32x
   %f = linalg.fill ins(%z : i32) outs(%e : tensor<32x32xi32>) -> tensor<32x32xi32>
   %mm = linalg.matmul ins(%a, %b : tensor<32x12xi8>, tensor<12x32xi8>) outs(%f : tensor<32x32xi32>) -> tensor<32x32xi32>
   return %mm : tensor<32x32xi32>
+}
+
+// Share A between two adjacent N tiles. Each B load covers both tiles.
+// REUSE-DAG: vl2r{{(e8)?}}.v v8, (t2)
+// REUSE-DAG: vtmms.tvv mt4, v1, v9
+// REUSE-DAG: vl4re16.v v8, (t2)
+// REUSE-DAG: vtfmm.alt.tvv mt4, v2, v10
+// REUSE-DAG: addi t4, t4, 128
+func.func @reuse_i8(%a: tensor<32x64xi8>, %b: tensor<64x64xi8>) -> tensor<32x64xi32> {
+  %z = arith.constant 0 : i32
+  %e = tensor.empty() : tensor<32x64xi32>
+  %f = linalg.fill ins(%z : i32) outs(%e : tensor<32x64xi32>) -> tensor<32x64xi32>
+  %mm = linalg.matmul ins(%a, %b : tensor<32x64xi8>, tensor<64x64xi8>) outs(%f : tensor<32x64xi32>) -> tensor<32x64xi32>
+  return %mm : tensor<32x64xi32>
+}
+func.func @reuse_bf16(%a: tensor<32x64xbf16>, %b: tensor<64x64xbf16>) -> tensor<32x64xf32> {
+  %z = arith.constant 0.0 : f32
+  %e = tensor.empty() : tensor<32x64xf32>
+  %f = linalg.fill ins(%z : f32) outs(%e : tensor<32x64xf32>) -> tensor<32x64xf32>
+  %mm = linalg.matmul ins(%a, %b : tensor<32x64xbf16>, tensor<64x64xbf16>) outs(%f : tensor<32x64xf32>) -> tensor<32x64xf32>
+  return %mm : tensor<32x64xf32>
 }
