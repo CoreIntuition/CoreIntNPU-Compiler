@@ -392,12 +392,43 @@ bool setZvtVectorSizes(const DTCMRoot &root,
       : ranges[n] % 12 == 0                                       ? 12
                                                                   : 8;
   if (nTile == 16 && ranges[m] % 64 == 0) mTile = 64;
-  // Wide Zvt lowering uses a single 32x32 accumulator. Split 64-element
-  // strips here to avoid expanding them into oversized RVV code.
+  // Share A across adjacent N tiles and B across adjacent M tiles.
+  // Keep the single-accumulator layout for tails and strided B.
   auto func = linalgOp->getParentOfType<FunctionOpInterface>();
   if (func && getVlenFromTargetFeatures(func).value_or(128) == 256) {
     mTile = std::min<int64_t>(mTile, 32);
     nTile = std::min<int64_t>(nTile, 32);
+    if (isa<linalg::MatmulOp>(root.op) && ranges[m] % 32 == 0 &&
+        ranges[n] % 64 == 0 && ranges[root.reductionLoops.front()] % 8 == 0) {
+      Type elem = getElementTypeOrSelf(linalgOp.getDpsInputOperand(0)->get());
+      auto rhsMap = linalgOp.getIndexingMapsArray()[1];
+      bool supported =
+          (elem.isInteger(8) &&
+           hasCoreIntNPUTargetFeature(func, "+zvti8i32mm")) ||
+          (elem.isBF16() && hasCoreIntNPUTargetFeature(func, "+zvtbf16fmm"));
+      if (supported && rhsMap.getNumResults() == 2 &&
+          llvm::none_of(
+              root.op->getUsers(),
+              [&](Operation *user) {
+                if (!isa<linalg::LinalgOp>(user)) return false;
+                // Only combine tiles if the epilogue can drain directly.
+                auto op = dyn_cast<linalg::GenericOp>(user);
+                if (!op || !elem.isInteger(8) || !root.op->hasOneUse() ||
+                    op.getNumDpsInputs() != 1 || op.getNumDpsInits() != 1 ||
+                    op.getNumReductionLoops() != 0 ||
+                    !llvm::all_of(op.getIndexingMapsArray(), [](AffineMap map) {
+                      return map.isIdentity();
+                    }))
+                  return true;
+                Block &body = op.getRegion().front();
+                return matchZvtRequantize(body.getArgument(0)) !=
+                       body.getTerminator()->getOperand(0);
+              }) &&
+          rhsMap.getResult(1) == getAffineDimExpr(n, func.getContext())) {
+        nTile = 64;
+        if (ranges[m] % 64 == 0) mTile = 64;
+      }
+    }
   }
   // The smallest DTCM tile that the search reaches with these vector tiles: it
   // does not split K (Zvt streams it), it does not shrink the parallel loops
@@ -409,7 +440,7 @@ bool setZvtVectorSizes(const DTCMRoot &root,
   SmallVector<int64_t> zvtSizes(vectorParallelSizes);
   SmallVector<int64_t> zvtReductionSizes(vectorReductionSizes);
   for (unsigned k : root.reductionLoops) zvtReductionSizes[k] = 1;
-  // Halve the Zvt tile until its DTCM tile fits: N first down to 32 columns,
+  // Shrink a quad to a pair first. Then halve N down to 32 columns,
   // then M down to 16 rows, then N down to 16 columns.
   while (true) {
     zvtSizes[n] = nTile < ranges[n] ? nTile : 0;
@@ -425,7 +456,10 @@ bool setZvtVectorSizes(const DTCMRoot &root,
       break;
     }
     if (mTile <= 16 && nTile <= 16) return false;
-    (nTile > 32 || (mTile <= 16 && nTile == 32) ? nTile : mTile) /= 2;
+    if (mTile == 64 && nTile == 64)
+      mTile = 32;
+    else
+      (nTile > 32 || (mTile <= 16 && nTile == 32) ? nTile : mTile) /= 2;
   }
   vectorParallelSizes[n] = zvtSizes[n];
   vectorParallelSizes[m] = zvtSizes[m];

@@ -151,9 +151,10 @@ bool hasZvtElementTypes(vector::ContractionOp op) {
       getElementTypeOrSelf(op.getAccType()));
 }
 
-// The accumulator shapes are those of isZvtAccumulatorShape, which the DTCM
-// footprint model uses too. Caller must check hasZvtElementTypes(op).
-bool isSupportedMatrixContraction(vector::ContractionOp op, bool& swap) {
+// The extra wide pair drains directly into the result. Shapes that may
+// require scratch must also be handled by the DTCM footprint model.
+bool isSupportedMatrixContraction(vector::ContractionOp op, bool& swap,
+                                  int64_t vlen) {
   auto accTy = dyn_cast<VectorType>(op.getAccType());
   if (!accTy || (accTy.getRank() != 1 && accTy.getRank() != 2) ||
       accTy.isScalable())
@@ -167,7 +168,8 @@ bool isSupportedMatrixContraction(vector::ContractionOp op, bool& swap) {
   Value lhs = swap ? op.getRhs() : op.getLhs();
   Value rhs = swap ? op.getLhs() : op.getRhs();
   int64_t m = rank1 ? 1 : accTy.getDimSize(0), n = accTy.getShape().back();
-  if (!isZvtAccumulatorShape(m, n, rank1, swap) ||
+  bool widePair = vlen == 256 && (m == 32 || m == 64) && n == 64 && !swap;
+  if ((!widePair && !isZvtAccumulatorShape(m, n, rank1, swap)) ||
       cast<VectorType>(lhs.getType()).getNumElements() != m ||
       cast<VectorType>(rhs.getType()).getNumElements() != n)
     return false;
@@ -241,6 +243,70 @@ std::string emitTileConfigAsm(Type elTy = {}, int64_t tk = 1, int64_t tn = 16,
       (edge << 10) | (tk << 5) | w, w == 3 ? 256 : (w == 2 ? 265 : 18), tn);
 }
 
+// Drain four rows at a time. Add the bias in i32 before narrowing to
+// preserve wrapping addi at INT32_MAX. VXRM=RDN implements arithmetic shift;
+// saturating twice gives exactly the signed i8 clamp. Restore VXRM/VXSAT.
+std::string emitRequantizedRows(int64_t tilesM, int64_t tilesN, StringRef ptr,
+                                StringRef stride) {
+  std::string code = "csrrwi t2, vcsr, 4\n\t";
+  auto emit = [&](const char* f, auto... args) {
+    code += llvm::formatv(f, args...).str();
+  };
+  for (int m = 0; m < tilesM; ++m) {
+    for (int n = 0; n < tilesN; ++n) {
+      int tile = m * tilesN + n;
+      emit("lui t0, {0}\n\taddi t4, {1}, {2}\n\t", tile << 17, ptr, n * 32);
+      if (m) emit("slli t3, {0}, 5\n\tadd t4, t4, t3\n\t", stride);
+      code += "li t1, 8\n\t2:\n\t";
+      code += emitTileConfigAsm({}, 1, 32, 32);
+      for (int i = 0; i < 4; ++i)
+        emit("vtmv.v.t v{0}, t0\n\taddi t0, t0, 1\n\t", i * 4);
+      for (int i = 0; i < 4; ++i) emit("vadd.vi v{0}, v{0}, 2\n\t", i * 4);
+      code += "vsetvli zero, zero, e16, m2, ta, ma\n\t";
+      for (int i = 0; i < 4; ++i)
+        emit("vnclip.wi v{0}, v{1}, 2\n\t", 16 + i * 2, i * 4);
+      code += "vsetvli zero, zero, e8, m1, ta, ma\n\t";
+      for (int i = 0; i < 4; ++i)
+        emit(
+            "vnclip.wi v{0}, v{1}, 0\n\tvse8.v v{0}, (t4)\n\t"
+            "add t4, t4, {2}\n\t",
+            i, 16 + i * 2, stride);
+      code += "addi t1, t1, -1\n\tbnez t1, 2b\n\t";
+    }
+  }
+  return code + "csrw vcsr, t2\n\t";
+}
+
+// Two adjacent 32-column tiles form one 256-byte row of i32. Read
+// corresponding halves into consecutive register groups for one store.
+std::string emitWideRows(int64_t tilesM, StringRef ptr) {
+  std::string code = emitTileConfigAsm({}, 1, 32, 32);
+  code += llvm::formatv("mv t4, {0}\n\t", ptr);
+  for (int m = 0; m < tilesM; ++m) {
+    code += llvm::formatv("lui t0, {0}\n\tlui t1, {1}\n\tli t2, 8\n\t2:\n\t",
+                          m << 18, (m << 18) + (1 << 17));
+    for (int i = 0; i < 4; ++i)
+      code += llvm::formatv(
+          "vtmv.v.t v{0}, t0\n\tvtmv.v.t v{1}, t1\n\t"
+          "addi t0, t0, 1\n\taddi t1, t1, 1\n\t"
+          "vs8r.v v{0}, (t4)\n\taddi t4, t4, 256\n\t",
+          i * 8, i * 8 + 4);
+    code += "addi t2, t2, -1\n\tbnez t2, 2b\n\t";
+  }
+  return code;
+}
+
+// Prove contiguity from the actual buffer layout, including subviews.
+// A 64-column vector tile by itself says nothing about the row pitch.
+bool hasDense64Rows(const TileAddr& addr) {
+  if (!addr || addr.rowStep != 1) return false;
+  auto ty = cast<MemRefType>(addr.base.getType());
+  SmallVector<int64_t> strides;
+  int64_t offset;
+  return succeeded(ty.getStridesAndOffset(strides, offset)) &&
+         strides.size() >= 2 && strides.end()[-2] == 64 && strides.back() == 1;
+}
+
 // Drains accumulator tiles mt0..mt12 to memory via vtmv.v.t + vse32.v (for a
 // bf16 `outElTy`, vfncvtbf16.f.f.w + vse16.v, 4 rows at a time) or, with a null
 // `outElTy`, seeds them from memory via vle32.v + vtmv.t.v.
@@ -249,6 +315,8 @@ std::string emitTileConfigAsm(Type elTy = {}, int64_t tk = 1, int64_t tn = 16,
 std::string emitTileRowsAsm(int64_t numTilesM, int64_t numTilesN,
                             StringRef ptrReg, StringRef strideReg, Type outElTy,
                             int64_t rowsM, int64_t colsN, int64_t edge = 16) {
+  if (edge == 32 && outElTy && outElTy.isInteger(8))
+    return emitRequantizedRows(numTilesM, numTilesN, ptrReg, strideReg);
   bool isBF16 = outElTy && outElTy.isBF16();
   int64_t tn = std::min(colsN, edge);
   std::string asmStr = (isBF16 ? llvm::formatv("li t1, {0}\n\t", tn).str()
@@ -285,11 +353,13 @@ std::string emitTileRowsAsm(int64_t numTilesM, int64_t numTilesN,
     for (int64_t n = 0; n < numTilesN; ++n) {
       int64_t t = m * numTilesN + n;
       if (!m || numTilesN > 1)
-        asmStr +=
-            m ? llvm::formatv("slli t4, t5, 4\n\tadd t4, {0}, t4\n\t", ptrReg)
-              : llvm::formatv("mv t4, {0}\n\t", ptrReg);
+        asmStr += m ? llvm::formatv("slli t4, t5, {1}\n\tadd t4, {0}, t4\n\t",
+                                    ptrReg, edge == 32 ? 5 : 4)
+                          .str()
+                    : llvm::formatv("mv t4, {0}\n\t", ptrReg).str();
       if (n)
-        asmStr += llvm::formatv("addi t4, t4, {0}\n\t", n * (isBF16 ? 32 : 64));
+        asmStr +=
+            llvm::formatv("addi t4, t4, {0}\n\t", n * edge * (isBF16 ? 2 : 4));
       if (iters == unroll)
         asmStr += llvm::formatv("{0}{1}", lui[t], body);
       else
@@ -316,6 +386,41 @@ std::string emitTileZeroAsm(int64_t numTilesM, int64_t numTilesN,
 // their 8-register group (KMAX = 4 / inBytes), so slot pairs share a group.
 int64_t getZvtOperandBase(int64_t slot, int64_t inBytes) {
   return 8 * (slot / 2) + (slot % 2) * inBytes;
+}
+
+// Each dense group fills eight registers per input. Alternate between
+// (v24, v8) and (v16, v0) to load the next pair while the current four
+// products issue. Peel the last pair so we never read beyond K.
+std::string emitDenseQuad(Type inputElTy, int64_t groups) {
+  assert(groups >= 2 && groups % 2 == 0);
+  int64_t bits = inputElTy.getIntOrFloatBitWidth();
+  int64_t width = bits / 8;
+  std::string code;
+  auto load = [&](int reg, int ptr) {
+    code += llvm::formatv("vl8re{0}.v v{1}, (t{2})\n\taddi t{2}, t{2}, 256\n\t",
+                          bits, reg, ptr);
+  };
+  auto product = [&](int bank, bool next) {
+    int a = 24 - 8 * bank, b = 8 - 8 * bank;
+    for (int tile = 0; tile < 4; ++tile) {
+      code += llvm::formatv("{0} mt{1}, v{2}, v{3}\n\t",
+                            getZvtMatmulMnemonic(inputElTy), 4 * tile,
+                            a + (tile / 2) * width, b + (tile % 2) * width);
+      if (next && tile == 0) load(16 + 8 * bank, 0);
+      if (next && tile == 2) load(8 * bank, 2);
+    }
+  };
+  load(24, 0);
+  load(8, 2);
+  if (groups > 2) {
+    code += llvm::formatv("li t6, {0}\n\t1:\n\t", groups / 2 - 1);
+    product(0, true);
+    product(1, true);
+    code += "addi t6, t6, -1\n\tbnez t6, 1b\n\t";
+  }
+  product(0, true);
+  product(1, false);
+  return code;
 }
 
 // `contigA`: k indexes the rows of A, so each K step loads a contiguous row;
@@ -362,6 +467,9 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
               contigA && numTilesM > 1 ? 7 : 6, 4, 5},
              "t1"},
             {contigB, numTilesN, {"t2", "t4", "t5"}, {2, 3, 4, 5}, "t3"}};
+  // Keep the two A operands in alternating registers of v0..v7.
+  // v8..v15 hold both B groups, leaving v16..v31 for segment loads.
+  if (edge == 32 && !contigA && numTilesM == 2) ab[0].slots[1] = 0;
   auto vReg = [&](int64_t s, int64_t kk) {
     return getZvtOperandBase(s, inBytes) + kk * (8 / tk);
   };
@@ -372,7 +480,9 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
     asmStr += llvm::formatv(f, args...).str();
   };
   for (Opnd& o : ab)
-    if (o.tiles == 2 && tStep(o) == 1)
+    if (edge == 32 && o.tiles == 2 && !o.contig)
+      fmt("slli t5, t1, 5\n\tadd t5, t0, t5\n\t");
+    else if (o.tiles == 2 && tStep(o) == 1)
       fmt(o.contig ? "addi {0}, {1}, {2}\n\t"
                    : "slli {0}, {2}, 4\n\tadd {0}, {1}, {0}\n\t",
           o.p[1], o.p[0], o.contig ? std::to_string(16 * inBytes) : o.s);
@@ -393,57 +503,84 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
           maskReg[i]);
   // On a full VLEN=256 tile each row of A contributes four bytes per
   // multiply. Fetch two adjacent K groups with one strided segment load
-  // (8 x i8 or 4 x bf16). The fields occupy v16..v23, disjoint from both
+  // (8 x i8 or 4 x bf16). The fields occupy v16..v31, disjoint from both
   // operands. Keep the original masks and loads for tails and other layouts.
-  bool pairRows = edge == 32 && !contigA && contigB && numTilesM == 1 &&
-                  numTilesN == 1 && !masked[0] && !masked[1] &&
+  bool pairRows = edge == 32 && !contigA && contigB && numTilesM <= 2 &&
+                  numTilesN <= 2 && !masked[0] && !masked[1] &&
                   tk * inBytes == 4 && numKSteps % (2 * tk) == 0;
-  if (pairRows && step == tk) step = 2 * tk;
-  if (numKSteps > step) fmt("li t6, {0}\n\t1:\n\t", numKSteps / step);
-  for (int64_t s = 0; s < step; ++s) {
-    int64_t kk = s % tk;
-    for (auto [i, o] : llvm::enumerate(ab)) {
-      if (pairRows && i == 0) {
-        if (s % (2 * tk) == 0)
-          fmt("vlsseg{0}e{1}.v v16, (t0), t1\n\t", 2 * tk, inBytes * 8);
-        // Zvt takes alternating register groups. Interleave the field
-        // moves with the contiguous B loads, preserving reduction order.
-        fmt("vmv{0}r.v v{1}, v{2}\n\t", inBytes, vReg(o.slots[0], kk),
-            16 + (s % (2 * tk)) * inBytes);
-        continue;
-      }
-      if (masked[0] && masked[1]) fmt("vmv1r.v v0, v{0}\n\t", maskReg[i]);
-      for (int64_t t = 0; t < o.tiles; t += tStep(o)) {
-        if (o.tiles > 2 && t > 0)
-          fmt("add{0} {1}, {2}, {3}\n\t", o.contig ? "i" : "", o.p[1],
-              o.contig || t == 1 ? o.p[0] : o.p[1],
-              o.contig ? std::to_string(16 * inBytes * t) : o.p[2]);
-        fmt("vl{0}e{1}.v v{2}, ({3}){4}{5}\n\t",
-            tStep(o) == 2 ? std::to_string(2 * inBytes) + "r"
-                          : (o.contig ? "" : "s"),
-            inBytes * 8, vReg(o.slots[t], kk), o.p[std::min<int64_t>(t, 1)],
-            o.contig ? "" : std::string(", ") + o.s, masked[i] ? ", v0.t" : "");
-      }
-    }
-    if (kk + 1 == tk)
-      for (int64_t m = 0; m < numTilesM; ++m)
-        for (int64_t n = 0; n < numTilesN; ++n)
-          fmt("{0} mt{1}, v{2}, v{3}\n\t", getZvtMatmulMnemonic(inputElTy),
-              (m * numTilesN + n) * 4, vReg(ab[0].slots[m], 0),
-              vReg(ab[1].slots[n], 0));
-    if (s + 1 < numKSteps)
-      for (Opnd& o : ab) {
-        if (pairRows && !o.contig) {
-          if ((s + 1) % (2 * tk) == 0) asmStr += "addi t0, t0, 8\n\t";
+  // A full contiguous group for two tiles always fills eight registers.
+  // Keep the per-K-step load path for wider or dynamic row pitches.
+  bool grouped[] = {edge == 32 && contigA && numTilesM == 2 &&
+                        tk * inBytes == 4 && hasDense64Rows(lhs),
+                    edge == 32 && contigB && numTilesN == 2 &&
+                        tk * inBytes == 4 && hasDense64Rows(rhs)};
+  if (grouped[0] && grouped[1]) {
+    asmStr += emitDenseQuad(inputElTy, numKSteps / tk);
+  } else {
+    if (pairRows && step == tk) step = 2 * tk;
+    if (numKSteps > step) fmt("li t6, {0}\n\t1:\n\t", numKSteps / step);
+    for (int64_t s = 0; s < step; ++s) {
+      int64_t kk = s % tk;
+      for (auto [i, o] : llvm::enumerate(ab)) {
+        if (grouped[i]) {
+          if (kk == 0)
+            fmt("vl8re{0}.v v{1}, ({2})\n\t", inBytes * 8, vReg(o.slots[0], 0),
+                o.p[0]);
           continue;
         }
-        for (int64_t t = 0; t < (o.tiles == 2 && tStep(o) == 1 ? 2 : 1); ++t)
-          fmt("add{0} {1}, {1}, {2}\n\t", o.contig ? "" : "i", o.p[t],
-              o.contig ? o.s : std::to_string(inBytes));
+        if (pairRows && i == 0) {
+          if (s % (2 * tk) == 0)
+            for (int64_t t = 0; t < o.tiles; ++t)
+              fmt("vlsseg{0}e{1}.v v{2}, ({3}), t1\n\t", 2 * tk, inBytes * 8,
+                  16 + t * 8, o.p[t]);
+          for (int64_t t = 0; t < o.tiles; ++t)
+            fmt("vmv{0}r.v v{1}, v{2}\n\t", inBytes, vReg(o.slots[t], kk),
+                16 + t * 8 + (s % (2 * tk)) * inBytes);
+          continue;
+        }
+        if (masked[0] && masked[1]) fmt("vmv1r.v v0, v{0}\n\t", maskReg[i]);
+        for (int64_t t = 0; t < o.tiles; t += tStep(o)) {
+          if (o.tiles > 2 && t > 0)
+            fmt("add{0} {1}, {2}, {3}\n\t", o.contig ? "i" : "", o.p[1],
+                o.contig || t == 1 ? o.p[0] : o.p[1],
+                o.contig ? std::to_string(16 * inBytes * t) : o.p[2]);
+          fmt("vl{0}e{1}.v v{2}, ({3}){4}{5}\n\t",
+              tStep(o) == 2 ? std::to_string(2 * inBytes) + "r"
+                            : (o.contig ? "" : "s"),
+              inBytes * 8, vReg(o.slots[t], kk), o.p[std::min<int64_t>(t, 1)],
+              o.contig ? "" : std::string(", ") + o.s,
+              masked[i] ? ", v0.t" : "");
+        }
       }
+      if (kk + 1 == tk)
+        for (int64_t m = 0; m < numTilesM; ++m)
+          for (int64_t n = 0; n < numTilesN; ++n)
+            fmt("{0} mt{1}, v{2}, v{3}\n\t", getZvtMatmulMnemonic(inputElTy),
+                (m * numTilesN + n) * 4, vReg(ab[0].slots[m], 0),
+                vReg(ab[1].slots[n], 0));
+      if (s + 1 < numKSteps)
+        for (auto [i, o] : llvm::enumerate(ab)) {
+          if (grouped[i]) {
+            if (kk + 1 == tk) fmt("addi {0}, {0}, 256\n\t", o.p[0]);
+            continue;
+          }
+          if (pairRows && !o.contig) {
+            if ((s + 1) % (2 * tk) == 0)
+              for (int64_t t = 0; t < o.tiles; ++t)
+                fmt("addi {0}, {0}, 8\n\t", o.p[t]);
+            continue;
+          }
+          for (int64_t t = 0; t < (o.tiles == 2 && tStep(o) == 1 ? 2 : 1); ++t)
+            fmt("add{0} {1}, {1}, {2}\n\t", o.contig ? "" : "i", o.p[t],
+                o.contig ? o.s : std::to_string(inBytes));
+        }
+    }
+    if (numKSteps > step) asmStr += "addi t6, t6, -1\n\tbnez t6, 1b\n\t";
   }
-  if (numKSteps > step) asmStr += "addi t6, t6, -1\n\tbnez t6, 1b\n\t";
-  if (dst)
+  if (edge == 32 && numTilesN == 2 && hasDense64Rows(dst) &&
+      getElementTypeOrSelf(dst.base).getIntOrFloatBitWidth() == 32)
+    asmStr += emitWideRows(numTilesM, "$4");
+  else if (dst)
     asmStr += emitTileRowsAsm(numTilesM, numTilesN, "$4", "$5",
                               getElementTypeOrSelf(dst.base), rowsM, colsN, edge);
   std::string constraints = std::string("{a0},{a1},{a2},{a3},") +
@@ -1138,11 +1275,12 @@ struct CoreIntNPUMatrixCodegenPass
 
     SmallVector<vector::ContractionOp> contracts;
     funcOp.walk([&](vector::ContractionOp op) { contracts.push_back(op); });
+    const int64_t vlen = getVlenFromTargetFeatures(funcOp).value_or(128);
     for (vector::ContractionOp contractOp : contracts) {
       // Contractions of non-Zvt element types are never lowered to Zvt.
       if (!hasZvtElementTypes(contractOp)) continue;
       bool swap = false;
-      if (!isSupportedMatrixContraction(contractOp, swap)) {
+      if (!isSupportedMatrixContraction(contractOp, swap, vlen)) {
         recordMissed(contractOp, "unsupported contraction shape or layout");
         continue;
       }
@@ -1198,7 +1336,39 @@ struct CoreIntNPUMatrixCodegenPass
           root->getResult(0), root->getBlock(),
           hasCoreIntNPUTargetFeature(funcOp, "+zvfbfmin") && rowsM % 4 == 0);
 
-      const int64_t vlen = getVlenFromTargetFeatures(funcOp).value_or(128);
+      bool requant = false;
+      if (!c && vlen == 256 && rowsM % 32 == 0 && colsN % 32 == 0 &&
+          accTy.getElementType().isInteger(32)) {
+        Value start = root->getResult(0);
+        if (Value narrow = matchZvtRequantize(start)) {
+          std::tie(c, opsToErase) =
+              matchTileStore(narrow, root->getBlock(), false);
+          if (c) {
+            // The fused drain moves the stores to the loop. Do not move
+            // them across intervening reads, writes or unknown effects.
+            bool safe = true;
+            for (Operation* it = root->getNextNode(); it != opsToErase.back();
+                 it = it->getNextNode())
+              if (!isMemoryEffectFree(it) &&
+                  !llvm::is_contained(opsToErase, it)) {
+                safe = false;
+                break;
+              }
+            if (!safe) {
+              recordMissed(contractOp, "cannot hoist requantized stores");
+              continue;
+            }
+            SmallVector<Operation*> chain;
+            for (Value v = start; v != narrow;) {
+              Operation* next = *v.user_begin();
+              chain.push_back(next);
+              v = next->getResult(0);
+            }
+            opsToErase.insert(opsToErase.begin(), chain.begin(), chain.end());
+            requant = true;
+          }
+        }
+      }
       const int64_t edge = vlen / 8;
       int64_t numTilesM = llvm::divideCeil(rowsM, edge);
       int64_t numTilesN = llvm::divideCeil(colsN, edge);
@@ -1237,12 +1407,15 @@ struct CoreIntNPUMatrixCodegenPass
           fuse = hoistAddr(lhs, forOp) && hoistAddr(rhs, forOp);
         }
       }
-      // The strip, unfused and narrowing paths below use 16-row offsets.
-      // Only use the wide register layout for a single fused accumulator.
+      // Wide pairs and quads share inputs only with full K groups and a
+      // contiguous B row. All other wide strips need different offsets.
+      bool widePair = (rowsM == 32 || rowsM == 64) && colsN == 64 && kB == 1 &&
+                      kTripCount % 8 == 0;
       if (vlen != 128 &&
           !(vlen == 256 && fuse && loopChain.size() == 1 && c &&
-            numTilesM == 1 && numTilesN == 1 &&
-            getElementTypeOrSelf(c.base) == accTy.getElementType() &&
+            ((numTilesM == 1 && numTilesN == 1) || widePair) &&
+            (requant ||
+             getElementTypeOrSelf(c.base) == accTy.getElementType()) &&
             ((inputElTy.isBF16() &&
               hasCoreIntNPUTargetFeature(funcOp, "+zvtbf16fmm")) ||
              (inputElTy.isInteger(8) &&

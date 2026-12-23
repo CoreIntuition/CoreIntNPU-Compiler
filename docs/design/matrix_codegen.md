@@ -29,13 +29,36 @@ corresponding multiply features. A fused single-accumulator contraction
 with signed INT8 or BF16 inputs can use one 32 by 32 tile. The emitter
 masks partial rows and columns, uses TK=1 for an uneven reduction, and
 drains INT32 or FP32 results. Larger problems can use multiple such
-contractions. Layouts that still require 16-row offsets, including
-narrowed outputs, use the vector fallback at this width.
+contractions. Layouts that still require 16-row offsets use
+the vector fallback at this width.
+
+For VLEN=256 the tiler can combine adjacent 32 by 32 outputs into a
+32 by 64 strip. This requires a matmul with a contiguous B row, M divisible
+by 32, N divisible by 64, K divisible by eight, and a supported INT8 or
+BF16 multiply. If M is divisible by 64, the tiler first tries a 64 by 64
+block using mt0, mt4, mt8 and mt12 in row-major order. Each A group then
+feeds both column tiles and each B group feeds both row tiles. The tiler
+can shrink the block to fit the DTCM budget.
+
+For dense 64-element rows, one eight-register load fetches an entire
+256-byte K group of B. The same applies to A if it is already stored as
+K by M. With both inputs in this layout, the kernel alternates register
+banks and interleaves loads of the next group with four multiplies. It
+peels the last pair to avoid reading past K. For dense 64-column i32 or
+f32 outputs, adjacent halves of each row are stored together with
+`vs8r.v`. Wider and unknown pitches retain separate row accesses.
+
+The supported INT8 epilogue adds two to the i32 result, shifts right
+arithmetically by two, clamps to [-128, 127], and truncates to i8. The
+matcher requires this exact single-use sequence and full 32 by 32 tiles.
+The drain adds the bias before narrowing, uses VXRM=RDN for the shift,
+and restores vcsr. It writes the i8 result directly. Other Linalg
+consumers retain the smaller tile selection.
 
 For a full 32 by 32 output tile with row-major A and B, a pair of
 matrix instructions consumes eight consecutive bytes from each row of A.
 When K is a multiple of eight for INT8 or four for BF16, a single
-`vlsseg8e8.v` or `vlsseg4e16.v` places the two groups in v16–v23.
+`vlsseg8e8.v` or `vlsseg4e16.v` places the two groups in v16–v23. A second row tile uses v24–v31.
 Whole-register moves interleave with B loads and place the fields in the
 alternating Zvt register groups. The A pointer advances eight bytes per
 pair. This preserves reduction order and requires no scratch buffer or
