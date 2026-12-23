@@ -109,6 +109,10 @@ bool isZvtElementTypes(Type lhs, Type rhs, Type acc);
 // CoreIntNPUMatrixCodegen.cpp uses this check.
 bool isZvtAccumulatorShape(int64_t m, int64_t n, bool rank1, bool swap);
 
+// Return the i8 result of a single-use signed saturating shift by two,
+// including the explicit wrapping i32 bias. Accept scalar or vector IR.
+Value matchZvtRequantize(Value accumulator);
+
 // Returns the tensor that the Zvt asm loads for `input` (peeling one
 // elementwise `arith.extf` or `arith.extsi` producer; also requiring a
 // single-consumer 1:1 map when `strictLayoutAndSingleUse` is true), or null if

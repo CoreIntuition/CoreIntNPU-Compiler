@@ -159,6 +159,34 @@ bool isZvtAccumulatorShape(int64_t m, int64_t n, bool rank1, bool swap) {
   return llvm::alignTo(m, 16) * llvm::alignTo(n, 16) <= 1024;
 }
 
+Value matchZvtRequantize(Value v) {
+  if (!getElementTypeOrSelf(v).isInteger(32)) return {};
+  auto step = [&](StringRef name, int64_t expected) {
+    if (!v.hasOneUse()) return false;
+    Operation *op = *v.user_begin();
+    if (op->getName().getStringRef() != name || op->getOperand(0) != v)
+      return false;
+    auto c = op->getOperand(1).getDefiningOp<arith::ConstantOp>();
+    if (!c) return false;
+    Attribute attr = c.getValue();
+    if (auto splat = dyn_cast<SplatElementsAttr>(attr))
+      attr = splat.getSplatValue<Attribute>();
+    auto value = dyn_cast<IntegerAttr>(attr);
+    if (!value || value.getInt() != expected) return false;
+    v = op->getResult(0);
+    return true;
+  };
+  if (!step(arith::AddIOp::getOperationName(), 2) ||
+      !step(arith::ShRSIOp::getOperationName(), 2) ||
+      !step(arith::MaxSIOp::getOperationName(), -128) ||
+      !step(arith::MinSIOp::getOperationName(), 127) || !v.hasOneUse())
+    return {};
+  auto trunc = dyn_cast<arith::TruncIOp>(*v.user_begin());
+  if (!trunc || !getElementTypeOrSelf(trunc.getResult()).isInteger(8))
+    return {};
+  return trunc.getResult();
+}
+
 Value getZvtLoadSource(Value input, bool strictLayoutAndSingleUse) {
   Operation *def = input.getDefiningOp();
   // The asm loads an input that no tileable op computes.

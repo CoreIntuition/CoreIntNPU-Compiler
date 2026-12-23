@@ -7,6 +7,8 @@
 // RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=PAIRS
 // RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=ODD
 // RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=REUSE
+// RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=QUAD
+// RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=PACKED
 
 // A full 32x32 result occupies one wide tile. Check TM (32 << 10),
 // TN (32), and the absence of the old 2x2 register strip.
@@ -87,11 +89,11 @@ func.func @gemm_k12(%a: tensor<32x12xi8>, %b: tensor<12x32xi8>) -> tensor<32x32x
 }
 
 // Share A between two adjacent N tiles. Each B load covers both tiles.
-// REUSE-DAG: vl2r{{(e8)?}}.v v8, (t2)
+// REUSE-DAG: vl8r{{(e8)?}}.v v8, (t2)
 // REUSE-DAG: vtmms.tvv mt4, v1, v9
-// REUSE-DAG: vl4re16.v v8, (t2)
+// REUSE-DAG: vl8re16.v v8, (t2)
 // REUSE-DAG: vtfmm.alt.tvv mt4, v2, v10
-// REUSE-DAG: addi t4, t4, 128
+// REUSE-DAG: vs8r.v v0, (t4)
 func.func @reuse_i8(%a: tensor<32x64xi8>, %b: tensor<64x64xi8>) -> tensor<32x64xi32> {
   %z = arith.constant 0 : i32
   %e = tensor.empty() : tensor<32x64xi32>
@@ -105,4 +107,43 @@ func.func @reuse_bf16(%a: tensor<32x64xbf16>, %b: tensor<64x64xbf16>) -> tensor<
   %f = linalg.fill ins(%z : f32) outs(%e : tensor<32x64xf32>) -> tensor<32x64xf32>
   %mm = linalg.matmul ins(%a, %b : tensor<32x64xbf16>, tensor<64x64xbf16>) outs(%f : tensor<32x64xf32>) -> tensor<32x64xf32>
   return %mm : tensor<32x64xf32>
+}
+
+// A and B are each loaded once for a full 2x2 block.
+// QUAD-DAG: vtzero mt12
+// QUAD-DAG: vlsseg8e8.v v24, (t5), t1
+// QUAD-DAG: vtmms.tvv mt12, v0, v9
+// QUAD-DAG: vtfmm.alt.tvv mt12, v0, v10
+// QUAD-DAG: vs8r.v v24, (t4)
+func.func @quad_i8(%a: tensor<64x64xi8>, %b: tensor<64x64xi8>) -> tensor<64x64xi32> {
+  %z = arith.constant 0 : i32
+  %e = tensor.empty() : tensor<64x64xi32>
+  %f = linalg.fill ins(%z : i32) outs(%e : tensor<64x64xi32>) -> tensor<64x64xi32>
+  %mm = linalg.matmul ins(%a, %b : tensor<64x64xi8>, tensor<64x64xi8>) outs(%f : tensor<64x64xi32>) -> tensor<64x64xi32>
+  return %mm : tensor<64x64xi32>
+}
+func.func @quad_bf16(%a: tensor<64x64xbf16>, %b: tensor<64x64xbf16>) -> tensor<64x64xf32> {
+  %z = arith.constant 0.0 : f32
+  %e = tensor.empty() : tensor<64x64xf32>
+  %f = linalg.fill ins(%z : f32) outs(%e : tensor<64x64xf32>) -> tensor<64x64xf32>
+  %mm = linalg.matmul ins(%a, %b : tensor<64x64xbf16>, tensor<64x64xbf16>) outs(%f : tensor<64x64xf32>) -> tensor<64x64xf32>
+  return %mm : tensor<64x64xf32>
+}
+
+// The last pair reads one more group, then drains without prefetch.
+// PACKED: vl8r.v v24, (t0)
+// PACKED: vl8r.v v8, (t2)
+// PACKED: vtmms.tvv mt0, v24, v8
+// PACKED-NEXT: vl8r.v v16, (t0)
+// PACKED: vtmms.tvv mt8, v25, v8
+// PACKED-NEXT: vl8r.v v0, (t2)
+// PACKED: vtmms.tvv mt0, v16, v0
+// PACKED-NOT: vl8r.v
+// PACKED: vtmms.tvv mt12, v17, v1
+func.func @packed_i8(%a: tensor<8x64xi8>, %b: tensor<8x64xi8>) -> tensor<64x64xi32> {
+  %z = arith.constant 0 : i32
+  %e = tensor.empty() : tensor<64x64xi32>
+  %f = linalg.fill ins(%z : i32) outs(%e : tensor<64x64xi32>) -> tensor<64x64xi32>
+  %mm = linalg.matmul indexing_maps = [affine_map<(m,n,k) -> (k,m)>, affine_map<(m,n,k) -> (k,n)>, affine_map<(m,n,k) -> (m,n)>] ins(%a, %b : tensor<8x64xi8>, tensor<8x64xi8>) outs(%f : tensor<64x64xi32>) -> tensor<64x64xi32>
+  return %mm : tensor<64x64xi32>
 }
