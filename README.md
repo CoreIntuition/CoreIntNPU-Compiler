@@ -333,7 +333,12 @@ accuracy for large inputs.
 **Affinity placement (roofline latency model):**
 
 `--coreintnpu-roofline-speedup-threshold=<ratio>` (default: `1.0`; `0` offloads
-all supported dispatches). A supported dispatch is placed on CoreIntNPU when
+all supported dispatches), `--coreintnpu-pe-count=<N>` (default: `0`, auto: `64`
+for `VLEN <= 128`, `256` for `VLEN >= 256`; supports explicit `64`/`256`/`512`),
+`--coreintnpu-clock-ghz=<GHz>` (default: `0.8`), and
+`--coreintnpu-axi-bytes-per-cycle=<B>` (default: `0`, auto: `VLEN / 8`, i.e.,
+`16` for 128b, `32` for 256b; supports explicit `16`/`32`/`64`). A supported
+dispatch is placed on CoreIntNPU when
 `T_cpu / T_npu >= threshold`, otherwise on the host, where
 `T_npu = T_launch + H_npu * T_hop + max(Ops / P_npu, Bytes / B_npu)` and
 `T_cpu = H_cpu * T_hop + max(Ops / P_cpu, Bytes / B_cpu)`. `Ops` and `Bytes` are
@@ -349,17 +354,21 @@ the `m_axi` peak overstates long streams). Without a host device, supported
 dispatches always go to CoreIntNPU.
 
 Default constants (models a unified-memory SoC with an embedded Arm Cortex-A55
-host, e.g. the Synaptics SL2619 CoreInt board; CoreIntNPU rates from
-`third_party/coreintnpu` at 800 MHz):
+host, e.g. the Synaptics SL2619 CoreInt board; CoreIntNPU rates parameterized by
+PE count, clock, AXI width, and VLEN):
 
-- **CoreIntNPU:** `P_npu` = 102.4 GFLOPS (32-bit, Zvt 16x16 matrix unit of 64 FP32
-  MAC PEs), x2 at 16-bit, x4 at 8-bit, for the contractions and convolutions the
-  Zvt codegen handles when `--coreintnpu-target-cpu-features` includes `+zvtbase`,
-  scaled by the fraction of its 16x16 tiles that `M` and `N` (the two trailing
+- **CoreIntNPU:** `P_npu` = `peCount * 2 * clockGHz` GFLOPS (32-bit; default
+  102.4 GFLOPS at 64 FP32 MAC PEs / 0.8 GHz for `+zvl128b`, 409.6 GFLOPS at 256
+  PEs / 0.8 GHz for `+zvl256b`), x2 at 16-bit, x4 at 8-bit, for the contractions
+  and convolutions the Zvt codegen handles when `--coreintnpu-target-cpu-features`
+  includes `+zvtbase`, scaled by the fraction of its `tileDim x tileDim`
+  (`tileDim = max(16, VLEN / 8)`) tiles that `M` and `N` (the two trailing
   accumulator dims) fill; otherwise RVV's two FALUs or MAC units,
-  `2 * VLEN / 32 * 2 * 0.8` = 12.8 GFLOPS (32-bit) for `+zvl128b`, x2 at 16-bit,
-  x4 at 8-bit (integers only); `B_npu` = 12.8 GB/s (the 128-bit `m_axi` peak;
-  the blocking `DBus2Axi` bridge sustains less); `T_launch` = 800 ns.
+  `2 * VLEN / 32 * 2 * clockGHz` (12.8 GFLOPS at 32-bit for `+zvl128b` / 0.8
+  GHz), x2 at 16-bit, x4 at 8-bit (integers only); `B_npu` =
+  `axiBytesPerCycle * clockGHz` GB/s (default 12.8 GB/s at 16 B/cyc / 0.8 GHz
+  for `+zvl128b`, 25.6 GB/s at 32 B/cyc / 0.8 GHz for `+zvl256b`; the blocking
+  `DBus2Axi` bridge sustains less); `T_launch` = 800 ns.
 - **Host CPU:** `P_cpu` = 8 GFLOPS (32-bit), x2 at 16-bit, x4 at 8-bit, but x1
   for bf16 (no BF16 extension); `B_cpu` = 4 GB/s.
 - **Both:** `T_hop` = 5 us per adjacent dispatch on the other device (an

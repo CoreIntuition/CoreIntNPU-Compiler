@@ -49,6 +49,17 @@ def CoreIntNPUAffinityAnnotation : Pass<"coreintnpu-affinity-annotation", "mlir:
            "Minimum estimated speedup (CPU latency / NPU latency) required to "
            "place a dispatch on CoreIntNPU; 0 places all supported dispatches "
            "(default: 1.0).">,
+    Option<"peCount", "pe-count", "int",
+           /*default=*/"0",
+           "Number of CoreIntNPU Zvt FP32 MAC PEs; 0 derives from VLEN "
+           "(64 for <=128b, 256 for >=256b) (default: 0).">,
+    Option<"clockGHz", "clock-ghz", "double",
+           /*default=*/"0.8",
+           "CoreIntNPU clock frequency in GHz (default: 0.8).">,
+    Option<"axiBytesPerCycle", "axi-bytes-per-cycle", "int",
+           /*default=*/"0",
+           "CoreIntNPU m_axi peak bandwidth in bytes/cycle; 0 derives "
+           "VLEN / 8 (16 for 128b, 32 for 256b) (default: 0).">,
   ];
 }
 

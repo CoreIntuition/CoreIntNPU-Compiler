@@ -131,12 +131,13 @@ double estimateComputeOps(linalg::LinalgOp linalgOp) {
   return ops * std::max<int64_t>(1, opsPerIter);
 }
 
-// Fraction of Zvt 16x16 accumulator tiles filled by trailing M/N dims.
-double zvtTileUtilization(linalg::LinalgOp op) {
+// Fraction of Zvt tileDim x tileDim accumulator tiles filled by trailing M/N
+// dims.
+double zvtTileUtilization(linalg::LinalgOp op, int64_t tileDim) {
   auto acc = cast<ShapedType>(op.getDpsInits()[0].getType());
   double utilization = 1.0;
   for (int64_t d : acc.getShape().take_back(2))
-    utilization *= double(d) / llvm::alignTo(d, 16);
+    utilization *= double(d) / llvm::alignTo(d, tileDim);
   return utilization;
 }
 
@@ -155,19 +156,27 @@ bool isScalarReduction(Operation *op) {
       });
 }
 
+struct RooflineHardwareConfig {
+  bool hasZvt = false;
+  int64_t vlenBits = 128;
+  int64_t tileDim = 16;
+  int64_t peCount = 64;
+  double clockGHz = 0.8;
+  int64_t axiBytesPerCycle = 16;
+};
+
 // Greedy roofline placement for the unified-memory SoC: CoreIntNPU if
 // T_cpu / T_npu >= threshold; inputs/outputs on the other device cost a hop.
 // Constants: see README.md.
 // TODO: calibrate against profiled dispatches.
 bool preferCoreIntNPU(IREE::Flow::DispatchWorkgroupsOp workgroupsOp,
-                    linalg::LinalgOp rootOp, ArrayRef<Operation *> computeOps,
-                    Attribute npuAffinity, double speedupThreshold, bool hasZvt,
-                    int64_t vlenBits) {
-  constexpr double kNpuGHz = 0.8;
-  constexpr double kNpuZvtGflops = 64 * 2 * kNpuGHz;  // 64 FP32 MAC PEs.
+                      linalg::LinalgOp rootOp, ArrayRef<Operation *> computeOps,
+                      Attribute npuAffinity, double speedupThreshold,
+                      const RooflineHardwareConfig &hw) {
+  const double npuZvtGflops = hw.peCount * 2.0 * hw.clockGHz;
   // RVV: two FALUs or MAC units, each writing VLEN result bits per cycle.
-  const double npuRvvGflops = 2 * vlenBits / 32.0 * 2 * kNpuGHz;
-  constexpr double kNpuGBps = 16 * kNpuGHz;  // 128-bit m_axi peak.
+  const double npuRvvGflops = 2.0 * hw.vlenBits / 32.0 * 2.0 * hw.clockGHz;
+  const double npuGBps = hw.axiBytesPerCycle * hw.clockGHz;
   constexpr double kNpuLaunchNs = 800.0;
   constexpr double kCpuGflops = 8.0;
   constexpr double kCpuGBps = 4.0;
@@ -175,7 +184,7 @@ bool preferCoreIntNPU(IREE::Flow::DispatchWorkgroupsOp workgroupsOp,
 
   FailureOr<uint64_t> bytes = estimateIOBytes(workgroupsOp);
   if (failed(bytes)) return false;
-  const bool isZvt = hasZvt && isZvtMatrixContractionShape(rootOp) &&
+  const bool isZvt = hw.hasZvt && isZvtMatrixContractionShape(rootOp) &&
                      isZvtReadableInputs(rootOp);
   // Above 64 MiB (Zvt) or 16 MiB of I/O, the m_axi peak overstates CoreIntNPU;
   // keep such dispatches on the host (limits tuned on Gemma 4).
@@ -226,13 +235,13 @@ bool preferCoreIntNPU(IREE::Flow::DispatchWorkgroupsOp workgroupsOp,
           std::max(rvvBitWidth,
                    isa<FloatType>(type) ? 32u : type.getIntOrFloatBitWidth());
   }
-  double npuGflops = isZvt
-                         ? kNpuZvtGflops * npuScale * zvtTileUtilization(rootOp)
-                         : npuRvvGflops * 32 / rvvBitWidth;
+  double npuGflops =
+      isZvt ? npuZvtGflops * npuScale * zvtTileUtilization(rootOp, hw.tileDim)
+            : npuRvvGflops * 32 / rvvBitWidth;
 
   // Latencies in ns.
   double npuNs = kNpuLaunchNs + npuHops.size() * kHopNs +
-                 std::max(ops / npuGflops, *bytes / kNpuGBps);
+                 std::max(ops / npuGflops, *bytes / npuGBps);
   double cpuNs = cpuHops.size() * kHopNs +
                  std::max(ops / cpuScale / kCpuGflops, *bytes / kCpuGBps);
   return cpuNs >= speedupThreshold * npuNs;
@@ -253,6 +262,19 @@ struct CoreIntNPUAffinityAnnotationPass
           "roofline-speedup-threshold must be a finite, non-negative value");
       return signalPassFailure();
     }
+    if (peCount < 0) {
+      moduleOp.emitError() << "pe-count must not be negative, got " << peCount;
+      return signalPassFailure();
+    }
+    if (!std::isfinite(clockGHz) || clockGHz <= 0.0) {
+      moduleOp.emitError("clock-ghz must be a finite, positive value");
+      return signalPassFailure();
+    }
+    if (axiBytesPerCycle < 0) {
+      moduleOp.emitError() << "axi-bytes-per-cycle must not be negative, got "
+                           << axiBytesPerCycle;
+      return signalPassFailure();
+    }
 
     FailureOr<DeviceAffinities> affinities = lookupDeviceAffinities(moduleOp);
     if (failed(affinities)) {
@@ -266,6 +288,15 @@ struct CoreIntNPUAffinityAnnotationPass
     const bool hasZvt = targetConfig && hasFeature(targetConfig, "+zvtbase");
     const int64_t vlenBits =
         getVlenFromTargetFeatures(targetConfig).value_or(128);
+    const int64_t tileDim = std::max<int64_t>(16, vlenBits / 8);
+    const int64_t resolvedPeCount =
+        peCount > 0 ? peCount : (vlenBits >= 256 ? 256 : 64);
+    const int64_t resolvedAxiBytesPerCycle =
+        axiBytesPerCycle > 0 ? axiBytesPerCycle
+                             : std::max<int64_t>(1, vlenBits / 8);
+    const RooflineHardwareConfig hwConfig{
+        hasZvt,          vlenBits, tileDim,
+        resolvedPeCount, clockGHz, resolvedAxiBytesPerCycle};
 
     IREE::HAL::TargetBackend::SupportedTypes supportedTypes =
         getCoreIntNPUSupportedTypes(context);
@@ -305,8 +336,8 @@ struct CoreIntNPUAffinityAnnotationPass
           bool npu =
               !affinities->host ||
               preferCoreIntNPU(workgroupsOp, cast<linalg::LinalgOp>(*rootOp), ops,
-                             affinities->coreintnpu, rooflineSpeedupThreshold,
-                             hasZvt, vlenBits);
+                               affinities->coreintnpu, rooflineSpeedupThreshold,
+                               hwConfig);
           workgroupsOp->setAttr("stream.affinity",
                                 npu ? affinities->coreintnpu : affinities->host);
         })();

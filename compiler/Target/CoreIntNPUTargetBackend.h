@@ -59,6 +59,9 @@ struct CoreIntNPUOptions {
   int numVectorRegisters = 32;
   int maxLoopUnrolling = 32;
   double rooflineSpeedupThreshold = 1.0;
+  int peCount = 0;
+  double clockGHz = 0.8;
+  int axiBytesPerCycle = 0;
   std::string registerAllocationReportFormat = "none";
   std::string registerAllocationReportDir = "";
   std::string registerAllocationReportFilter = ".*dispatch.*|main";
@@ -152,6 +155,24 @@ struct CoreIntNPUOptions {
             "Minimum estimated speedup (CPU latency / NPU latency) required to "
             "place a dispatch on CoreIntNPU; 0 places all supported dispatches "
             "(default: 1.0)."));
+    binder.opt<int>(
+        "coreintnpu-pe-count", peCount, llvm::cl::cat(category),
+        llvm::cl::desc(
+            "Number of CoreIntNPU Zvt FP32 MAC PEs for the roofline affinity "
+            "model; 0 derives from VLEN (64 for <=128b, 256 for >=256b) "
+            "(default: 0)."));
+    binder.opt<double>(
+        "coreintnpu-clock-ghz", clockGHz, llvm::cl::cat(category),
+        llvm::cl::desc(
+            "CoreIntNPU clock frequency in GHz for the roofline affinity model "
+            "(default: 0.8)."));
+    binder.opt<int>(
+        "coreintnpu-axi-bytes-per-cycle", axiBytesPerCycle,
+        llvm::cl::cat(category),
+        llvm::cl::desc(
+            "CoreIntNPU m_axi peak bandwidth in bytes/cycle for the roofline "
+            "affinity model; 0 derives VLEN / 8 (16 for 128b, 32 for 256b) "
+            "(default: 0)."));
 
     binder.opt<std::string>(
         "coreintnpu-dump-register-allocation-report-format",

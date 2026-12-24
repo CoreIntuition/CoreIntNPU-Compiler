@@ -281,6 +281,22 @@ LogicalResult CoreIntNPUOptions::validate(MLIRContext *context) const {
               "non-negative value, got "
            << value;
   }
+  if (peCount < 0) {
+    return emitError(loc) << "coreintnpu-pe-count must not be negative, got "
+                          << peCount;
+  }
+  if (!std::isfinite(clockGHz) || clockGHz <= 0.0) {
+    std::string value;
+    llvm::raw_string_ostream(value) << llvm::format("%g", clockGHz);
+    return emitError(loc)
+           << "coreintnpu-clock-ghz must be a finite, positive value, got "
+           << value;
+  }
+  if (axiBytesPerCycle < 0) {
+    return emitError(loc)
+           << "coreintnpu-axi-bytes-per-cycle must not be negative, got "
+           << axiBytesPerCycle;
+  }
 
   return success();
 }

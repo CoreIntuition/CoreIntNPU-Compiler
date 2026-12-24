@@ -17,6 +17,7 @@ iree_lit_test_suite(
     lit
   SRCS
     "affinity_annotation.mlir"
+    "affinity_annotation_pe_scaling.mlir"
     "approximate_math.mlir"
     "clamp_buffer_alignment.mlir"
     "convolution_to_igemm.mlir"
