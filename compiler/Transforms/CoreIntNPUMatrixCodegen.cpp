@@ -19,6 +19,7 @@
 
 // IREE:
 #include "iree/compiler/Codegen/Dialect/Codegen/IR/IREECodegenAttrs.h"
+#include "iree/compiler/Dialect/HAL/IR/HALOps.h"
 
 // MLIR:
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -32,7 +33,9 @@
 #include "mlir/IR/AffineMap.h"
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/Matchers.h"
+#include "mlir/Interfaces/CastInterfaces.h"
 #include "mlir/Interfaces/SideEffectInterfaces.h"
+#include "mlir/Interfaces/ViewLikeInterface.h"
 #include "mlir/Pass/Pass.h"
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include "mlir/Transforms/RegionUtils.h"
@@ -321,6 +324,7 @@ std::string emitPerChannelRequantizedRows(
         emit("vle32.v v12, ({0})\n\t", shiftPtr);
       else
         emit("addi t3, {0}, {1}\n\tvle32.v v12, (t3)\n\t", shiftPtr, n * 128);
+      code += "li t3, 255\n\tvand.vx v12, v12, t3\n\t";
     }
     code += "li t3, 31\n\tvsub.vx v12, v12, t3\n\tvmsne.vi v0, v12, 0\n\t";
     // Load per-channel Q31 multiplier into v8..v11.
@@ -1553,6 +1557,10 @@ struct CoreIntNPUMatrixCodegenPass
                 src = tr.getIn();
               }
             }
+            Operation* loadDef = src.getDefiningOp();
+            if (!isa_and_nonnull<vector::LoadOp, vector::TransferReadOp>(
+                    loadDef))
+              return false;
             TileAddr a = getLoadAddr(src, /*trace=*/false, /*minRank=*/1);
             if (!a) return false;
             Type memElTy = getElementTypeOrSelf(a.base);
@@ -1562,7 +1570,7 @@ struct CoreIntNPUMatrixCodegenPass
               return false;
             }
             addr = std::move(a);
-            loadOp = src.getDefiningOp();
+            loadOp = loadDef;
             return true;
           };
 
@@ -1593,11 +1601,42 @@ struct CoreIntNPUMatrixCodegenPass
             std::tie(c, opsToErase) =
                 matchTileStore(info.result, root->getBlock(), false);
             if (c) {
+              auto stripMemRefViews = [](Value v) {
+                while (Operation* def = v.getDefiningOp()) {
+                  if (auto view = dyn_cast<ViewLikeOpInterface>(def)) {
+                    v = view.getViewSource();
+                    continue;
+                  }
+                  if (isa<CastOpInterface>(def) &&
+                      def->getNumOperands() == 1) {
+                    v = def->getOperand(0);
+                    continue;
+                  }
+                  break;
+                }
+                return v;
+              };
+              auto mayAliasBuffers = [&](Value a, Value b) -> bool {
+                Value rootA = stripMemRefViews(a);
+                Value rootB = stripMemRefViews(b);
+                if (rootA == rootB) return true;
+                if (auto subA =
+                        rootA.getDefiningOp<
+                            iree_compiler::IREE::HAL::InterfaceBindingSubspanOp>(),
+                    subB =
+                        rootB.getDefiningOp<
+                            iree_compiler::IREE::HAL::InterfaceBindingSubspanOp>();
+                    subA && subB && subA.getBinding() == subB.getBinding() &&
+                    subA.getLayout() == subB.getLayout())
+                  return true;
+                return false;
+              };
               bool noAlias =
                   info.kind != ZvtRequantKind::PerChannelQ31 ||
-                  (pcParams.mul.base != c.base &&
-                   pcParams.shift.base != c.base &&
-                   (!pcParams.bias || pcParams.bias.base != c.base));
+                  (!mayAliasBuffers(pcParams.mul.base, c.base) &&
+                   !mayAliasBuffers(pcParams.shift.base, c.base) &&
+                   (!pcParams.bias ||
+                    !mayAliasBuffers(pcParams.bias.base, c.base)));
               SmallVector<Operation*> chain;
               bool chainInBlock = true;
               for (Value v = start; v != info.result;) {
@@ -1609,9 +1648,45 @@ struct CoreIntNPUMatrixCodegenPass
                 chain.push_back(next);
                 v = next->getResult(0);
               }
-              // The fused drain moves the stores to the loop. Do not move
-              // them across intervening reads, writes or unknown effects
-              // (except the matched per-channel parameter loads).
+              // The fused drain moves the stores to the loop and re-reads the
+              // per-channel parameter buffers at the loop. Verify:
+              // 1. No intervening reads, writes, or unknown effects between
+              //    `root` and `opsToErase.back()` (except the matched
+              //    parameter loads, spine ops, and stores).
+              // 2. For any parameter load preceding `root` (in the same block
+              //    or hoisted into an ancestor block), no writes or unknown
+              //    effects can execute between that load and `root` (including
+              //    across enclosing loop backedges).
+              Operation* lastStore = opsToErase.back();
+              auto isWriteFreeFromLoadToRoot = [&](Operation* loadOp) -> bool {
+                Block* loadBlock = loadOp->getBlock();
+                Operation* cur = root;
+                while (cur) {
+                  Block* curBlock = cur->getBlock();
+                  if (curBlock == loadBlock) {
+                    if (!loadOp->isBeforeInBlock(cur)) return true;
+                    for (Operation* it = loadOp->getNextNode(); it != cur;
+                         it = it->getNextNode())
+                      if (!onlyReads(*it)) return false;
+                    return true;
+                  }
+                  for (Operation& it : *curBlock) {
+                    if (&it == cur) break;
+                    if (!onlyReads(it)) return false;
+                  }
+                  Operation* parent = curBlock->getParentOp();
+                  if (!parent) return false;
+                  if (!isa<FunctionOpInterface>(parent)) {
+                    Operation* afterStart = (cur == root)
+                                                ? lastStore->getNextNode()
+                                                : cur->getNextNode();
+                    for (Operation* it = afterStart; it; it = it->getNextNode())
+                      if (!onlyReads(*it)) return false;
+                  }
+                  cur = parent;
+                }
+                return false;
+              };
               bool safe = noAlias && chainInBlock;
               if (safe) {
                 for (Operation* it = root->getNextNode();
@@ -1620,6 +1695,13 @@ struct CoreIntNPUMatrixCodegenPass
                       !llvm::is_contained(opsToErase, it) &&
                       !llvm::is_contained(chain, it) &&
                       !llvm::is_contained(paramLoadOps, it)) {
+                    safe = false;
+                    break;
+                  }
+              }
+              if (safe) {
+                for (Operation* loadOp : paramLoadOps)
+                  if (!isWriteFreeFromLoadToRoot(loadOp)) {
                     safe = false;
                     break;
                   }

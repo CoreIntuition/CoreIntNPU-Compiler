@@ -27,6 +27,8 @@
 // PAIR: vtmms.tvv mt4
 // PAIR: csrrw t2, vcsr, zero
 // PAIR: vle32.v v12
+// PAIR: li t3, 255
+// PAIR: vand.vx v12, v12, t3
 // PAIR: vmsne.vi v0, v12, 0
 // PAIR: vsmul.vv v16, v16, v8
 // PAIR: vsadd.vv v16, v16, v24, v0.t
