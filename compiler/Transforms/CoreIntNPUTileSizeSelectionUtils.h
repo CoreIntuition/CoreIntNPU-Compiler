@@ -109,9 +109,30 @@ bool isZvtElementTypes(Type lhs, Type rhs, Type acc);
 // CoreIntNPUMatrixCodegen.cpp uses this check.
 bool isZvtAccumulatorShape(int64_t m, int64_t n, bool rank1, bool swap);
 
-// Return the i8 result of a single-use signed saturating shift by two,
-// including the explicit wrapping i32 bias. Accept scalar or vector IR.
-Value matchZvtRequantize(Value accumulator);
+// Kind of fused signed i8 requantization supported on VLEN=256 Zvt drains.
+enum class ZvtRequantKind {
+  None,
+  FixedShift2,    // clip((acc + 2) >> 2, -128, 127)
+  PerChannelQ31,  // TFLite/TOSA DOUBLE_ROUND per-channel Q31 requantization
+};
+
+// Matched fused Zvt requantization epilogue (scalar or vector IR).
+struct ZvtRequantInfo {
+  ZvtRequantKind kind = ZvtRequantKind::None;
+  Value result;       // Final i8 scalar or vector result
+  Value bias;         // Optional per-channel i32 bias (PerChannelQ31)
+  Value mul;          // Per-channel i32 Q31 multiplier (PerChannelQ31)
+  Value shift;        // Per-channel i8 TOSA shift (31 + r) (PerChannelQ31)
+  int32_t outputZp = 0;
+  int32_t clampMin = -128;
+  int32_t clampMax = 127;
+  explicit operator bool() const { return kind != ZvtRequantKind::None; }
+};
+
+// Matches a single-use signed i8 requantization epilogue starting from an i32
+// accumulator (scalar or vector IR): either the fixed-scale shift-by-2 pattern
+// or per-channel TFLite/TOSA DOUBLE_ROUND Q31 requantization.
+ZvtRequantInfo matchZvtRequantize(Value accumulator);
 
 // Returns the tensor that the Zvt asm loads for `input` (peeling one
 // elementwise `arith.extf` or `arith.extsi` producer; also requiring a
