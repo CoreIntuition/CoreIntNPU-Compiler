@@ -1519,8 +1519,8 @@ struct CoreIntNPUMatrixCodegenPass
 
       bool requant = false;
       std::optional<PerChannelRequantParams> perChannelRequant;
-      if (!c && vlen == 256 && rowsM % 32 == 0 && colsN % 32 == 0 &&
-          accTy.getElementType().isInteger(32)) {
+      if (!c && vlen == 256 && loopChain.size() == 1 && rowsM % 32 == 0 &&
+          colsN % 32 == 0 && accTy.getElementType().isInteger(32)) {
         Value start = root->getResult(0);
         if (ZvtRequantInfo info = matchZvtRequantize(start)) {
           auto matchPerChannelParam = [&](Value v, bool allowTruncI32ToI8,
@@ -1768,12 +1768,17 @@ struct CoreIntNPUMatrixCodegenPass
       // contiguous B row. All other wide strips need different offsets.
       bool widePair = (rowsM == 32 || rowsM == 64) && colsN == 64 && kB == 1 &&
                       kTripCount % 8 == 0;
+      bool singleTile = numTilesM == 1 && numTilesN == 1;
+      bool supportedWideLoop =
+          loopChain.size() == 1 ||
+          (singleTile &&
+           (!c || getElementTypeOrSelf(c.base) == accTy.getElementType()));
       if (vlen != 128 &&
-          !(vlen == 256 && fuse && loopChain.size() == 1 &&
-            ((c && ((numTilesM == 1 && numTilesN == 1) || widePair) &&
+          !(vlen == 256 && fuse && supportedWideLoop &&
+            ((c && (singleTile || widePair) &&
               (requant ||
                getElementTypeOrSelf(c.base) == accTy.getElementType())) ||
-             (!c && numTilesM == 1 && numTilesN == 1)) &&
+             (!c && singleTile)) &&
             ((inputElTy.isBF16() &&
               hasCoreIntNPUTargetFeature(funcOp, "+zvtbf16fmm")) ||
              (inputElTy.isInteger(8) &&
@@ -1824,14 +1829,14 @@ struct CoreIntNPUMatrixCodegenPass
       }
       if (!fuse || loopChain.size() > 1) {
         std::string inputConfig =
-            hoistConfig && (!inputElTy.isF32() || (init && colsN < 16))
-                ? emitTileConfigAsm(inputElTy, tk)
+            hoistConfig && (!inputElTy.isF32() || (init && colsN < edge))
+                ? emitTileConfigAsm(inputElTy, tk, edge, edge)
                 : "";
         // Seeds (null `elTy`) or drains the tiles at `addr`.
         auto emitTileRows = [&](const TileAddr& addr, Type elTy) {
           createInlineAsm(builder, loc,
                           emitTileRowsAsm(numTilesM, numTilesN, "$0", "$1",
-                                          elTy, rowsM, colsN) +
+                                          elTy, rowsM, colsN, edge) +
                               (elTy ? "" : inputConfig),
                           std::string("{a0},{a1},") + kClobbers,
                           extractPtrAndStride(builder, loc, addr));
@@ -1843,9 +1848,10 @@ struct CoreIntNPUMatrixCodegenPass
           if (init)
             emitTileRows(init, {});
           else
-            createInlineAsm(builder, loc,
-                            emitTileZeroAsm(numTilesM, numTilesN) + inputConfig,
-                            "~{t5},~{t6}", {});
+            createInlineAsm(
+                builder, loc,
+                emitTileZeroAsm(numTilesM, numTilesN, edge) + inputConfig,
+                "~{t5},~{t6}", {});
         }
         builder.setInsertionPoint(forOp || !c ? firstAfterRoot
                                               : opsToErase.back());
