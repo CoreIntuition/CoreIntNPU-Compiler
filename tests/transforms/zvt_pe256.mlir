@@ -8,6 +8,7 @@
 // RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=ODD
 // RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=REUSE
 // RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=QUAD
+// RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=STREAM
 // RUN: cat %t.dir/*.s | FileCheck %s --check-prefix=PACKED
 
 // A full 32x32 result occupies one wide tile. Check TM (32 << 10),
@@ -145,5 +146,25 @@ func.func @packed_i8(%a: tensor<8x64xi8>, %b: tensor<8x64xi8>) -> tensor<64x64xi
   %e = tensor.empty() : tensor<64x64xi32>
   %f = linalg.fill ins(%z : i32) outs(%e : tensor<64x64xi32>) -> tensor<64x64xi32>
   %mm = linalg.matmul indexing_maps = [affine_map<(m,n,k) -> (k,m)>, affine_map<(m,n,k) -> (k,n)>, affine_map<(m,n,k) -> (m,n)>] ins(%a, %b : tensor<8x64xi8>, tensor<8x64xi8>) outs(%f : tensor<64x64xi32>) -> tensor<64x64xi32>
+  return %mm : tensor<64x64xi32>
+}
+
+// For K=8 a single pair suffices. The upper products release v16..v23
+// before the next A panel, and the final pair must not prefetch a third.
+// STREAM-LABEL: .file "short_i8_dispatch_0"
+// STREAM: vlsseg8e8.v v16, (t0), t1
+// STREAM-NEXT: addi t0, t0, 8
+// STREAM: vtmms.tvv mt4, v1, v9
+// STREAM-NEXT: vlsseg8e8.v v24, (t5), t1
+// STREAM: vtmms.tvv mt12, v0, v9
+// STREAM-NOT: vlsseg8e8.v
+// STREAM: vtmms.tvv mt12, v0, v9
+// STREAM-NOT: vlsseg8e8.v
+// STREAM: vs8r.v v0, (t4)
+func.func @short_i8(%a: tensor<64x8xi8>, %b: tensor<8x64xi8>) -> tensor<64x64xi32> {
+  %z = arith.constant 0 : i32
+  %e = tensor.empty() : tensor<64x64xi32>
+  %f = linalg.fill ins(%z : i32) outs(%e : tensor<64x64xi32>) -> tensor<64x64xi32>
+  %mm = linalg.matmul ins(%a, %b : tensor<64x8xi8>, tensor<8x64xi8>) outs(%f : tensor<64x64xi32>) -> tensor<64x64xi32>
   return %mm : tensor<64x64xi32>
 }

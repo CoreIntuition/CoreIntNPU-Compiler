@@ -423,6 +423,60 @@ std::string emitDenseQuad(Type inputElTy, int64_t groups) {
   return code;
 }
 
+// Each segment load supplies two K groups of 32 rows. Consume the
+// upper rows first to keep the lower load off their dependency path.
+// The next upper panel may replace v16..v23 after its last field move.
+std::string emitRowQuad(Type inputElTy, int64_t pairs) {
+  int64_t bits = inputElTy.getIntOrFloatBitWidth();
+  int64_t width = bits / 8;
+  int64_t tk = 4 / width;
+  std::string code;
+  auto loadA = [&](int half) {
+    int ptr = half ? 5 : 0;
+    code += llvm::formatv(
+        "vlsseg{0}e{1}.v v{2}, (t{3}), t1\n\t"
+        "addi t{3}, t{3}, 8\n\t",
+        2 * tk, bits, 16 + 8 * half, ptr);
+  };
+  auto loadB = [&]() {
+    code += llvm::formatv("vl8re{0}.v v8, (t2)\n\taddi t2, t2, 256\n\t", bits);
+  };
+  auto fields = [&](int half, int group) {
+    for (int k = 0; k < tk; ++k)
+      code += llvm::formatv("vmv{0}r.v v{1}, v{2}\n\t", width,
+                            (2 * k + 1 - half) * width,
+                            16 + 8 * half + 4 * group + k * width);
+  };
+  auto multiply = [&](int half) {
+    for (int n = 0; n < 2; ++n)
+      code += llvm::formatv("{0} mt{1}, v{2}, v{3}\n\t",
+                            getZvtMatmulMnemonic(inputElTy), 8 * half + 4 * n,
+                            half ? 0 : width, 8 + n * width);
+  };
+  auto pair = [&](bool next) {
+    loadB();
+    fields(0, 0);
+    multiply(0);
+    loadA(1);
+    fields(1, 0);
+    multiply(1);
+    loadB();
+    fields(0, 1);
+    fields(1, 1);
+    multiply(0);
+    if (next) loadA(0);
+    multiply(1);
+  };
+  loadA(0);
+  if (pairs > 1) {
+    code += llvm::formatv("li t6, {0}\n\t1:\n\t", pairs - 1);
+    pair(true);
+    code += "addi t6, t6, -1\n\tbnez t6, 1b\n\t";
+  }
+  pair(false);
+  return code;
+}
+
 // `contigA`: k indexes the rows of A, so each K step loads a contiguous row;
 // otherwise a strided column. B is analogous (`contigB`).
 void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
@@ -516,6 +570,8 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
                         tk * inBytes == 4 && hasDense64Rows(rhs)};
   if (grouped[0] && grouped[1]) {
     asmStr += emitDenseQuad(inputElTy, numKSteps / tk);
+  } else if (pairRows && numTilesM == 2 && grouped[1]) {
+    asmStr += emitRowQuad(inputElTy, numKSteps / (2 * tk));
   } else {
     if (pairRows && step == tk) step = 2 * tk;
     if (numKSteps > step) fmt("li t6, {0}\n\t1:\n\t", numKSteps / step);

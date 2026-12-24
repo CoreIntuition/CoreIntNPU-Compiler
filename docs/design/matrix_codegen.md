@@ -48,6 +48,15 @@ peels the last pair to avoid reading past K. For dense 64-column i32 or
 f32 outputs, adjacent halves of each row are stored together with
 `vs8r.v`. Wider and unknown pitches retain separate row accesses.
 
+For a 64 by 64 block with row-major A and a dense B panel, the compiler
+issues two segment loads per pair of K groups. The first load supplies the
+upper rows. The kernel issues mt0 and mt4 before loading the lower rows
+for mt8 and mt12. For the second group it consumes all staged fields,
+then starts the next upper load before the lower products. The final
+pair omits this prefetch, including when K is just eight INT8 elements.
+This changes instruction order across independent tiles and preserves
+the reduction order within each accumulator.
+
 The supported INT8 epilogue adds two to the i32 result, shifts right
 arithmetically by two, clamps to [-128, 127], and truncates to i8. The
 matcher requires this exact single-use sequence and full 32 by 32 tiles.
