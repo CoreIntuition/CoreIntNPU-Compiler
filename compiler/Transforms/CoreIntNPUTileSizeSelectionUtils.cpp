@@ -25,6 +25,7 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
 #include "mlir/Dialect/Linalg/Utils/Utils.h"
+#include "mlir/Dialect/Tosa/IR/TosaOps.h"
 #include "mlir/Dialect/Utils/StaticValueUtils.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Matchers.h"
@@ -159,20 +160,27 @@ bool isZvtAccumulatorShape(int64_t m, int64_t n, bool rank1, bool swap) {
   return llvm::alignTo(m, 16) * llvm::alignTo(n, 16) <= 1024;
 }
 
-Value matchZvtRequantize(Value v) {
-  if (!getElementTypeOrSelf(v).isInteger(32)) return {};
+namespace {
+
+std::optional<int64_t> getSplatOrScalarInt(Value v) {
+  auto c = v.getDefiningOp<arith::ConstantOp>();
+  if (!c) return std::nullopt;
+  Attribute attr = c.getValue();
+  if (auto splat = dyn_cast<SplatElementsAttr>(attr))
+    attr = splat.getSplatValue<Attribute>();
+  auto intAttr = dyn_cast<IntegerAttr>(attr);
+  if (!intAttr) return std::nullopt;
+  return intAttr.getValue().getSExtValue();
+}
+
+ZvtRequantInfo matchFixedShift2Requantize(Value v) {
   auto step = [&](StringRef name, int64_t expected) {
     if (!v.hasOneUse()) return false;
     Operation *op = *v.user_begin();
     if (op->getName().getStringRef() != name || op->getOperand(0) != v)
       return false;
-    auto c = op->getOperand(1).getDefiningOp<arith::ConstantOp>();
-    if (!c) return false;
-    Attribute attr = c.getValue();
-    if (auto splat = dyn_cast<SplatElementsAttr>(attr))
-      attr = splat.getSplatValue<Attribute>();
-    auto value = dyn_cast<IntegerAttr>(attr);
-    if (!value || value.getInt() != expected) return false;
+    auto val = getSplatOrScalarInt(op->getOperand(1));
+    if (!val || *val != expected) return false;
     v = op->getResult(0);
     return true;
   };
@@ -184,7 +192,127 @@ Value matchZvtRequantize(Value v) {
   auto trunc = dyn_cast<arith::TruncIOp>(*v.user_begin());
   if (!trunc || !getElementTypeOrSelf(trunc.getResult()).isInteger(8))
     return {};
-  return trunc.getResult();
+  ZvtRequantInfo info;
+  info.kind = ZvtRequantKind::FixedShift2;
+  info.result = trunc.getResult();
+  return info;
+}
+
+ZvtRequantInfo matchPerChannelQ31Requantize(Value acc) {
+  Value cur = acc;
+  Value bias;
+  if (!cur.hasOneUse()) return {};
+  Operation *user = *cur.user_begin();
+  // Optional per-channel bias addition before tosa.apply_scale.
+  if (auto add = dyn_cast<arith::AddIOp>(user)) {
+    bias = add.getLhs() == cur ? add.getRhs() : add.getLhs();
+    cur = add.getResult();
+    if (!cur.hasOneUse()) return {};
+    user = *cur.user_begin();
+  }
+  auto applyScale = dyn_cast<tosa::ApplyScaleOp>(user);
+  if (!applyScale || applyScale.getValue() != cur ||
+      applyScale.getRoundingMode() != tosa::RoundingMode::DOUBLE_ROUND ||
+      !getElementTypeOrSelf(applyScale.getMultiplier()).isInteger(32) ||
+      !getElementTypeOrSelf(applyScale.getShift()).isInteger(8) ||
+      !getElementTypeOrSelf(applyScale.getResult()).isInteger(32))
+    return {};
+  Value mul = applyScale.getMultiplier();
+  Value shift = applyScale.getShift();
+  cur = applyScale.getResult();
+
+  // Optional constant output zero-point addition (zy == 0 folds away).
+  int32_t outputZp = 0;
+  if (!cur.hasOneUse()) return {};
+  if (auto add = dyn_cast<arith::AddIOp>(*cur.user_begin())) {
+    Value other = add.getLhs() == cur ? add.getRhs() : add.getLhs();
+    auto zp = getSplatOrScalarInt(other);
+    if (!zp || *zp < std::numeric_limits<int32_t>::min() ||
+        *zp > std::numeric_limits<int32_t>::max())
+      return {};
+    outputZp = static_cast<int32_t>(*zp);
+    cur = add.getResult();
+  } else if (auto sub = dyn_cast<arith::SubIOp>(*cur.user_begin());
+             sub && sub.getLhs() == cur) {
+    auto zp = getSplatOrScalarInt(sub.getRhs());
+    if (!zp || -(*zp) < std::numeric_limits<int32_t>::min() ||
+        -(*zp) > std::numeric_limits<int32_t>::max())
+      return {};
+    outputZp = static_cast<int32_t>(-(*zp));
+    cur = sub.getResult();
+  }
+
+  // Required i32 signed clamp within [-128, 127] (maxsi/minsi in either order).
+  std::optional<int32_t> lo32, hi32;
+  for (int i = 0; i < 2; ++i) {
+    if (!cur.hasOneUse()) return {};
+    Operation *u = *cur.user_begin();
+    if (auto mx = dyn_cast<arith::MaxSIOp>(u); mx && !lo32) {
+      Value other = mx.getLhs() == cur ? mx.getRhs() : mx.getLhs();
+      auto c = getSplatOrScalarInt(other);
+      if (!c || *c < -128 || *c > 127) return {};
+      lo32 = static_cast<int32_t>(*c);
+      cur = mx.getResult();
+    } else if (auto mn = dyn_cast<arith::MinSIOp>(u); mn && !hi32) {
+      Value other = mn.getLhs() == cur ? mn.getRhs() : mn.getLhs();
+      auto c = getSplatOrScalarInt(other);
+      if (!c || *c < -128 || *c > 127) return {};
+      hi32 = static_cast<int32_t>(*c);
+      cur = mn.getResult();
+    } else {
+      return {};
+    }
+  }
+  if (!lo32 || !hi32 || *lo32 > *hi32) return {};
+  int32_t clampMin = *lo32;
+  int32_t clampMax = *hi32;
+
+  // Required narrowing truncation to i8.
+  if (!cur.hasOneUse()) return {};
+  auto trunc = dyn_cast<arith::TruncIOp>(*cur.user_begin());
+  if (!trunc || !getElementTypeOrSelf(trunc.getResult()).isInteger(8))
+    return {};
+  cur = trunc.getResult();
+
+  // Optional post-truncation i8 clamp (e.g., fused tosa.clamp / ReLU6).
+  for (int i = 0; i < 2; ++i) {
+    if (!cur.hasOneUse()) break;
+    Operation *u = *cur.user_begin();
+    if (auto mx = dyn_cast<arith::MaxSIOp>(u)) {
+      Value other = mx.getLhs() == cur ? mx.getRhs() : mx.getLhs();
+      auto c = getSplatOrScalarInt(other);
+      if (!c || *c < -128 || *c > 127 || *c > clampMax) break;
+      clampMin = std::max<int32_t>(clampMin, static_cast<int32_t>(*c));
+      cur = mx.getResult();
+    } else if (auto mn = dyn_cast<arith::MinSIOp>(u)) {
+      Value other = mn.getLhs() == cur ? mn.getRhs() : mn.getLhs();
+      auto c = getSplatOrScalarInt(other);
+      if (!c || *c < -128 || *c > 127 || *c < clampMin) break;
+      clampMax = std::min<int32_t>(clampMax, static_cast<int32_t>(*c));
+      cur = mn.getResult();
+    } else {
+      break;
+    }
+  }
+
+  ZvtRequantInfo info;
+  info.kind = ZvtRequantKind::PerChannelQ31;
+  info.result = cur;
+  info.bias = bias;
+  info.mul = mul;
+  info.shift = shift;
+  info.outputZp = outputZp;
+  info.clampMin = clampMin;
+  info.clampMax = clampMax;
+  return info;
+}
+
+}  // namespace
+
+ZvtRequantInfo matchZvtRequantize(Value v) {
+  if (!getElementTypeOrSelf(v).isInteger(32)) return {};
+  if (ZvtRequantInfo fixed = matchFixedShift2Requantize(v)) return fixed;
+  return matchPerChannelQ31Requantize(v);
 }
 
 Value getZvtLoadSource(Value input, bool strictLayoutAndSingleUse) {

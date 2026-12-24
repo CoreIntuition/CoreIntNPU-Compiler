@@ -414,15 +414,50 @@ bool setZvtVectorSizes(const DTCMRoot &root,
                 // Only combine tiles if the epilogue can drain directly.
                 auto op = dyn_cast<linalg::GenericOp>(user);
                 if (!op || !elem.isInteger(8) || !root.op->hasOneUse() ||
-                    op.getNumDpsInputs() != 1 || op.getNumDpsInits() != 1 ||
-                    op.getNumReductionLoops() != 0 ||
-                    !llvm::all_of(op.getIndexingMapsArray(), [](AffineMap map) {
-                      return map.isIdentity();
-                    }))
+                    op.getNumDpsInits() != 1 ||
+                    op.getNumReductionLoops() != 0 || op.getNumLoops() != 2)
                   return true;
+                auto maps = op.getIndexingMapsArray();
+                if (!maps.back().isIdentity()) return true;
+                int64_t accIdx = -1;
+                for (unsigned i = 0; i < op.getNumDpsInputs(); ++i) {
+                  if (op.getDpsInputOperand(i)->get() == root.op->getResult(0)) {
+                    if (accIdx >= 0) return true;
+                    accIdx = i;
+                  }
+                }
+                if (accIdx < 0 || !maps[accIdx].isIdentity()) return true;
                 Block &body = op.getRegion().front();
-                return matchZvtRequantize(body.getArgument(0)) !=
-                       body.getTerminator()->getOperand(0);
+                ZvtRequantInfo info =
+                    matchZvtRequantize(body.getArgument(accIdx));
+                if (!info || info.result != body.getTerminator()->getOperand(0))
+                  return true;
+                if (info.kind == ZvtRequantKind::FixedShift2)
+                  return op.getNumDpsInputs() != 1;
+                // PerChannelQ31: verify per-channel parameters are 1D column
+                // inputs (d0, d1) -> (d1) loaded from non-computed tensors.
+                auto isColParam = [&](Value param, bool allowTrunc) {
+                  if (allowTrunc) {
+                    if (auto tr = param.getDefiningOp<arith::TruncIOp>();
+                        tr && tr.getIn().getType().isInteger(32))
+                      param = tr.getIn();
+                  }
+                  auto arg = dyn_cast<BlockArgument>(param);
+                  if (!arg || arg.getOwner() != &body ||
+                      arg.getArgNumber() >= op.getNumDpsInputs())
+                    return false;
+                  AffineMap map = maps[arg.getArgNumber()];
+                  if (map.getNumResults() != 1 ||
+                      map.getResult(0) != getAffineDimExpr(1, op.getContext()))
+                    return false;
+                  Value tensor = op.getDpsInputOperand(arg.getArgNumber())->get();
+                  return !tensor.getDefiningOp<TilingInterface>();
+                };
+                if ((info.bias && !isColParam(info.bias, false)) ||
+                    !isColParam(info.mul, false) ||
+                    !isColParam(info.shift, true))
+                  return true;
+                return false;
               }) &&
           rhsMap.getResult(1) == getAffineDimExpr(n, func.getContext())) {
         nTile = 64;

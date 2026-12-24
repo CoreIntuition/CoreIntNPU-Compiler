@@ -91,6 +91,7 @@ iree_cc_library(
     MLIRSideEffectInterfaces
     MLIRTensorDialect
     MLIRTilingInterface
+    MLIRTosaDialect
     MLIRTransformUtils
     MLIRValueBoundsOpInterface
     MLIRVectorDialect

@@ -19,6 +19,7 @@
 
 // IREE:
 #include "iree/compiler/Codegen/Dialect/Codegen/IR/IREECodegenAttrs.h"
+#include "iree/compiler/Dialect/HAL/IR/HALOps.h"
 
 // MLIR:
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -32,7 +33,9 @@
 #include "mlir/IR/AffineMap.h"
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/Matchers.h"
+#include "mlir/Interfaces/CastInterfaces.h"
 #include "mlir/Interfaces/SideEffectInterfaces.h"
+#include "mlir/Interfaces/ViewLikeInterface.h"
 #include "mlir/Pass/Pass.h"
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include "mlir/Transforms/RegionUtils.h"
@@ -76,6 +79,16 @@ struct TileAddr {
   SmallVector<Value> indices;
   int64_t rowStep = 1;
   explicit operator bool() const { return base != nullptr; }
+};
+
+// Resolved per-channel Q31 requantization parameters for VLEN=256 Zvt drain.
+struct PerChannelRequantParams {
+  TileAddr bias;   // Optional per-channel i32 bias
+  TileAddr mul;    // Per-channel i32 Q31 multiplier
+  TileAddr shift;  // Per-channel i8 or i32 TOSA shift (31 + right_shift)
+  int32_t outputZp = 0;
+  int32_t clampMin = -128;
+  int32_t clampMax = 127;
 };
 
 // If `elems` are extracted from one vector at the flattened positions 0, step,
@@ -272,6 +285,96 @@ std::string emitRequantizedRows(int64_t tilesM, int64_t tilesN, StringRef ptr,
             "add t4, t4, {2}\n\t",
             i, 16 + i * 2, stride);
       code += "addi t1, t1, -1\n\tbnez t1, 2b\n\t";
+    }
+  }
+  return code + "csrw vcsr, t2\n\t";
+}
+
+// Drain accumulator tiles with fused per-channel TFLite/TOSA DOUBLE_ROUND Q31
+// requantization:
+//   sum    = acc + bias[c]                       (optional bias)
+//   y      = vsmul(sum, mul[c])                  (vxrm=0, ties up)
+//   y'     = (r[c] != 0 && y < 0) ? sat(y-1) : y (ties away from zero for r>0)
+//   scaled = vssra(y', r[c])                     (r[c] = tosa_shift[c] - 31)
+//   out    = clamp(sat_i32(scaled + zy), clampMin, clampMax) as i8
+// Loads per-channel vectors once per column tile (n) and drains two rows per
+// iteration (16 iterations per 32x32 tile). Preserves vcsr across the drain.
+std::string emitPerChannelRequantizedRows(
+    int64_t tilesM, int64_t tilesN, StringRef ptr, StringRef stride,
+    StringRef mulPtr, StringRef shiftPtr, StringRef biasPtr,
+    bool shiftIsI8, int32_t outputZp, int32_t clampMin, int32_t clampMax) {
+  std::string code = "csrrw t2, vcsr, zero\n\t";
+  auto emit = [&](const char* f, auto... args) {
+    code += llvm::formatv(f, args...).str();
+  };
+  for (int n = 0; n < tilesN; ++n) {
+    // Load per-channel shift[n*32..n*32+31] into v12..v15 (e32, m4),
+    // subtract 31 to get right_shift r in [0, 31], and build non-zero mask v0.
+    emit("li t3, 32\n\t");
+    if (shiftIsI8) {
+      code += "vsetvli zero, t3, e8, m1, ta, ma\n\t";
+      if (n == 0)
+        emit("vle8.v v28, ({0})\n\t", shiftPtr);
+      else
+        emit("addi t3, {0}, {1}\n\tvle8.v v28, (t3)\n\t", shiftPtr, n * 32);
+      code += "vsetvli zero, zero, e32, m4, ta, ma\n\tvzext.vf4 v12, v28\n\t";
+    } else {
+      code += "vsetvli zero, t3, e32, m4, ta, ma\n\t";
+      if (n == 0)
+        emit("vle32.v v12, ({0})\n\t", shiftPtr);
+      else
+        emit("addi t3, {0}, {1}\n\tvle32.v v12, (t3)\n\t", shiftPtr, n * 128);
+      code += "li t3, 255\n\tvand.vx v12, v12, t3\n\t";
+    }
+    code += "li t3, 31\n\tvsub.vx v12, v12, t3\n\tvmsne.vi v0, v12, 0\n\t";
+    // Load per-channel Q31 multiplier into v8..v11.
+    if (n == 0)
+      emit("vle32.v v8, ({0})\n\t", mulPtr);
+    else
+      emit("addi t3, {0}, {1}\n\tvle32.v v8, (t3)\n\t", mulPtr, n * 128);
+    // Load optional per-channel i32 bias into v4..v7.
+    if (!biasPtr.empty()) {
+      if (n == 0)
+        emit("vle32.v v4, ({0})\n\t", biasPtr);
+      else
+        emit("addi t3, {0}, {1}\n\tvle32.v v4, (t3)\n\t", biasPtr, n * 128);
+    }
+    for (int m = 0; m < tilesM; ++m) {
+      int tile = m * tilesN + n;
+      emit("lui t0, {0}\n\taddi t4, {1}, {2}\n\t", tile << 17, ptr, n * 32);
+      if (m) emit("slli t3, {0}, 5\n\tadd t4, t4, t3\n\t", stride);
+      code += "li t1, 16\n\t2:\n\t";
+      code += emitTileConfigAsm({}, 1, 32, 32);
+      code +=
+          "vtmv.v.t v16, t0\n\taddi t0, t0, 1\n\t"
+          "vtmv.v.t v20, t0\n\taddi t0, t0, 1\n\t"
+          "vsetvli zero, zero, e32, m4, ta, mu\n\t";
+      if (!biasPtr.empty())
+        code += "vadd.vv v16, v16, v4\n\tvadd.vv v20, v20, v4\n\t";
+      code +=
+          "vsmul.vv v16, v16, v8\n\tvsmul.vv v20, v20, v8\n\t"
+          "vsra.vi v24, v16, 31\n\tvsra.vi v28, v20, 31\n\t"
+          "vsadd.vv v16, v16, v24, v0.t\n\tvsadd.vv v20, v20, v28, v0.t\n\t"
+          "vssra.vv v16, v16, v12\n\tvssra.vv v20, v20, v12\n\t";
+      if (outputZp != 0)
+        emit("li t3, {0}\n\tvsadd.vx v16, v16, t3\n\tvsadd.vx v20, v20, t3\n\t",
+             outputZp);
+      code +=
+          "vsetvli zero, zero, e16, m2, ta, ma\n\t"
+          "vnclip.wi v24, v16, 0\n\tvnclip.wi v26, v20, 0\n\t"
+          "vsetvli zero, zero, e8, m1, ta, ma\n\t"
+          "vnclip.wi v28, v24, 0\n\tvnclip.wi v29, v26, 0\n\t";
+      if (clampMin > -128)
+        emit("li t3, {0}\n\tvmax.vx v28, v28, t3\n\tvmax.vx v29, v29, t3\n\t",
+             clampMin);
+      if (clampMax < 127)
+        emit("li t3, {0}\n\tvmin.vx v28, v28, t3\n\tvmin.vx v29, v29, t3\n\t",
+             clampMax);
+      emit(
+          "vse8.v v28, (t4)\n\tadd t4, t4, {0}\n\t"
+          "vse8.v v29, (t4)\n\tadd t4, t4, {0}\n\t"
+          "addi t1, t1, -1\n\tbnez t1, 2b\n\t",
+          stride);
     }
   }
   return code + "csrw vcsr, t2\n\t";
@@ -485,7 +588,8 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
                          int64_t numTilesN, int64_t numKSteps, Type inputElTy,
                          bool contigA, bool contigB, int64_t rowsM,
                          int64_t colsN, int64_t tk, bool configSet,
-                         int64_t edge) {
+                         int64_t edge,
+                         const PerChannelRequantParams* perChannel = nullptr) {
   int64_t inBytes = inputElTy.getIntOrFloatBitWidth() / 8;
   int64_t step = numKSteps >= 32 && numKSteps % (8 * tk) == 0   ? 8 * tk
                  : numKSteps >= 16 && numKSteps % (4 * tk) == 0 ? 4 * tk
@@ -494,6 +598,24 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
   SmallVector<Value> operands;
   for (const TileAddr& a : {lhs, rhs, dst, init})
     if (a) llvm::append_range(operands, extractPtrAndStride(b, loc, a));
+  std::string constraints = std::string("{a0},{a1},{a2},{a3},") +
+                            (dst ? "{a4},{a5}," : "") +
+                            (init ? "{a6},{a7}," : "");
+  std::string mulReg, shiftReg, biasReg;
+  bool usePerChannel = edge == 32 && perChannel && dst &&
+                       getElementTypeOrSelf(dst.base).isInteger(8);
+  if (usePerChannel) {
+    auto addPtr = [&](const TileAddr& addr) -> std::string {
+      unsigned idx = operands.size();
+      operands.push_back(extractPtrAndStride(b, loc, addr)[0]);
+      constraints += "r,";
+      return "$" + std::to_string(idx);
+    };
+    mulReg = addPtr(perChannel->mul);
+    shiftReg = addPtr(perChannel->shift);
+    if (perChannel->bias) biasReg = addPtr(perChannel->bias);
+  }
+  constraints += kClobbers;
   // The tile init and narrow config precede the pointer setup: they use t0 and
   // t4-t6 as scratch, which the K loop then holds.
   std::string asmStr;
@@ -633,15 +755,18 @@ void emitInlineFusedGEMM(OpBuilder& b, Location loc, const TileAddr& lhs,
     }
     if (numKSteps > step) asmStr += "addi t6, t6, -1\n\tbnez t6, 1b\n\t";
   }
-  if (edge == 32 && numTilesN == 2 && hasDense64Rows(dst) &&
-      getElementTypeOrSelf(dst.base).getIntOrFloatBitWidth() == 32)
+  if (usePerChannel)
+    asmStr += emitPerChannelRequantizedRows(
+        numTilesM, numTilesN, "$4", "$5", mulReg, shiftReg, biasReg,
+        getElementTypeOrSelf(perChannel->shift.base).isInteger(8),
+        perChannel->outputZp, perChannel->clampMin, perChannel->clampMax);
+  else if (edge == 32 && numTilesN == 2 && hasDense64Rows(dst) &&
+           getElementTypeOrSelf(dst.base).getIntOrFloatBitWidth() == 32)
     asmStr += emitWideRows(numTilesM, "$4");
   else if (dst)
     asmStr += emitTileRowsAsm(numTilesM, numTilesN, "$4", "$5",
-                              getElementTypeOrSelf(dst.base), rowsM, colsN, edge);
-  std::string constraints = std::string("{a0},{a1},{a2},{a3},") +
-                            (dst ? "{a4},{a5}," : "") +
-                            (init ? "{a6},{a7}," : "") + kClobbers;
+                              getElementTypeOrSelf(dst.base), rowsM, colsN,
+                              edge);
   createInlineAsm(b, loc, asmStr, constraints, operands);
 }
 
@@ -1393,35 +1518,206 @@ struct CoreIntNPUMatrixCodegenPass
           hasCoreIntNPUTargetFeature(funcOp, "+zvfbfmin") && rowsM % 4 == 0);
 
       bool requant = false;
+      std::optional<PerChannelRequantParams> perChannelRequant;
       if (!c && vlen == 256 && rowsM % 32 == 0 && colsN % 32 == 0 &&
           accTy.getElementType().isInteger(32)) {
         Value start = root->getResult(0);
-        if (Value narrow = matchZvtRequantize(start)) {
-          std::tie(c, opsToErase) =
-              matchTileStore(narrow, root->getBlock(), false);
-          if (c) {
-            // The fused drain moves the stores to the loop. Do not move
-            // them across intervening reads, writes or unknown effects.
-            bool safe = true;
-            for (Operation* it = root->getNextNode(); it != opsToErase.back();
-                 it = it->getNextNode())
-              if (!isMemoryEffectFree(it) &&
-                  !llvm::is_contained(opsToErase, it)) {
-                safe = false;
-                break;
+        if (ZvtRequantInfo info = matchZvtRequantize(start)) {
+          auto matchPerChannelParam = [&](Value v, bool allowTruncI32ToI8,
+                                          TileAddr& addr,
+                                          Operation*& loadOp) -> bool {
+            bool strippedTrunc = false;
+            if (allowTruncI32ToI8) {
+              if (auto tr = v.getDefiningOp<arith::TruncIOp>()) {
+                if (!getElementTypeOrSelf(tr.getIn()).isInteger(32))
+                  return false;
+                v = tr.getIn();
+                strippedTrunc = true;
               }
-            if (!safe) {
-              recordMissed(contractOp, "cannot hoist requantized stores");
-              continue;
             }
-            SmallVector<Operation*> chain;
-            for (Value v = start; v != narrow;) {
-              Operation* next = *v.user_begin();
-              chain.push_back(next);
-              v = next->getResult(0);
+            auto bc = v.getDefiningOp<vector::BroadcastOp>();
+            if (!bc) return false;
+            Value src = bc.getSource();
+            auto srcTy = dyn_cast<VectorType>(src.getType());
+            if (!srcTy || srcTy.isScalable() ||
+                srcTy.getShape().back() != colsN ||
+                srcTy.getNumElements() != colsN)
+              return false;
+            while (auto sc = src.getDefiningOp<vector::ShapeCastOp>()) {
+              auto innerTy = cast<VectorType>(sc.getSource().getType());
+              if (innerTy.isScalable() || innerTy.getShape().back() != colsN ||
+                  innerTy.getNumElements() != colsN)
+                break;
+              src = sc.getSource();
             }
-            opsToErase.insert(opsToErase.begin(), chain.begin(), chain.end());
-            requant = true;
+            if (allowTruncI32ToI8 && !strippedTrunc) {
+              if (auto tr = src.getDefiningOp<arith::TruncIOp>()) {
+                if (!getElementTypeOrSelf(tr.getIn()).isInteger(32))
+                  return false;
+                src = tr.getIn();
+              }
+            }
+            Operation* loadDef = src.getDefiningOp();
+            if (!isa_and_nonnull<vector::LoadOp, vector::TransferReadOp>(
+                    loadDef))
+              return false;
+            TileAddr a = getLoadAddr(src, /*trace=*/false, /*minRank=*/1);
+            if (!a) return false;
+            Type memElTy = getElementTypeOrSelf(a.base);
+            if (allowTruncI32ToI8) {
+              if (!memElTy.isInteger(8) && !memElTy.isInteger(32)) return false;
+            } else if (!memElTy.isInteger(32)) {
+              return false;
+            }
+            addr = std::move(a);
+            loadOp = loadDef;
+            return true;
+          };
+
+          SmallVector<Operation*, 3> paramLoadOps;
+          PerChannelRequantParams pcParams;
+          bool paramsOk = true;
+          if (info.kind == ZvtRequantKind::PerChannelQ31) {
+            Operation *mulLoad = nullptr, *shiftLoad = nullptr,
+                      *biasLoad = nullptr;
+            paramsOk =
+                matchPerChannelParam(info.mul, /*allowTruncI32ToI8=*/false,
+                                     pcParams.mul, mulLoad) &&
+                matchPerChannelParam(info.shift, /*allowTruncI32ToI8=*/true,
+                                     pcParams.shift, shiftLoad) &&
+                (!info.bias ||
+                 matchPerChannelParam(info.bias, /*allowTruncI32ToI8=*/false,
+                                      pcParams.bias, biasLoad));
+            if (paramsOk) {
+              pcParams.outputZp = info.outputZp;
+              pcParams.clampMin = info.clampMin;
+              pcParams.clampMax = info.clampMax;
+              paramLoadOps.push_back(mulLoad);
+              paramLoadOps.push_back(shiftLoad);
+              if (biasLoad) paramLoadOps.push_back(biasLoad);
+            }
+          }
+          if (paramsOk) {
+            std::tie(c, opsToErase) =
+                matchTileStore(info.result, root->getBlock(), false);
+            if (c) {
+              auto stripMemRefViews = [](Value v) {
+                while (Operation* def = v.getDefiningOp()) {
+                  if (auto view = dyn_cast<ViewLikeOpInterface>(def)) {
+                    v = view.getViewSource();
+                    continue;
+                  }
+                  if (isa<CastOpInterface>(def) &&
+                      def->getNumOperands() == 1) {
+                    v = def->getOperand(0);
+                    continue;
+                  }
+                  break;
+                }
+                return v;
+              };
+              auto mayAliasBuffers = [&](Value a, Value b) -> bool {
+                Value rootA = stripMemRefViews(a);
+                Value rootB = stripMemRefViews(b);
+                if (rootA == rootB) return true;
+                if (auto subA =
+                        rootA.getDefiningOp<
+                            iree_compiler::IREE::HAL::InterfaceBindingSubspanOp>(),
+                    subB =
+                        rootB.getDefiningOp<
+                            iree_compiler::IREE::HAL::InterfaceBindingSubspanOp>();
+                    subA && subB && subA.getBinding() == subB.getBinding() &&
+                    subA.getLayout() == subB.getLayout())
+                  return true;
+                return false;
+              };
+              bool noAlias =
+                  info.kind != ZvtRequantKind::PerChannelQ31 ||
+                  (!mayAliasBuffers(pcParams.mul.base, c.base) &&
+                   !mayAliasBuffers(pcParams.shift.base, c.base) &&
+                   (!pcParams.bias ||
+                    !mayAliasBuffers(pcParams.bias.base, c.base)));
+              SmallVector<Operation*> chain;
+              bool chainInBlock = true;
+              for (Value v = start; v != info.result;) {
+                Operation* next = *v.user_begin();
+                if (next->getBlock() != root->getBlock()) {
+                  chainInBlock = false;
+                  break;
+                }
+                chain.push_back(next);
+                v = next->getResult(0);
+              }
+              // The fused drain moves the stores to the loop and re-reads the
+              // per-channel parameter buffers at the loop. Verify:
+              // 1. No intervening reads, writes, or unknown effects between
+              //    `root` and `opsToErase.back()` (except the matched
+              //    parameter loads, spine ops, and stores).
+              // 2. For any parameter load preceding `root` (in the same block
+              //    or hoisted into an ancestor block), no writes or unknown
+              //    effects can execute between that load and `root` (including
+              //    across enclosing loop backedges).
+              Operation* lastStore = opsToErase.back();
+              auto isWriteFreeFromLoadToRoot = [&](Operation* loadOp) -> bool {
+                Block* loadBlock = loadOp->getBlock();
+                Operation* cur = root;
+                while (cur) {
+                  Block* curBlock = cur->getBlock();
+                  if (!curBlock) return false;
+                  if (curBlock == loadBlock) {
+                    if (!loadOp->isBeforeInBlock(cur)) return true;
+                    for (Operation* it = loadOp->getNextNode(); it != cur;
+                         it = it->getNextNode())
+                      if (!onlyReads(*it)) return false;
+                    return true;
+                  }
+                  Operation* parent = curBlock->getParentOp();
+                  if (!parent || isa<FunctionOpInterface>(parent) ||
+                      !curBlock->getParent()->hasOneBlock() ||
+                      !(parent->getNumRegions() == 1 ||
+                        isa<scf::IfOp>(parent)))
+                    return false;
+                  for (Operation& it : *curBlock) {
+                    if (&it == cur) break;
+                    if (!onlyReads(it)) return false;
+                  }
+                  Operation* afterStart = (cur == root)
+                                              ? lastStore->getNextNode()
+                                              : cur->getNextNode();
+                  for (Operation* it = afterStart; it; it = it->getNextNode())
+                    if (!onlyReads(*it)) return false;
+                  cur = parent;
+                }
+                return false;
+              };
+              bool safe = noAlias && chainInBlock;
+              if (safe) {
+                for (Operation* it = root->getNextNode();
+                     it != opsToErase.back(); it = it->getNextNode())
+                  if (!isMemoryEffectFree(it) &&
+                      !llvm::is_contained(opsToErase, it) &&
+                      !llvm::is_contained(chain, it) &&
+                      !llvm::is_contained(paramLoadOps, it)) {
+                    safe = false;
+                    break;
+                  }
+              }
+              if (safe) {
+                for (Operation* loadOp : paramLoadOps)
+                  if (!isWriteFreeFromLoadToRoot(loadOp)) {
+                    safe = false;
+                    break;
+                  }
+              }
+              if (!safe) {
+                recordMissed(contractOp, "cannot hoist requantized stores");
+                continue;
+              }
+              opsToErase.insert(opsToErase.begin(), chain.begin(), chain.end());
+              requant = true;
+              if (info.kind == ZvtRequantKind::PerChannelQ31)
+                perChannelRequant = std::move(pcParams);
+            }
           }
         }
       }
@@ -1437,8 +1733,13 @@ struct CoreIntNPUMatrixCodegenPass
       int64_t kA = -1, kB = -1, kTripCount = 0;
       bool fuse = false;
       if (forOp) {
-        // C is hoisted even when unfused: the drain goes right after the loop.
-        if (!hoistAddr(c, root)) {
+        // C and any fused per-channel parameter addresses are hoisted before
+        // the loop.
+        if (!hoistAddr(c, root) ||
+            (perChannelRequant &&
+             (!hoistAddr(perChannelRequant->mul, root) ||
+              !hoistAddr(perChannelRequant->shift, root) ||
+              !hoistAddr(perChannelRequant->bias, root)))) {
           recordMissed(contractOp,
                        "the result tile address depends on the K loop");
           continue;
@@ -1468,10 +1769,11 @@ struct CoreIntNPUMatrixCodegenPass
       bool widePair = (rowsM == 32 || rowsM == 64) && colsN == 64 && kB == 1 &&
                       kTripCount % 8 == 0;
       if (vlen != 128 &&
-          !(vlen == 256 && fuse && loopChain.size() == 1 && c &&
-            ((numTilesM == 1 && numTilesN == 1) || widePair) &&
-            (requant ||
-             getElementTypeOrSelf(c.base) == accTy.getElementType()) &&
+          !(vlen == 256 && fuse && loopChain.size() == 1 &&
+            ((c && ((numTilesM == 1 && numTilesN == 1) || widePair) &&
+              (requant ||
+               getElementTypeOrSelf(c.base) == accTy.getElementType())) ||
+             (!c && numTilesM == 1 && numTilesN == 1)) &&
             ((inputElTy.isBF16() &&
               hasCoreIntNPUTargetFeature(funcOp, "+zvtbf16fmm")) ||
              (inputElTy.isInteger(8) &&
@@ -1514,10 +1816,11 @@ struct CoreIntNPUMatrixCodegenPass
       if (fuse) {
         builder.setInsertionPoint(forOp);
         bool multi = loopChain.size() > 1;
-        emitInlineFusedGEMM(builder, loc, lhs, rhs, multi ? TileAddr{} : dst,
-                            multi ? TileAddr{} : init, numTilesM, numTilesN,
-                            kTripCount, inputElTy, kA == 1, kB == 1, rowsM,
-                            colsN, tk, hoistConfig, edge);
+        emitInlineFusedGEMM(
+            builder, loc, lhs, rhs, multi ? TileAddr{} : dst,
+            multi ? TileAddr{} : init, numTilesM, numTilesN, kTripCount,
+            inputElTy, kA == 1, kB == 1, rowsM, colsN, tk, hoistConfig, edge,
+            (!multi && perChannelRequant) ? &*perChannelRequant : nullptr);
       }
       if (!fuse || loopChain.size() > 1) {
         std::string inputConfig =

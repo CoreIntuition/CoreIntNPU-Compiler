@@ -146,8 +146,13 @@ struct CoreIntNPUSession
 
   // Adds passes to the |buildDispatchCreationPassPipeline| pipeline at the end.
   void extendDispatchCreationPassPipeline(OpPassManager &passManager) override {
-    passManager.addPass(createCoreIntNPUAffinityAnnotationPass(
-        {options.target.rooflineSpeedupThreshold}));
+    CoreIntNPUAffinityAnnotationOptions affinityOptions;
+    affinityOptions.rooflineSpeedupThreshold =
+        options.target.rooflineSpeedupThreshold;
+    affinityOptions.peCount = options.target.peCount;
+    affinityOptions.clockGHz = options.target.clockGHz;
+    affinityOptions.axiBytesPerCycle = options.target.axiBytesPerCycle;
+    passManager.addPass(createCoreIntNPUAffinityAnnotationPass(affinityOptions));
   }
 
   // Adds the affinity profile dump at the end of the Stream pipeline, the

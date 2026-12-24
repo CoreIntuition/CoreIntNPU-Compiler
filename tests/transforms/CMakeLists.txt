@@ -17,6 +17,7 @@ iree_lit_test_suite(
     lit
   SRCS
     "affinity_annotation.mlir"
+    "affinity_annotation_pe_scaling.mlir"
     "approximate_math.mlir"
     "clamp_buffer_alignment.mlir"
     "convolution_to_igemm.mlir"
@@ -38,7 +39,10 @@ iree_lit_test_suite(
     "tosa_apply_scale_zve32x.mlir"
     "zvt_i16_assembler.mlir"
     "zvt_pe256.mlir"
+    "zvt_pe256_per_channel_requant.mlir"
+    "zvt_pe256_per_channel_requant_safety.mlir"
     "zvt_pe256_requant.mlir"
+    "zvt_pe256_scratch_epilogue.mlir"
   TOOLS
     FileCheck
     iree-compile
