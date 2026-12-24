@@ -42,6 +42,7 @@ iree_lit_test_suite(
     "zvt_pe256_per_channel_requant.mlir"
     "zvt_pe256_per_channel_requant_safety.mlir"
     "zvt_pe256_requant.mlir"
+    "zvt_pe256_scratch_epilogue.mlir"
   TOOLS
     FileCheck
     iree-compile

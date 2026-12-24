@@ -92,9 +92,10 @@ module {
           return
         }
 
-        // Negative 1: SINGLE_ROUND must not fuse.
+        // Negative 1: SINGLE_ROUND must not fuse per-channel requant (matmul
+        // may still lower to Zvt scratch drain while tosa.apply_scale remains).
         // CHECK-LABEL: func.func @single_round_no_fuse(
-        // CHECK-NOT: llvm.inline_asm
+        // CHECK-NOT: vsmul.vv
         // CHECK: tosa.apply_scale
         func.func @single_round_no_fuse(
             %a: memref<32x64xi8>, %b: memref<64x32xi8>,
@@ -133,9 +134,9 @@ module {
           return
         }
 
-        // Negative 2: Out-of-range clamp [0, 255] must not fuse.
+        // Negative 2: Out-of-range clamp [0, 255] must not fuse per-channel requant.
         // CHECK-LABEL: func.func @out_of_range_clamp_no_fuse(
-        // CHECK-NOT: llvm.inline_asm
+        // CHECK-NOT: vsmul.vv
         // CHECK: tosa.apply_scale
         func.func @out_of_range_clamp_no_fuse(
             %a: memref<32x64xi8>, %b: memref<64x32xi8>,
@@ -349,9 +350,9 @@ module {
           return
         }
 
-        // Negative 7: Strided vector.from_elements column load must not fuse.
+        // Negative 7: Strided vector.from_elements column load must not fuse per-channel requant.
         // CHECK-LABEL: func.func @strided_from_elements_no_fuse(
-        // CHECK-NOT: llvm.inline_asm
+        // CHECK-NOT: vsmul.vv
         // CHECK: tosa.apply_scale
         func.func @strided_from_elements_no_fuse(
             %a: memref<32x64xi8>, %b: memref<64x32xi8>,

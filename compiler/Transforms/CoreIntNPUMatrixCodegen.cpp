@@ -1769,10 +1769,11 @@ struct CoreIntNPUMatrixCodegenPass
       bool widePair = (rowsM == 32 || rowsM == 64) && colsN == 64 && kB == 1 &&
                       kTripCount % 8 == 0;
       if (vlen != 128 &&
-          !(vlen == 256 && fuse && loopChain.size() == 1 && c &&
-            ((numTilesM == 1 && numTilesN == 1) || widePair) &&
-            (requant ||
-             getElementTypeOrSelf(c.base) == accTy.getElementType()) &&
+          !(vlen == 256 && fuse && loopChain.size() == 1 &&
+            ((c && ((numTilesM == 1 && numTilesN == 1) || widePair) &&
+              (requant ||
+               getElementTypeOrSelf(c.base) == accTy.getElementType())) ||
+             (!c && numTilesM == 1 && numTilesN == 1)) &&
             ((inputElTy.isBF16() &&
               hasCoreIntNPUTargetFeature(funcOp, "+zvtbf16fmm")) ||
              (inputElTy.isInteger(8) &&
