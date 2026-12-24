@@ -1663,6 +1663,7 @@ struct CoreIntNPUMatrixCodegenPass
                 Operation* cur = root;
                 while (cur) {
                   Block* curBlock = cur->getBlock();
+                  if (!curBlock) return false;
                   if (curBlock == loadBlock) {
                     if (!loadOp->isBeforeInBlock(cur)) return true;
                     for (Operation* it = loadOp->getNextNode(); it != cur;
@@ -1670,19 +1671,21 @@ struct CoreIntNPUMatrixCodegenPass
                       if (!onlyReads(*it)) return false;
                     return true;
                   }
+                  Operation* parent = curBlock->getParentOp();
+                  if (!parent || isa<FunctionOpInterface>(parent) ||
+                      !curBlock->getParent()->hasOneBlock() ||
+                      !(parent->getNumRegions() == 1 ||
+                        isa<scf::IfOp>(parent)))
+                    return false;
                   for (Operation& it : *curBlock) {
                     if (&it == cur) break;
                     if (!onlyReads(it)) return false;
                   }
-                  Operation* parent = curBlock->getParentOp();
-                  if (!parent) return false;
-                  if (!isa<FunctionOpInterface>(parent)) {
-                    Operation* afterStart = (cur == root)
-                                                ? lastStore->getNextNode()
-                                                : cur->getNextNode();
-                    for (Operation* it = afterStart; it; it = it->getNextNode())
-                      if (!onlyReads(*it)) return false;
-                  }
+                  Operation* afterStart = (cur == root)
+                                              ? lastStore->getNextNode()
+                                              : cur->getNextNode();
+                  for (Operation* it = afterStart; it; it = it->getNextNode())
+                    if (!onlyReads(*it)) return false;
                   cur = parent;
                 }
                 return false;

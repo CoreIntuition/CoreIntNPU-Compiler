@@ -451,6 +451,99 @@ module {
           vector.transfer_write %tr, %out[%c0, %c0] {in_bounds = [true, true]} : vector<32x32xi8>, memref<32x32xi8>
           return
         }
+
+        // Negative 8: Multi-block CFG (param load in ^bb0, root in ^bb1) must
+        // conservatively decline fusion without crashing.
+        // CHECK-LABEL: func.func @cfg_different_block_no_fuse(
+        // CHECK-NOT: llvm.inline_asm
+        // CHECK: tosa.apply_scale
+        func.func @cfg_different_block_no_fuse(
+            %a: memref<32x64xi8>, %b: memref<64x32xi8>,
+            %bias: memref<32xi32>, %mul: memref<32xi32>, %shift: memref<32xi8>,
+            %out: memref<32x32xi8>) {
+          %c0 = arith.constant 0 : index
+          %c1 = arith.constant 1 : index
+          %c64 = arith.constant 64 : index
+          %c0_i8 = arith.constant 0 : i8
+          %cst0 = arith.constant dense<0> : vector<32x32xi32>
+          %cmin = arith.constant dense<-128> : vector<32x32xi32>
+          %cmax = arith.constant dense<127> : vector<32x32xi32>
+          %bv = vector.load %bias[%c0] : memref<32xi32>, vector<32xi32>
+          %mv = vector.load %mul[%c0] : memref<32xi32>, vector<32xi32>
+          %sv = vector.load %shift[%c0] : memref<32xi8>, vector<32xi8>
+          cf.br ^bb1
+        ^bb1:
+          %acc = scf.for %k = %c0 to %c64 step %c1 iter_args(%it = %cst0) -> (vector<32x32xi32>) {
+            %av = vector.transfer_read %a[%c0, %k], %c0_i8 {in_bounds = [true, true]} : memref<32x64xi8>, vector<32x1xi8>
+            %bv2 = vector.transfer_read %b[%k, %c0], %c0_i8 {in_bounds = [true, true]} : memref<64x32xi8>, vector<1x32xi8>
+            %ae = arith.extsi %av : vector<32x1xi8> to vector<32x1xi32>
+            %be = arith.extsi %bv2 : vector<1x32xi8> to vector<1x32xi32>
+            %r = vector.contract {
+              indexing_maps = [affine_map<(m,n,k)->(m,k)>, affine_map<(m,n,k)->(k,n)>, affine_map<(m,n,k)->(m,n)>],
+              iterator_types = ["parallel", "parallel", "reduction"], kind = #vector.kind<add>
+            } %ae, %be, %it : vector<32x1xi32>, vector<1x32xi32> into vector<32x32xi32>
+            scf.yield %r : vector<32x32xi32>
+          }
+          %bb = vector.broadcast %bv : vector<32xi32> to vector<32x32xi32>
+          %mb = vector.broadcast %mv : vector<32xi32> to vector<32x32xi32>
+          %sb = vector.broadcast %sv : vector<32xi8> to vector<32x32xi8>
+          %sum = arith.addi %acc, %bb : vector<32x32xi32>
+          %sc = tosa.apply_scale %sum, %mb, %sb rounding_mode<DOUBLE_ROUND> : (vector<32x32xi32>, vector<32x32xi32>, vector<32x32xi8>) -> vector<32x32xi32>
+          %lo = arith.maxsi %sc, %cmin : vector<32x32xi32>
+          %hi = arith.minsi %lo, %cmax : vector<32x32xi32>
+          %tr = arith.trunci %hi : vector<32x32xi32> to vector<32x32xi8>
+          vector.transfer_write %tr, %out[%c0, %c0] {in_bounds = [true, true]} : vector<32x32xi8>, memref<32x32xi8>
+          return
+        }
+
+        // Negative 9: Multi-region scf.while parent (write in before region)
+        // must conservatively decline fusion.
+        // CHECK-LABEL: func.func @scf_while_hoisted_param_no_fuse(
+        // CHECK-NOT: llvm.inline_asm
+        // CHECK: tosa.apply_scale
+        func.func @scf_while_hoisted_param_no_fuse(
+            %a: memref<32x64xi8>, %b: memref<64x32xi8>,
+            %bias: memref<32xi32>, %mul: memref<32xi32>, %shift: memref<32xi8>,
+            %out: memref<32x32xi8>, %cond: i1) {
+          %c0 = arith.constant 0 : index
+          %c1 = arith.constant 1 : index
+          %c64 = arith.constant 64 : index
+          %c0_i8 = arith.constant 0 : i8
+          %c99_i32 = arith.constant 99 : i32
+          %cst0 = arith.constant dense<0> : vector<32x32xi32>
+          %cmin = arith.constant dense<-128> : vector<32x32xi32>
+          %cmax = arith.constant dense<127> : vector<32x32xi32>
+          %bv = vector.load %bias[%c0] : memref<32xi32>, vector<32xi32>
+          %mv = vector.load %mul[%c0] : memref<32xi32>, vector<32xi32>
+          %sv = vector.load %shift[%c0] : memref<32xi8>, vector<32xi8>
+          scf.while : () -> () {
+            memref.store %c99_i32, %bias[%c0] : memref<32xi32>
+            scf.condition(%cond)
+          } do {
+            %acc = scf.for %k = %c0 to %c64 step %c1 iter_args(%it = %cst0) -> (vector<32x32xi32>) {
+              %av = vector.transfer_read %a[%c0, %k], %c0_i8 {in_bounds = [true, true]} : memref<32x64xi8>, vector<32x1xi8>
+              %bv2 = vector.transfer_read %b[%k, %c0], %c0_i8 {in_bounds = [true, true]} : memref<64x32xi8>, vector<1x32xi8>
+              %ae = arith.extsi %av : vector<32x1xi8> to vector<32x1xi32>
+              %be = arith.extsi %bv2 : vector<1x32xi8> to vector<1x32xi32>
+              %r = vector.contract {
+                indexing_maps = [affine_map<(m,n,k)->(m,k)>, affine_map<(m,n,k)->(k,n)>, affine_map<(m,n,k)->(m,n)>],
+                iterator_types = ["parallel", "parallel", "reduction"], kind = #vector.kind<add>
+              } %ae, %be, %it : vector<32x1xi32>, vector<1x32xi32> into vector<32x32xi32>
+              scf.yield %r : vector<32x32xi32>
+            }
+            %bb = vector.broadcast %bv : vector<32xi32> to vector<32x32xi32>
+            %mb = vector.broadcast %mv : vector<32xi32> to vector<32x32xi32>
+            %sb = vector.broadcast %sv : vector<32xi8> to vector<32x32xi8>
+            %sum = arith.addi %acc, %bb : vector<32x32xi32>
+            %sc = tosa.apply_scale %sum, %mb, %sb rounding_mode<DOUBLE_ROUND> : (vector<32x32xi32>, vector<32x32xi32>, vector<32x32xi8>) -> vector<32x32xi32>
+            %lo = arith.maxsi %sc, %cmin : vector<32x32xi32>
+            %hi = arith.minsi %lo, %cmax : vector<32x32xi32>
+            %tr = arith.trunci %hi : vector<32x32xi32> to vector<32x32xi8>
+            vector.transfer_write %tr, %out[%c0, %c0] {in_bounds = [true, true]} : vector<32x32xi8>, memref<32x32xi8>
+            scf.yield
+          }
+          return
+        }
       }
     }
   }
