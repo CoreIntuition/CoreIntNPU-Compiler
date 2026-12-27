@@ -345,5 +345,37 @@ def CoreIntNPUClampBufferAlignment : Pass<"coreintnpu-clamp-buffer-alignment", "
   }];
 }
 
+def CoreIntNPUPromoteStackToDTCM : InterfacePass<"coreintnpu-promote-stack-to-dtcm", "mlir::FunctionOpInterface"> {
+  let summary = "Promotes overflowing static stack allocas to DTCM workgroup local memory";
+  let description = [{
+    When a CoreIntNPU dispatch's cumulative static `memref.alloca` footprint
+    exceeds `max_stack_allocation_size` (for example, a 1000-class Softmax
+    intermediate `memref<1000xi32>` = 4,000 B under the default 4 KiB stack /
+    3,072 B allocation limit), folds memref alias ops and promotes the largest
+    safe entry-block static `memref.alloca` buffers into
+    `#iree_codegen.workgroup_local` `memref.alloc` buffers as long as the total
+    DTCM workgroup-local allocation remains within the DTCM tile budget.
+    Dispatches whose stack allocations already fit are left unchanged.
+  }];
+  let constructor = [{
+    ::mlir::coreintnpu_compiler::createCoreIntNPUPromoteStackToDTCMPass()
+  }];
+  let options = [
+    Option<"dtcmSizeKb", "dtcm-size-kb", "int",
+           /*default=*/"32",
+           "Size of the DTCM in KB.">,
+    Option<"stackSizeKb", "stack-size-kb", "int",
+           /*default=*/"4",
+           "Size of the stack in DTCM, in KB.">,
+    Option<"dtcmReserveKb", "dtcm-reserve-kb", "int",
+           /*default=*/"4",
+           "DTCM space in KB to keep free for static data.">
+  ];
+  let dependentDialects = [
+    "::mlir::memref::MemRefDialect",
+    "::mlir::iree_compiler::IREE::Codegen::IREECodegenDialect"
+  ];
+}
+
 #endif // IREE_COREINTNPU_PASSES
 

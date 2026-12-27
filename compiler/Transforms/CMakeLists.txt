@@ -46,6 +46,7 @@ iree_cc_library(
     "CoreIntNPUOptimizeVectorLoops.cpp"
     "CoreIntNPUPromoteBF16Accumulator.cpp"
     "CoreIntNPUPromoteOperands.cpp"
+    "CoreIntNPUPromoteStackToDTCM.cpp"
     "CoreIntNPURestoreConvInputChannel.cpp"
     "CoreIntNPUTileSizeSelectionDTCM.cpp"
     "CoreIntNPUTileSizeSelectionFootprint.cpp"
@@ -85,6 +86,7 @@ iree_cc_library(
     MLIRLinalgUtils
     MLIRMathDialect
     MLIRMemRefDialect
+    MLIRMemRefTransforms
     MLIRPass
     MLIRSCFDialect
     MLIRSCFTransforms

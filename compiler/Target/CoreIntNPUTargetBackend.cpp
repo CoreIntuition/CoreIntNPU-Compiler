@@ -505,6 +505,12 @@ void CoreIntNPUTargetBackend::buildTranslationPassPipeline(
         funcPassManager.addPass(
             createCoreIntNPULimitLoopUnrollingPass(options_.maxLoopUnrolling));
         funcPassManager.addPass(createCoreIntNPUMatrixCodegenPass());
+        CoreIntNPUPromoteStackToDTCMOptions promoteStackOptions;
+        promoteStackOptions.dtcmSizeKb = options_.dtcmSizeKb;
+        promoteStackOptions.stackSizeKb = options_.stackSizeKb;
+        promoteStackOptions.dtcmReserveKb = options_.dtcmReserveKb;
+        funcPassManager.addPass(
+            createCoreIntNPUPromoteStackToDTCMPass(promoteStackOptions));
         if (hooks_) hooks_->addPostMatrixCodegenPasses(funcPassManager);
       });
   // Clamp `constant` `llvm.mlir.global` ops lowered from

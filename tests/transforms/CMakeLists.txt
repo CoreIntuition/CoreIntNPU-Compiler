@@ -30,6 +30,7 @@ iree_lit_test_suite(
     "promote_bf16_accumulator.mlir"
     "promote_operands.mlir"
     "promote_operands_pipeline.mlir"
+    "promote_stack_to_dtcm.mlir"
     "register_allocation_report.mlir"
     "restore_conv_input_channel.mlir"
     "target_options.mlir"
