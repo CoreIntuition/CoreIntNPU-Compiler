@@ -86,6 +86,12 @@ createCoreIntNPUMatrixCodegenPass();
 std::unique_ptr<OperationPass<ModuleOp>>
 createCoreIntNPUClampBufferAlignmentPass();
 
+std::unique_ptr<InterfacePass<mlir::FunctionOpInterface>>
+createCoreIntNPUPromoteStackToDTCMPass();
+std::unique_ptr<InterfacePass<mlir::FunctionOpInterface>>
+createCoreIntNPUPromoteStackToDTCMPass(
+    CoreIntNPUPromoteStackToDTCMOptions options);
+
 }  // namespace mlir::coreintnpu_compiler
 
 #endif  // COMPILER_TRANSFORMS_PASSES_H_
