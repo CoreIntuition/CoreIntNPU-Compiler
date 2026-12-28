@@ -78,6 +78,7 @@ struct TileAddr {
   Value base;
   SmallVector<Value> indices;
   int64_t rowStep = 1;
+  int rowDim = -2;
   explicit operator bool() const { return base != nullptr; }
 };
 
@@ -220,8 +221,11 @@ std::array<Value, 2> extractPtrAndStride(OpBuilder& b, Location loc,
                                 arith::MulIOp::create(b, loc, idx, stride));
   Value rowStride =
       arith::ConstantIndexOp::create(b, loc, elBytes * addr.rowStep);
-  if (strides.size() >= 2)
-    rowStride = arith::MulIOp::create(b, loc, strides.end()[-2], rowStride);
+  if (strides.size() >= 2) {
+    int rd = addr.rowDim < 0 ? static_cast<int>(strides.size()) + addr.rowDim
+                             : addr.rowDim;
+    rowStride = arith::MulIOp::create(b, loc, strides[rd], rowStride);
+  }
   Value ptr = arith::AddIOp::create(b, loc, base,
                                     arith::MulIOp::create(b, loc, off, bytes));
   return {arith::IndexCastOp::create(b, loc, b.getI32Type(), ptr),
@@ -891,12 +895,23 @@ std::optional<int64_t> getIndexDiff(Value v1, Value v0) {
 }
 
 // True if `a` addresses row `r` of the tile at `a0`.
-bool isTileRow(const TileAddr& a, const TileAddr& a0, int64_t r) {
+bool isTileRow(const TileAddr& a, const TileAddr& a0, int64_t r,
+               int rowDim = -2) {
   auto eq = [](Value x, Value y) { return getIndexDiff(x, y) == 0; };
   ArrayRef<Value> idx = a.indices, idx0 = a0.indices;
-  return a.base == a0.base && idx.size() >= 2 && eq(idx.back(), idx0.back()) &&
-         llvm::equal(idx.drop_back(2), idx0.drop_back(2), eq) &&
-         getIndexDiff(idx.end()[-2], idx0.end()[-2]) == r;
+  if (a.base != a0.base || idx.size() < 2 || idx.size() != idx0.size())
+    return false;
+  int rd = rowDim < 0 ? static_cast<int>(idx.size()) + rowDim : rowDim;
+  if (rd < 0 || rd >= static_cast<int>(idx.size()) - 1) return false;
+  if (!eq(idx.back(), idx0.back())) return false;
+  for (int d = 0; d < static_cast<int>(idx.size()) - 1; ++d) {
+    if (d == rd) {
+      if (getIndexDiff(idx[d], idx0[d]) != r) return false;
+    } else if (!eq(idx[d], idx0[d])) {
+      return false;
+    }
+  }
+  return true;
 }
 
 // Returns the address of a row-major tile load, or null.
@@ -979,8 +994,99 @@ int64_t getKPos(const TileAddr& a, Value iv) {
 // tile, optionally after a bf16 truncf (`allowTrunc`) or, with `transposedOut`,
 // a [1, 0] transpose. The drain writes all rows and goes right after the loop,
 // so the writes it replaces must be in `block`.
-std::pair<TileAddr, SmallVector<Operation*>> matchTileStore(
-    Value res, Block* block, bool allowTrunc, bool* transposedOut = nullptr) {
+// Traces a 1D vector `v` back through extract / insert_strided_slice / shuffle
+// / extract_strided_slice ops within `block` to flattened coordinates of 2D
+// `src2D` (shape `m x n`). Returns empty on mismatch.
+SmallVector<int64_t> trace1DFrom2D(
+    Value v, Value src2D, int64_t m, int64_t n, Block* block,
+    DenseMap<Value, SmallVector<int64_t>>& elemMap,
+    SmallVectorImpl<Operation*>* tracedOps = nullptr) {
+  if (auto it = elemMap.find(v); it != elemMap.end()) return it->second;
+  auto vTy = dyn_cast<VectorType>(v.getType());
+  Operation* def = v.getDefiningOp();
+  if (!vTy || vTy.getRank() != 1 || !def) return {};
+  SmallVector<int64_t> elems(vTy.getNumElements(), -1);
+  if (def->getNumOperands() == 0) return elemMap[v] = std::move(elems);
+  if (def->getBlock() != block) return {};
+  if (auto ext = dyn_cast<vector::ExtractOp>(def);
+      ext && ext.getSource() == src2D && !ext.hasDynamicPosition() &&
+      ext.getStaticPosition().size() == 1) {
+    int64_t r = ext.getStaticPosition()[0];
+    if (r < 0 || r >= m) return {};
+    for (int64_t j = 0; j < n; ++j) elems[j] = r * n + j;
+  } else if (auto ins = dyn_cast<vector::InsertStridedSliceOp>(def);
+             ins && !ins.hasNonUnitStrides()) {
+    auto src = trace1DFrom2D(ins.getValueToStore(), src2D, m, n, block, elemMap,
+                             tracedOps);
+    auto dst =
+        trace1DFrom2D(ins.getDest(), src2D, m, n, block, elemMap, tracedOps);
+    if (src.empty() || dst.empty()) return {};
+    elems = std::move(dst);
+    llvm::copy(
+        src, elems.begin() + cast<IntegerAttr>(ins.getOffsets()[0]).getInt());
+  } else if (auto shuf = dyn_cast<vector::ShuffleOp>(def)) {
+    auto v1 =
+        trace1DFrom2D(shuf.getV1(), src2D, m, n, block, elemMap, tracedOps);
+    auto v2 =
+        trace1DFrom2D(shuf.getV2(), src2D, m, n, block, elemMap, tracedOps);
+    if (v1.empty() || v2.empty()) return {};
+    ArrayRef<int64_t> mask = shuf.getMask();
+    for (int64_t i = 0, s1 = v1.size(); i < static_cast<int64_t>(mask.size());
+         ++i)
+      elems[i] =
+          mask[i] < 0 ? -1 : (mask[i] < s1 ? v1[mask[i]] : v2[mask[i] - s1]);
+  } else if (auto sl = dyn_cast<vector::ExtractStridedSliceOp>(def);
+             sl && !sl.hasNonUnitStrides()) {
+    auto src =
+        trace1DFrom2D(sl.getSource(), src2D, m, n, block, elemMap, tracedOps);
+    if (src.empty()) return {};
+    int64_t off = cast<IntegerAttr>(sl.getOffsets()[0]).getInt();
+    elems.assign(src.begin() + off, src.begin() + off + elems.size());
+  } else {
+    return {};
+  }
+  if (tracedOps) tracedOps->push_back(def);
+  return elemMap[v] = std::move(elems);
+}
+
+// Finds the unique 2D source of a 1D shuffle/extract tree in `block`.
+Value find2DSourceInBlock(Value v, Block* block) {
+  SmallVector<Value> wl = {v};
+  DenseSet<Value> seen;
+  Value found;
+  while (!wl.empty()) {
+    Value cur = wl.pop_back_val();
+    if (!seen.insert(cur).second) continue;
+    Operation* def = cur.getDefiningOp();
+    if (!def || def->getBlock() != block || def->getNumOperands() == 0)
+      continue;
+    if (auto ext = dyn_cast<vector::ExtractOp>(def)) {
+      if (ext.getSourceVectorType().getRank() != 2) return {};
+      if (found && found != ext.getSource()) return {};
+      found = ext.getSource();
+    } else if (auto ins = dyn_cast<vector::InsertStridedSliceOp>(def)) {
+      wl.push_back(ins.getValueToStore());
+      wl.push_back(ins.getDest());
+    } else if (auto shuf = dyn_cast<vector::ShuffleOp>(def)) {
+      wl.push_back(shuf.getV1());
+      wl.push_back(shuf.getV2());
+    } else if (auto sl = dyn_cast<vector::ExtractStridedSliceOp>(def)) {
+      wl.push_back(sl.getSource());
+    } else {
+      return {};
+    }
+  }
+  return found;
+}
+
+struct MatchedTileStore {
+  TileAddr addr;
+  bool transposed = false;
+};
+
+std::pair<SmallVector<MatchedTileStore>, SmallVector<Operation*>>
+matchTileStores(Value res, Block* block, bool allowTrunc, bool allowTranspose,
+                const DenseSet<Operation*>* skipOps = nullptr) {
   SmallVector<Operation*> toErase, worklist;
   auto inBlock = [&](Operation* op) { return op->getBlock() == block; };
   if (auto trunc = dyn_cast_or_null<arith::TruncFOp>(
@@ -990,20 +1096,25 @@ std::pair<TileAddr, SmallVector<Operation*>> matchTileStore(
     toErase.push_back(trunc);
     res = trunc.getResult();
   }
-  for (Operation* u : res.getUsers())
-    if (!transposedOut || !OpTrait::hasElementwiseMappableTraits(u))
+  for (Operation* u : res.getUsers()) {
+    if (skipOps && skipOps->contains(u)) continue;
+    if (!allowTranspose || !OpTrait::hasElementwiseMappableTraits(u))
       worklist.push_back(u);
+  }
   auto vecTy = cast<VectorType>(res.getType());
   int64_t m = vecTy.getDimSize(0),
           n = vecTy.getRank() > 1 ? vecTy.getDimSize(1) : 0;
   Type elTy = vecTy.getElementType();
-  bool canTranspose = transposedOut && (elTy.isF32() || elTy.isInteger(32));
+  unsigned elBits = elTy.isIntOrFloat() ? elTy.getIntOrFloatBitWidth() : 0;
+  bool canTranspose =
+      allowTranspose && (elBits == 8 || elBits == 16 || elBits == 32);
+  bool outerTr = false;
   if (auto tr = dyn_cast_or_null<vector::TransposeOp>(
           canTranspose && worklist.size() == 1 ? worklist[0] : nullptr);
       tr && tr.getPermutation() == ArrayRef<int64_t>{1, 0}) {
     toErase.push_back(tr);
     res = tr.getResult();
-    *transposedOut = true;
+    outerTr = true;
     std::swap(m, n);
     worklist.assign(res.user_begin(), res.user_end());
   }
@@ -1014,52 +1125,15 @@ std::pair<TileAddr, SmallVector<Operation*>> matchTileStore(
                          : getTransferAddr(worklist[0])) {
       toErase.push_back(worklist[0]);
       if (llvm::all_of(toErase, inBlock))
-        return {std::move(c), std::move(toErase)};
+        return {{{std::move(c), outerTr}}, std::move(toErase)};
       return {};
     }
   }
   if (!n) return {};
 
   DenseMap<Value, SmallVector<int64_t>> elemMap;
-  std::function<SmallVector<int64_t>(Value)> getElems =
-      [&](Value v) -> SmallVector<int64_t> {
-    if (auto it = elemMap.find(v); it != elemMap.end()) return it->second;
-    auto vTy = dyn_cast<VectorType>(v.getType());
-    Operation* def = v.getDefiningOp();
-    if (!vTy || vTy.getRank() != 1 || !def) return {};
-    SmallVector<int64_t> elems(vTy.getNumElements(), -1);
-    if (def->getNumOperands() == 0) return elemMap[v] = std::move(elems);
-    if (!inBlock(def)) return {};
-    if (auto ext = dyn_cast<vector::ExtractOp>(def);
-        ext && ext.getSource() == res && ext.getStaticPosition().size() == 1) {
-      int64_t r = ext.getStaticPosition()[0];
-      if (r < 0 || r >= m) return {};
-      for (int64_t j = 0; j < n; ++j) elems[j] = r * n + j;
-    } else if (auto ins = dyn_cast<vector::InsertStridedSliceOp>(def);
-               ins && !ins.hasNonUnitStrides()) {
-      auto src = getElems(ins.getValueToStore()), dst = getElems(ins.getDest());
-      if (src.empty() || dst.empty()) return {};
-      elems = std::move(dst);
-      llvm::copy(
-          src, elems.begin() + cast<IntegerAttr>(ins.getOffsets()[0]).getInt());
-    } else if (auto shuf = dyn_cast<vector::ShuffleOp>(def)) {
-      auto v1 = getElems(shuf.getV1()), v2 = getElems(shuf.getV2());
-      if (v1.empty() || v2.empty()) return {};
-      ArrayRef<int64_t> mask = shuf.getMask();
-      for (int64_t i = 0, s1 = v1.size(); i < (int64_t)mask.size(); ++i)
-        elems[i] =
-            mask[i] < 0 ? -1 : (mask[i] < s1 ? v1[mask[i]] : v2[mask[i] - s1]);
-    } else if (auto sl = dyn_cast<vector::ExtractStridedSliceOp>(def);
-               sl && !sl.hasNonUnitStrides()) {
-      auto src = getElems(sl.getSource());
-      if (src.empty()) return {};
-      int64_t off = cast<IntegerAttr>(sl.getOffsets()[0]).getInt();
-      elems.assign(src.begin() + off, src.begin() + off + elems.size());
-    } else {
-      return {};
-    }
-    toErase.push_back(def);
-    return elemMap[v] = std::move(elems);
+  auto getElems = [&](Value v) {
+    return trace1DFrom2D(v, res, m, n, block, elemMap, &toErase);
   };
 
   DenseSet<Operation*> visited;
@@ -1075,7 +1149,10 @@ std::pair<TileAddr, SmallVector<Operation*>> matchTileStore(
     if (u->getNumResults() != 1 || getElems(u->getResult(0)).empty() ||
         u->use_empty())
       return {};
-    worklist.append(u->user_begin(), u->user_end());
+    for (Operation* next : u->getUsers()) {
+      if (skipOps && skipOps->contains(next)) continue;
+      worklist.push_back(next);
+    }
   }
   if (stores.empty()) return {};
 
@@ -1087,23 +1164,73 @@ std::pair<TileAddr, SmallVector<Operation*>> matchTileStore(
       if (elems[j] != (tr ? j * n + r : r * n + j)) return -1;
     return r;
   };
-  auto elems0 = getElems(stores[0].getValueToStore());
-  bool isTr = matchRow(elems0, false) < 0;
-  if (isTr && (!canTranspose || matchRow(elems0, true) < 0)) return {};
-  if (isTr) *transposedOut = true;
-  SmallVector<TileAddr> rows(isTr ? n : m);
+
+  struct StoreGroup {
+    Value base;
+    bool isTr;
+    SmallVector<TileAddr> rows;
+  };
+  SmallVector<StoreGroup> groups;
   for (vector::StoreOp st : stores) {
-    int64_t r = matchRow(getElems(st.getValueToStore()), isTr);
+    auto elems = getElems(st.getValueToStore());
+    int64_t r = matchRow(elems, false);
+    bool isTr = false;
+    if (r < 0) {
+      if (!canTranspose) return {};
+      r = matchRow(elems, true);
+      if (r < 0) return {};
+      isTr = true;
+    }
     TileAddr a = getRowMajorAddr(st.getBase(), st.getIndices());
-    if (r < 0 || !a || rows[r]) return {};
+    if (!a) return {};
+    StoreGroup* grp = nullptr;
+    for (StoreGroup& g : groups) {
+      if (g.base == st.getBase() && g.isTr == isTr) {
+        grp = &g;
+        break;
+      }
+    }
+    if (!grp) {
+      groups.push_back({st.getBase(), isTr, SmallVector<TileAddr>(isTr ? n : m)});
+      grp = &groups.back();
+    }
+    if (grp->rows[r]) return {};
     toErase.push_back(st);
-    rows[r] = std::move(a);
+    grp->rows[r] = std::move(a);
   }
-  for (size_t r = 0; r < rows.size(); ++r)
-    if (!isTileRow(rows[r], rows[0], r)) return {};
+
+  SmallVector<MatchedTileStore> results;
+  for (StoreGroup& grp : groups) {
+    int rowDim = -2;
+    if (grp.rows.size() >= 2 && grp.rows[0] && grp.rows[1] &&
+        !isTileRow(grp.rows[1], grp.rows[0], 1, -2)) {
+      int foundDim = -1;
+      for (int d = 0; d + 1 < static_cast<int>(grp.rows[0].indices.size()); ++d) {
+        if (isTileRow(grp.rows[1], grp.rows[0], 1, d)) {
+          foundDim = d;
+          break;
+        }
+      }
+      if (foundDim < 0) return {};
+      rowDim = foundDim;
+    }
+    grp.rows[0].rowDim = rowDim;
+    for (size_t r = 0; r < grp.rows.size(); ++r)
+      if (!isTileRow(grp.rows[r], grp.rows[0], r, rowDim)) return {};
+    results.push_back({std::move(grp.rows[0]), grp.isTr != outerTr});
+  }
   llvm::sort(toErase,
              [](Operation* a, Operation* b) { return a->isBeforeInBlock(b); });
-  return {std::move(rows[0]), std::move(toErase)};
+  return {std::move(results), std::move(toErase)};
+}
+
+std::pair<TileAddr, SmallVector<Operation*>> matchTileStore(
+    Value res, Block* block, bool allowTrunc, bool* transposedOut = nullptr) {
+  auto [matched, toErase] =
+      matchTileStores(res, block, allowTrunc, transposedOut != nullptr);
+  if (matched.size() != 1) return {};
+  if (transposedOut) *transposedOut = matched[0].transposed;
+  return {std::move(matched[0].addr), std::move(toErase)};
 }
 
 bool hasContraction(Operation* op) {
@@ -1115,45 +1242,246 @@ bool onlyReads(Operation& op) {
   return isMemoryEffectFree(&op) || hasSingleEffect<MemoryEffects::Read>(&op);
 }
 
-// Rolls the same-block elementwise consumers of `root`'s result, up to the
-// tile stores that end them, into an scf.for over the rows of `scratch`, which
-// the drain fills; a [1, 0]-transposed store is staged in `scratch` and copied
-// out with strided loads. Changes nothing if a consumer does not qualify.
+// Describes a 2D row-wise LUT gather (`extract -> [shuffle] -> gather ->
+// to_elements -> from_elements`) recognized inside `tryEmitConsumerRowLoop`.
+struct RowGather2D {
+  Value src2D;
+  Value base;
+  SmallVector<Value> baseIndices;
+  SplatElementsAttr maskSplat;
+  SplatElementsAttr passSplat;
+  bool isTransposed = false;
+  SmallVector<Operation*> internalOps;
+};
+
+// Describes a 2D vector transpose (`extract -> insert_strided_slice -> shuffle
+// -> extract_strided_slice -> to_elements -> from_elements` or
+// `vector.transpose [1, 0]`) recognized inside `tryEmitConsumerRowLoop`.
+struct Transpose2D {
+  Value src2D;
+  SmallVector<Operation*> internalOps;
+};
+
+// Rolls the same-block elementwise/LUT/transpose consumers of `root`'s result,
+// up to the tile stores that end them, into an scf.for over the rows of
+// `scratch`, which the drain fills; a [1, 0]-transposed store is staged in a
+// DTCM scratch tile and copied out with strided RVV loads. Changes nothing if
+// a consumer does not qualify.
 void tryEmitConsumerRowLoop(OpBuilder& b, Location loc, Operation* root,
-                            Operation* firstAfterRoot,
-                            const TileAddr& scratch) {
+                            Operation* firstAfterRoot, const TileAddr& scratch,
+                            int64_t edge) {
   Value rootRes = root->getResult(0);
   Block* block = root->getBlock();
   auto accTy = cast<VectorType>(rootRes.getType());
   int64_t m = accTy.getDimSize(0), n = accTy.getDimSize(1);
 
+  // Pre-scan same-block `vector.from_elements` and `vector.transpose` ops for
+  // 2D LUT gathers (e.g. INT8 SiLU/Sigmoid tables) and 2D transposes so the
+  // consumer BFS can walk cleanly across them.
+  DenseMap<Operation*, RowGather2D> rowGathers;
+  DenseMap<Operation*, Transpose2D> transposes;
+  DenseMap<Value, SmallVector<Operation*>> virtualConsumers;
+  DenseSet<Operation*> consumedByVirtual;
+
+  auto matchRowOrder = [](ArrayRef<int64_t> elems, int64_t sm, int64_t sn,
+                          int64_t r, bool tr) -> bool {
+    int64_t cols = tr ? sm : sn;
+    if (static_cast<int64_t>(elems.size()) != cols) return false;
+    for (int64_t j = 0; j < cols; ++j)
+      if (elems[j] != (tr ? j * sn + r : r * sn + j)) return false;
+    return true;
+  };
+
+  for (Operation* op = firstAfterRoot; op && op != block->getTerminator();
+       op = op->getNextNode()) {
+    if (auto tr = dyn_cast<vector::TransposeOp>(op);
+        tr && tr.getPermutation() == ArrayRef<int64_t>{1, 0}) {
+      auto sTy = tr.getSourceVectorType();
+      if (sTy.getRank() == 2 &&
+          ((sTy.getDimSize(0) == m && sTy.getDimSize(1) == n) ||
+           (sTy.getDimSize(0) == n && sTy.getDimSize(1) == m))) {
+        transposes[op] = Transpose2D{tr.getVector(), {}};
+        virtualConsumers[tr.getVector()].push_back(op);
+      }
+      continue;
+    }
+    auto fe = dyn_cast<vector::FromElementsOp>(op);
+    if (!fe) continue;
+    VectorType feTy = fe.getType();
+    if (feTy.getRank() != 2) continue;
+    int64_t outM = feTy.getDimSize(0), outN = feTy.getDimSize(1);
+    if (!((outM == m && outN == n) || (outM == n && outN == m))) continue;
+    ValueRange elems = fe.getElements();
+    if (static_cast<int64_t>(elems.size()) != outM * outN) continue;
+
+    SmallVector<Value> rowVecs;
+    SmallVector<Operation*> internalOps;
+    rowVecs.reserve(outM);
+    bool validRows = true;
+    for (int64_t r = 0; r < outM; ++r) {
+      auto te = elems[r * outN].getDefiningOp<vector::ToElementsOp>();
+      if (!te || te->getBlock() != block ||
+          static_cast<int64_t>(te.getNumResults()) != outN ||
+          elems.slice(r * outN, outN) != ValueRange(te.getResults())) {
+        validRows = false;
+        break;
+      }
+      rowVecs.push_back(te.getSource());
+      internalOps.push_back(te);
+    }
+    if (!validRows) continue;
+
+    // Case A: 2D row-wise LUT gather (`extract -> [shuffle] -> gather -> ...`).
+    if (auto g0 = rowVecs[0].getDefiningOp<vector::GatherOp>()) {
+      SplatElementsAttr maskSplat, passSplat;
+      if (matchPattern(g0.getMask(), m_Constant(&maskSplat)) &&
+          matchPattern(g0.getPassThru(), m_Constant(&passSplat))) {
+        Value src2D = find2DSourceInBlock(g0.getIndices(), block);
+        auto srcTy = dyn_cast_or_null<VectorType>(src2D ? src2D.getType() : Type{});
+        if (srcTy && srcTy.getRank() == 2) {
+          int64_t sm = srcTy.getDimSize(0), sn = srcTy.getDimSize(1);
+          // Check untransposed first when square (`m == n`), then transposed.
+          auto tryMatchGather = [&](bool tr) -> bool {
+            if (tr ? (outM != sn || outN != sm) : (outM != sm || outN != sn))
+              return false;
+            DenseMap<Value, SmallVector<int64_t>> em;
+            SmallVector<Operation*> gOps = internalOps;
+            for (int64_t r = 0; r < outM; ++r) {
+              auto gr = rowVecs[r].getDefiningOp<vector::GatherOp>();
+              if (!gr || gr->getBlock() != block ||
+                  gr.getBase() != g0.getBase() ||
+                  gr.getOffsets() != g0.getOffsets() ||
+                  gr.getMask() != g0.getMask() ||
+                  gr.getPassThru() != g0.getPassThru())
+                return false;
+              gOps.push_back(gr);
+              auto coords =
+                  trace1DFrom2D(gr.getIndices(), src2D, sm, sn, block, em, &gOps);
+              if (!matchRowOrder(coords, sm, sn, r, tr)) return false;
+            }
+            for (Operation* io : gOps) consumedByVirtual.insert(io);
+            rowGathers[op] = RowGather2D{
+                src2D,
+                g0.getBase(),
+                SmallVector<Value>(g0.getOffsets().begin(),
+                                   g0.getOffsets().end()),
+                maskSplat,
+                passSplat,
+                tr,
+                std::move(gOps),
+            };
+            virtualConsumers[src2D].push_back(op);
+            return true;
+          };
+          if (tryMatchGather(false) || tryMatchGather(true)) continue;
+        }
+      }
+    }
+
+    // Case B: 2D vector transpose (`extract -> insert -> shuffle -> slice -> ...`).
+    if (Value src2D = find2DSourceInBlock(rowVecs[0], block)) {
+      auto srcTy = dyn_cast<VectorType>(src2D.getType());
+      if (srcTy && srcTy.getRank() == 2 && srcTy.getDimSize(0) == outN &&
+          srcTy.getDimSize(1) == outM &&
+          srcTy.getElementType() == feTy.getElementType()) {
+        int64_t sm = srcTy.getDimSize(0), sn = srcTy.getDimSize(1);
+        DenseMap<Value, SmallVector<int64_t>> em;
+        SmallVector<Operation*> tOps = internalOps;
+        bool ok = true;
+        for (int64_t r = 0; r < outM; ++r) {
+          auto coords =
+              trace1DFrom2D(rowVecs[r], src2D, sm, sn, block, em, &tOps);
+          if (!matchRowOrder(coords, sm, sn, r, /*tr=*/true)) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) {
+          for (Operation* io : tOps) consumedByVirtual.insert(io);
+          transposes[op] = Transpose2D{src2D, std::move(tOps)};
+          virtualConsumers[src2D].push_back(op);
+        }
+      }
+    }
+  }
+
+  struct Sink {
+    Value val;
+    TileAddr dst;
+    bool transposed = false;
+  };
   SmallVector<Operation*> worklist = {root}, storeOps;
   DenseSet<Operation*> visited;
-  SmallVector<std::pair<Value, TileAddr>> sinks;
-  bool transposedOut = false;
+  DenseSet<Value> logicalTransposed;
+  SmallVector<Sink> sinks;
   while (!worklist.empty()) {
     Operation* op = worklist.pop_back_val();
     if (op != root && !visited.insert(op).second) continue;
-    if (op != root && (op->getBlock() != block || op->getNumResults() != 1 ||
-                       !OpTrait::hasElementwiseMappableTraits(op)))
+    bool isRG = rowGathers.count(op);
+    bool isTR = transposes.count(op);
+    if (op != root &&
+        (op->getBlock() != block || op->getNumResults() != 1 ||
+         (!isRG && !isTR && !OpTrait::hasElementwiseMappableTraits(op))))
       return;
     Value res = op->getResult(0);
-    bool isTr = false;
-    auto [c, toErase] = matchTileStore(res, block, false, &isTr);
-    if (c && (op != root || isTr)) {
-      sinks.push_back({res, std::move(c)});
-      llvm::append_range(storeOps, toErase);
-      transposedOut |= isTr;
+    bool resIsTr = false;
+    if (isTR) {
+      resIsTr = !logicalTransposed.contains(transposes[op].src2D);
+    } else if (isRG) {
+      resIsTr = logicalTransposed.contains(rowGathers[op].src2D) ^
+                rowGathers[op].isTransposed;
+    } else if (op != root) {
+      for (Value opnd : op->getOperands())
+        if (logicalTransposed.contains(opnd)) resIsTr = true;
     }
-    for (Operation* u : res.getUsers())
-      if (!c || OpTrait::hasElementwiseMappableTraits(u)) worklist.push_back(u);
+    if (resIsTr) logicalTransposed.insert(res);
+
+    auto [matched, toErase] =
+        matchTileStores(res, block, false, true, &consumedByVirtual);
+    bool hasMatch = false;
+    for (MatchedTileStore& ms : matched) {
+      bool effectiveTr = ms.transposed ^ resIsTr;
+      if (op != root || effectiveTr) {
+        sinks.push_back({res, std::move(ms.addr), effectiveTr});
+        hasMatch = true;
+      }
+    }
+    if (hasMatch) llvm::append_range(storeOps, toErase);
+    auto vcIt = virtualConsumers.find(res);
+    if (vcIt != virtualConsumers.end()) {
+      for (Operation* vc : vcIt->second) {
+        if (hasMatch && llvm::is_contained(toErase, vc)) continue;
+        worklist.push_back(vc);
+      }
+    }
+    for (Operation* u : res.getUsers()) {
+      if (consumedByVirtual.contains(u)) continue;
+      if (hasMatch && llvm::is_contained(toErase, u)) continue;
+      if (!hasMatch || OpTrait::hasElementwiseMappableTraits(u))
+        worklist.push_back(u);
+    }
   }
-  // A transposed sink is staged in the scratch tile of the root's element type.
-  if (sinks.empty() ||
-      (transposedOut &&
-       (sinks.size() > 1 ||
-        getElementTypeOrSelf(sinks[0].first) != accTy.getElementType())))
-    return;
+  if (sinks.empty()) return;
+  Type accElTy = accTy.getElementType();
+  unsigned accElBits =
+      accElTy.isIntOrFloat() ? accElTy.getIntOrFloatBitWidth() : 0;
+  int transposedSinkIdx = -1;
+  Type trOutElTy;
+  unsigned trOutElBits = 0;
+  for (size_t i = 0; i < sinks.size(); ++i) {
+    if (!sinks[i].transposed) continue;
+    if (transposedSinkIdx >= 0) return;  // At most one transposed sink in scratch.
+    transposedSinkIdx = static_cast<int>(i);
+    trOutElTy = getElementTypeOrSelf(sinks[i].val);
+    trOutElBits =
+        trOutElTy.isIntOrFloat() ? trOutElTy.getIntOrFloatBitWidth() : 0;
+    bool canStageInScratch =
+        trOutElTy == accElTy ||
+        (trOutElTy.isSignlessInteger() && accElTy.isSignlessInteger() &&
+         (trOutElBits == 8 || trOutElBits == 16) && trOutElBits < accElBits);
+    if (!canStageInScratch) return;
+  }
+  bool hasTransposedSink = transposedSinkIdx >= 0;
   llvm::sort(storeOps,
              [](Operation* a, Operation* b) { return a->isBeforeInBlock(b); });
 
@@ -1168,38 +1496,58 @@ void tryEmitConsumerRowLoop(OpBuilder& b, Location loc, Operation* root,
   auto cIdx = [&](int64_t v) {
     return arith::ConstantIndexOp::create(b, loc, v);
   };
+  auto disableUnroll = [&](scf::ForOp loop) {
+    MLIRContext* ctx = b.getContext();
+    auto unrollAttr = LLVM::LoopUnrollAttr::get(
+        ctx, BoolAttr::get(ctx, true), nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr);
+    auto loopAnn = LLVM::LoopAnnotationAttr::get(
+        ctx, nullptr, nullptr, nullptr, unrollAttr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, {});
+    loop->setAttr("loop_annotation", loopAnn);
+  };
   Value c0 = cIdx(0);
-  int64_t colTile =
-      transposedOut ? n : std::min<int64_t>(n, visited.size() > 36 ? 16 : 32);
+  int64_t colTile = hasTransposedSink
+                        ? n
+                        : std::min<int64_t>(n, visited.size() > 36 ? 16 : 32);
   bool useColLoop = colTile < n && visited.size() > 36;
   SmallVector<scf::ForOp, 2> rowLoops;
   for (int64_t colOff = 0; colOff < (useColLoop ? colTile : n);
        colOff += colTile) {
     Value cOff = colOff == 0 ? c0 : cIdx(colOff);
     auto rowLoop = scf::ForOp::create(b, loc, c0, cIdx(m), cIdx(1));
+    disableUnroll(rowLoop);
     rowLoops.push_back(rowLoop);
     b.setInsertionPointToStart(rowLoop.getBody());
     Value r = rowLoop.getInductionVar();
     if (useColLoop) {
       auto colLoop = scf::ForOp::create(b, loc, c0, cIdx(n), cIdx(colTile));
+      disableUnroll(colLoop);
       b.setInsertionPointToStart(colLoop.getBody());
       cOff = colLoop.getInductionVar();
     }
     auto rowIndices = [&](const TileAddr& a) {
       SmallVector<Value> idx = a.indices;
-      idx.end()[-2] = arith::AddIOp::create(b, loc, idx.end()[-2], r);
+      int rd = a.rowDim < 0 ? static_cast<int>(idx.size()) + a.rowDim : a.rowDim;
+      idx[rd] = arith::AddIOp::create(b, loc, idx[rd], r);
       if (useColLoop || colOff != 0)
         idx.back() = arith::AddIOp::create(b, loc, idx.back(), cOff);
       return idx;
     };
-    DenseMap<Value, Value> rowMap;
-    rowMap[rootRes] = vector::LoadOp::create(
+    DenseMap<std::pair<Value, int>, Value> rowMap;
+    rowMap[{rootRes, 0}] = vector::LoadOp::create(
         b, loc, VectorType::get({colTile}, accTy.getElementType()),
         scratch.base, ValueRange{r, cOff});
-    std::function<Value(Value)> sliceRow = [&](Value v) -> Value {
-      if (auto it = rowMap.find(v); it != rowMap.end()) return it->second;
+    std::function<Value(Value, bool)> sliceRow = [&](Value v,
+                                                     bool vIsTr) -> Value {
+      if (auto it = rowMap.find({v, vIsTr ? 1 : 0}); it != rowMap.end())
+        return it->second;
       auto vecTy = dyn_cast<VectorType>(v.getType());
-      if (!vecTy || vecTy.getShape() != accTy.getShape()) return {};
+      if (!vecTy || vecTy.getRank() != 2) return {};
+      int64_t expectedM = vIsTr ? n : m;
+      int64_t expectedN = vIsTr ? m : n;
+      if (vecTy.getDimSize(0) != expectedM || vecTy.getDimSize(1) != expectedN)
+        return {};
       auto rowTy = VectorType::get({colTile}, vecTy.getElementType());
       Value res;
       Operation* def = v.getDefiningOp();
@@ -1209,7 +1557,20 @@ void tryEmitConsumerRowLoop(OpBuilder& b, Location loc, Operation* root,
               ? tr.getVector().getDefiningOp()
               : def);
       SplatElementsAttr splat;
-      if (matchPattern(v, m_Constant(&splat))) {
+      if (def && transposes.count(def)) {
+        res = sliceRow(transposes[def].src2D, !vIsTr);
+      } else if (def && rowGathers.count(def)) {
+        RowGather2D& rg = rowGathers[def];
+        Value rowIdx = sliceRow(rg.src2D, vIsTr ^ rg.isTransposed);
+        if (!rowIdx) return {};
+        auto maskTy = VectorType::get({colTile}, b.getI1Type());
+        Value rowMask = arith::ConstantOp::create(
+            b, loc, rg.maskSplat.resizeSplat(maskTy));
+        Value rowPass = arith::ConstantOp::create(
+            b, loc, rg.passSplat.resizeSplat(rowTy));
+        res = vector::GatherOp::create(b, loc, rowTy, rg.base, rg.baseIndices,
+                                       rowIdx, rowMask, rowPass);
+      } else if (matchPattern(v, m_Constant(&splat))) {
         res = arith::ConstantOp::create(b, loc, splat.resizeSplat(rowTy));
       } else if (bcast) {
         auto srcVec = dyn_cast<VectorType>(bcast.getSourceType());
@@ -1217,7 +1578,15 @@ void tryEmitConsumerRowLoop(OpBuilder& b, Location loc, Operation* root,
         if (!srcVec ||
             (srcVec.getRank() <= 1 && srcVec.getNumElements() == 1)) {
           res = vector::BroadcastOp::create(b, loc, rowTy, src);
-        } else if (!tr && srcVec.getShape() == ArrayRef<int64_t>{n}) {
+        } else if ((!tr && !vIsTr &&
+                    srcVec.getShape() == ArrayRef<int64_t>{n}) ||
+                   (vIsTr &&
+                    srcVec.getShape() ==
+                        (tr ? ArrayRef<int64_t>{n} : ArrayRef<int64_t>{n, 1}))) {
+          if (srcVec.getRank() == 2) {
+            if (auto sc = src.getDefiningOp<vector::ShapeCastOp>())
+              src = sc.getSource();
+          }
           if (TileAddr a = getLoadAddr(src, false, 1)) {
             SmallVector<Value> idx = a.indices;
             if (useColLoop || colOff != 0)
@@ -1229,41 +1598,48 @@ void tryEmitConsumerRowLoop(OpBuilder& b, Location loc, Operation* root,
             res = vector::ExtractStridedSliceOp::create(b, loc, src, colOff,
                                                         colTile, 1);
           }
-        } else if (srcVec.getShape() ==
-                   (tr ? ArrayRef<int64_t>{m} : ArrayRef<int64_t>{m, 1})) {
+        } else if (!vIsTr &&
+                   srcVec.getShape() ==
+                       (tr ? ArrayRef<int64_t>{m} : ArrayRef<int64_t>{m, 1})) {
           res = vector::BroadcastOp::create(
               b, loc, rowTy, vector::ExtractOp::create(b, loc, src, r));
         }
       } else if (TileAddr a = getLoadAddr(v);
-                 a && a.base != scratch.base && def->getBlock() == block &&
+                 !vIsTr && a && a.base != scratch.base &&
+                 def->getBlock() == block &&
                  !def->isBeforeInBlock(firstAfterRoot) &&
-                 llvm::all_of(sinks, [&](const auto& s) {
-                   return a.base != s.second.base ||
-                          a.indices == s.second.indices;
+                 llvm::all_of(sinks, [&](const Sink& s) {
+                   return a.base != s.dst.base || a.indices == s.dst.indices;
                  })) {
         res = vector::LoadOp::create(b, loc, rowTy, a.base, rowIndices(a));
       } else if (def && def->getBlock() == block && def->getNumResults() == 1 &&
                  OpTrait::hasElementwiseMappableTraits(def)) {
         IRMapping mapping;
         for (Value opnd : def->getOperands()) {
-          Value s = sliceRow(opnd);
+          Value s = sliceRow(opnd, vIsTr);
           if (!s) return {};
           mapping.map(opnd, s);
         }
         res = b.clone(*def, mapping)->getResult(0);
         res.setType(rowTy);
       }
-      return res ? (rowMap[v] = res) : Value{};
+      return res ? (rowMap[{v, vIsTr ? 1 : 0}] = res) : Value{};
     };
-    for (const auto& [sinkVal, cOut] : sinks) {
-      Value rowOut = sliceRow(sinkVal);
+    for (const Sink& sink : sinks) {
+      Value rowOut = sliceRow(sink.val, logicalTransposed.contains(sink.val));
       if (!rowOut) {
         for (scf::ForOp rl : rowLoops) rl.erase();
         return;
       }
+      Value toStore = rowOut;
+      if (sink.transposed && getElementTypeOrSelf(rowOut) != accElTy) {
+        toStore = arith::ExtUIOp::create(
+            b, loc, VectorType::get({colTile}, accElTy), rowOut);
+      }
       vector::StoreOp::create(
-          b, loc, rowOut, transposedOut ? scratch.base : cOut.base,
-          transposedOut ? ValueRange{r, cOff} : ValueRange(rowIndices(cOut)));
+          b, loc, toStore, sink.transposed ? scratch.base : sink.dst.base,
+          sink.transposed ? ValueRange{r, cOff}
+                          : ValueRange(rowIndices(sink.dst)));
     }
     for (Operation& op :
          llvm::make_early_inc_range(rowLoop.getBody()->without_terminator()))
@@ -1273,20 +1649,35 @@ void tryEmitConsumerRowLoop(OpBuilder& b, Location loc, Operation* root,
         op.moveBefore(rowLoop);
     b.setInsertionPointAfter(rowLoop);
   }
-  if (transposedOut) {
+  if (hasTransposedSink) {
+    const Sink& trSink = sinks[transposedSinkIdx];
     auto [sPtr, sStride] = extractPtrAndStride(b, loc, scratch);
-    auto [cPtr, cStride] = extractPtrAndStride(b, loc, sinks[0].second);
-    std::string asmStr = emitTileConfigAsm({}, 1, std::min<int64_t>(m, 16));
-    for (int64_t mt = 0; mt < llvm::divideCeil(m, 16); ++mt)
+    auto [cPtr, cStride] = extractPtrAndStride(b, loc, trSink.dst);
+    int64_t outElBytes = trOutElBits / 8;
+    int64_t scratchElBytes = accElBits / 8;
+    std::string asmStr;
+    for (int64_t mt = 0, rowOff = 0; rowOff < m; ++mt, rowOff += edge) {
+      int64_t chunk = std::min<int64_t>(edge, m - rowOff);
+      asmStr += emitTileConfigAsm(trOutElTy, /*tk=*/1, chunk, edge);
+      if (rowOff == 0) {
+        asmStr += "mv t0, $0\n\tmv t2, $2\n\t";
+      } else {
+        asmStr += llvm::formatv(
+                      "li t0, {0}\n\tmul t0, t0, $1\n\tadd t0, $0, t0\n\t"
+                      "addi t2, $2, {1}\n\t",
+                      rowOff, rowOff * outElBytes)
+                      .str();
+      }
       asmStr += llvm::formatv(
-          "li t0, {0}\n\tadd t0, t0, $0\n\taddi t2, $2, {1}\n\tli t6, {2}\n\t"
-          "{3}:\n\tvlse32.v v0, (t0), $1\n\tvse32.v v0, (t2)\n\t"
-          "addi t0, t0, 4\n\tadd t2, t2, $3\n\taddi t6, t6, -1\n\t"
-          "bnez t6, {3}b\n\t",
-          mt * 64 * n, mt * 64, n, mt + 2);
+                    "li t6, {0}\n\t{1}:\n\tvlse{2}.v v0, (t0), $1\n\t"
+                    "vse{2}.v v0, (t2)\n\taddi t0, t0, {3}\n\tadd t2, t2, $3\n\t"
+                    "addi t6, t6, -1\n\tbnez t6, {1}b\n\t",
+                    n, mt + 2, trOutElBits, scratchElBytes)
+                    .str();
+    }
     createInlineAsm(b, loc, asmStr, std::string("r,r,r,r,") + kClobbers,
                     {sPtr, sStride, cPtr, cStride});
-    if (sinks[0].first == rootRes) rowLoops.back().erase();
+    if (sinks.size() == 1 && trSink.val == rootRes) rowLoops.back().erase();
   }
   for (Operation* op : llvm::reverse(storeOps)) op->erase();
 }
@@ -1859,7 +2250,7 @@ struct CoreIntNPUMatrixCodegenPass
       }
       if (!c) {
         if (accTy.getRank() == 2)
-          tryEmitConsumerRowLoop(builder, loc, root, firstAfterRoot, dst);
+          tryEmitConsumerRowLoop(builder, loc, root, firstAfterRoot, dst, edge);
         Value pad = arith::ConstantOp::create(
             builder, loc, builder.getZeroAttr(accTy.getElementType()));
         root->getResult(0).replaceAllUsesWith(vector::TransferReadOp::create(
