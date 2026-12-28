@@ -41,6 +41,7 @@ iree_lit_test_suite(
     "zvt_i16_assembler.mlir"
     "zvt_pe256.mlir"
     "zvt_pe256_conv_multiloop.mlir"
+    "zvt_pe256_lut_and_transposed_epilogue.mlir"
     "zvt_pe256_per_channel_requant.mlir"
     "zvt_pe256_per_channel_requant_safety.mlir"
     "zvt_pe256_requant.mlir"
