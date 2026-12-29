@@ -1776,6 +1776,12 @@ class BaselineTest(unittest.TestCase):
       self.assertEqual(code, 2)
       self.assertIn("invalid baseline tolerance", stderr)
 
+      # Empty CLI paths return exit 2 rather than an uncaught ValueError.
+      for argv in (["diff", "", a_path], ["diff", b_path, ""], ["update", ""]):
+        code, _, stderr = _run_cli(argv)
+        self.assertEqual(code, 2)
+        self.assertIn("error:", stderr)
+
 
 if __name__ == "__main__":
   unittest.main()

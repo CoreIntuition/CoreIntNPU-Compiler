@@ -38,20 +38,24 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
      `NULL` hooks to the backend whenever no observer is active.
 2. **Simulator-Level Run Hooks (`iree_hal_coreintnpu_run_hooks_t` in
    `runtime/driver/coreintnpu_run_hooks.h`)**:
-   - `iree_hal_simulator_issue_dispatch_inline`
-     (`runtime/sim/simulator_inline.c`) invokes `before_run` and `after_run`
-     immediately around `coreintnpu_simulator_run`. Hooks are not called if ELF
-     loading or `.heap` staging fails before the core runs.
+   - `iree_hal_simulator_issue_dispatch_inline_in_region` (and its DDR default
+     wrapper `iree_hal_simulator_issue_dispatch_inline` in
+     `runtime/sim/simulator_inline.c`) invokes `before_run` and `after_run`
+     immediately around `coreintnpu_simulator_run`. Hooks are not called if
+     staging validation, ELF loading, or `.heap` staging fails before the core
+     runs.
    - Each hook receives `iree_hal_coreintnpu_run_t`, which provides core
      callbacks (`read_mem`, `write_mem`, and optional `set_trace_callback` and
      `set_memory_access_callback`), the `.heap` bump-allocator end address
-     (`heap_cursor`), the backend HAL-binding DDR window (`ddr_start`,
-     `ddr_size`, starting at `IREE_HAL_COREINTNPU_DDR_START` above any reserved
-     guest DMA trace region), and post-run results populated before
-     `after_run`: whether the core stopped (`halted`, covering both clean
-     `mpause` and hardware fault halt), the backend-captured host cycle delta
-     (`cycles`, `0` when unsupported), and a read-only pointer to the single
-     post-run mailbox snapshot (`dispatch_request`, `NULL` when `!halted`).
+     (`heap_cursor`), the active external backing memory window (`ddr_start`,
+     `ddr_size` — DDR starting at `IREE_HAL_COREINTNPU_DDR_START` above any
+     reserved guest DMA trace region by default, or the `4 MiB` on-chip System
+     SRAM `[0x20000000, 0x20400000)` when staging in SRAM to emulate fast
+     external DDR), and post-run results populated before `after_run`: whether
+     the core stopped (`halted`, covering both clean `mpause` and hardware
+     fault halt), the backend-captured host cycle delta (`cycles`, `0` when
+     unsupported), and a read-only pointer to the single post-run mailbox
+     snapshot (`dispatch_request`, `NULL` when `!halted`).
    - `simulator_inline.c` clears both trace and memory-access callbacks right
      after `coreintnpu_simulator_run` (before reading the mailbox or invoking
      `after_run`), so collector pointers never outlive a dispatch on reused
@@ -82,9 +86,31 @@ and simulator backends (`runtime/sim/`) across two narrow C boundaries:
      start address (`metadata_addr`) is 16-byte aligned and space remains below
      `heap_end_addr` (and any `local_memory_addr`), it zero-pads the wire
      length up to a 16-byte beat without advancing `heap_cursor` (preserving
-     exact `memory.heap.used`). It also zeroes 16 bytes at
+     exact `memory.heap.used`). Under DDR staging, it also zeroes 16 bytes at
      `COREINTNPU_DMA_TRACE_ADDR` (statically asserting 16-byte alignment and
-     size) to avoid trailing read-modify-write SPI reads.
+     size) to avoid trailing read-modify-write SPI reads; SRAM staging skips
+     that DDR write so SRAM runs make zero DDR4 accesses.
+   - **External Staging-Region Selection & Stateless SRAM Staging**:
+     `driver_module.c` selects the dispatch binding window via
+     `--coreintnpu_staging_region={ddr|sram}` (CLI-only, default `ddr`) and owns
+     a declarative simulator catalog (`mpact`, `fpga` / `"hw"`, `spike`,
+     `verilator`) that canonicalizes `"hw"` to `"fpga"` and rejects unsupported
+     `(verilator|spike, sram)` pairs before `dlopen` (`UNIMPLEMENTED`, or
+     `UNAVAILABLE` first under `COREINTNPU_STATIC_FPGA`).
+     `simulator_backend.{h,c}` remains simulator-agnostic, binding `factory` by
+     value into one of three reachable dispatch trampolines (`fresh_ddr`,
+     `reused_ddr`, `reused_sram`).
+
+     In `simulator_inline.c`, DDR staging keeps the existing `1 GiB` window and
+     per-simulator read-only weight cache (`ro_cache`). SRAM staging runs
+     statelessly over `[0x20000000, 0x20400000)` (`4 MiB`): before ELF loading,
+     a read-only bump pass validates that all dispatch bindings fit in `4 MiB`
+     (returning `IREE_STATUS_RESOURCE_EXHAUSTED` with a
+     `--iree-scheduling-optimize-bindings=false` hint and zero `write_mem`
+     calls on overflow); after ELF and `.heap` staging succeed, the runner
+     skips the `0x80003000` DDR DMA-trace zero write, uploads each binding
+     once, reports `[0x20000000, 0x20400000)` as `run.ddr_{start,size}`, and
+     leaves DDR's `ro_cache` untouched.
    - **Abnormal Failure Diagnostics**: On timeout (`!halted`), dispatch request
      corruption, or unexpected dispatch status (excluding clean software
      `COREINTNPU_DISPATCH_STATUS_ERROR`), `simulator_inline.c` reads core
@@ -265,10 +291,12 @@ cover the full dispatch run (`_start` to `mpause`, including failed runs):
   `mem` accumulates exact `{read_bytes, write_bytes}` across four disjoint
   regions (`itcm`, `dtcm`, `ddr`, `other`) using a fast non-straddling DTCM/DDR
   check backed by 64-bit interval partitioning. The collector compares accesses
-  against ELF TCM bounds (`stats.memory.{itcm,dtcm}`) and the HAL-binding DDR
-  window (`[IREE_HAL_COREINTNPU_DDR_START, IREE_HAL_COREINTNPU_DDR_END)`). Any
-  straddling access splits across its overlapping regions, and only the
-  uncovered bytes—including DMA CSR MMIO (`0x32000` / `0x202000`) and the
+  against ELF TCM bounds (`stats.memory.{itcm,dtcm}`) and the active external
+  backing window (`run.ddr_start`, `run.ddr_size` — DDR
+  `[IREE_HAL_COREINTNPU_DDR_START, IREE_HAL_COREINTNPU_DDR_END)` by default, or
+  `4 MiB` SRAM `[0x20000000, 0x20400000)` when staging in SRAM to emulate fast
+  DDR). Any straddling access splits across its overlapping regions, and only
+  the uncovered bytes—including DMA CSR MMIO (`0x32000` / `0x202000`) and the
   temporary guest DMA trace (`0x80003000`)—bill to `other` so
   `itcm + dtcm + ddr + other == size`. Without ELF metadata, ITCM and DTCM have
   size 0 and accesses classify against DDR and `other`. To avoid crossing from
@@ -353,12 +381,19 @@ two single-threaded, `<stdio.h>`-free formatting modules:
 
 ### 1.6 FPGA Hardware Backend, Fault CSR Diagnostics & Host Tests
 
-- **High-Memory CSR Map & Library Split (`runtime/sim/fpga/`)**:
-  Nexus FPGA bitstreams use the 1024 KiB ITCM / 1024 KiB DTCM high-memory map
-  with core CSRs at `kCsrBase = 0x200000`. `CoreTlulCSR` sits on its own
-  `readRouter` port on the ungated fabric clock, independent of `BankedDtcm`
-  and `lsuBridge`. Offsets `0x010..0x0f0` are unmapped and return TL-UL
-  `SLVERR`, so host CSR reads skip that gap:
+- **High-Memory CSR Map, `8/32 KiB` Script & Library Split (`runtime/sim/fpga/`,
+  `crt/`)**:
+  Nexus FPGA bitstreams use the high-memory crossbar map (`ITCM` at `0x0`,
+  `DTCM` at `0x00100000`, core CSRs at `kCsrBase = 0x200000`, `4 MiB` 128-bit
+  System SRAM at `0x20000000`, and `2 GiB` DDR4 at `0x80000000`). Both
+  `coreintnpu_tcm_highmem.ld` (`1024 KiB` ITCM / `1024 KiB` DTCM) and
+  `coreintnpu_tcm_highmem_8k_32k.ld` (`8 KiB` ITCM / `32 KiB` DTCM) target this
+  high-memory map; the `8/32 KiB` script enforces production TCM limits at link
+  and ELF load time while remaining runnable on high-memory Nexus bitstreams
+  and auto-selecting high-memory layout in MPACT and Verilator. `CoreTlulCSR`
+  sits on its own `readRouter` port on the ungated fabric clock, independent of
+  `BankedDtcm` and `lsuBridge`. Offsets `0x010..0x0f0` are unmapped and return
+  TL-UL `SLVERR`, so host CSR reads skip that gap:
 
   | Beat Offset | 32-Bit Word Lanes (`[0, 1, 2, 3]`)                 | Notes                                                                |
   | :---------- | :------------------------------------------------- | :------------------------------------------------------------------- |
@@ -419,10 +454,14 @@ two single-threaded, `<stdio.h>`-free formatting modules:
   `//tests/fpga:fpga_simulator_test` (plain `main()`, `linkstatic = True`,
   `tags = ["ci"]`, linking only `:fpga_simulator`) verifies constructor
   quiescing, halt, fault, coalesced CSR reads, timeout, and retry exhaustion
-  without hardware or `@libftdi1`. Cross-backend failure CSR annotation and
-  real-firmware `total_cycles` writes are verified by
-  `//tests/runtime:simulator_inline_test` and
-  `//tests/runtime:dispatch_counters_test`. `tests/fpga/BUILD.bazel` builds
+  without hardware or `@libftdi1`. Cross-backend failure CSR annotation,
+  stateless `4 MiB` SRAM staging (exact fit, overflow, DDR cache isolation, and
+  skipped DDR trace reset), backend capability validation, `8/32 KiB`
+  high-memory ELF bounds enforcement, and real-firmware `total_cycles` writes
+  are verified by `//tests/runtime:simulator_inline_test`,
+  `//tests/runtime:dispatch_counters_test`, and
+  `//tests/runtime:staging_region_test`
+  (`tests/runtime/staging_region_test.py`). `tests/fpga/BUILD.bazel` builds
   high-memory check modules in `//tests/fpga:ci` (`npu_compile_tests`) and tags
   hardware targets with `driver=coreintnpu`, `simulator=fpga`, and
   `target=coreintnpu`.
@@ -681,11 +720,18 @@ flowchart LR
 
 ### 3.2 Report Schema, Aggregation Rules & Bazel Runner
 
-- **Compile-Time Bundle Capture (`build_tools/bazel/bytecode_module.bzl`)**:
+- **Compile-Time Bundle & Affinity Capture
+  (`build_tools/bazel/bytecode_module.bzl`)**:
   `coreintnpu_bytecode_module(..., metrics_name = "<name>.metrics.json")` adds
   `metrics_name` to the genrule `outs`, appends
   `--coreintnpu-dump-metrics-format=json --coreintnpu-dump-metrics-dir=-` to
   `iree-compile`, and redirects `stdout` to `$(execpath <metrics_name>)`.
+  Optional `affinity_profile_name = "<name>.affinity.json"` independently adds
+  that file to `outs` and appends
+  `--coreintnpu-dump-affinity-profile-format=json` and
+  `--coreintnpu-dump-affinity-profile-file=$(execpath <affinity_profile_name>)`
+  after caller `flags`, writing directly to disk without colliding with
+  `metrics_name`'s `stdout` redirection.
 - **Bundle & Stats Loading (`metrics/tools/report.py`)**:
   - `load_bundles(paths)` expands directory paths to sorted `*.metrics.json`
     files, decodes one or more concatenated JSON objects per file via
@@ -952,19 +998,24 @@ matmul_dispatch_0  mpact      0    0    640  512  81920  24576    0    0
   and `exclusive` hardware tags strictly to FPGA test targets (while tagging
   FPGA tests and updaters `manual` and stripping `ci`).
   `coreintnpu_workload_report` (default `timeout = "short"`, canonicalizing `"hw"`
-  to `"fpga"` at entry before checking `is_fpga`) is a thin wrapper forwarding
-  `highmem = False` and `stats_collect`. It compiles an `.mlir` source once via
-  `coreintnpu_bytecode_module(..., metrics_name = "<name>.metrics.json", highmem =
-  highmem)` and emits an Apache-2.0 `:<name>_workload` target
-  (`CoreIntNPUWorkloadInfo`) for `coreintnpu_fpga_lab_tar`. It then delegates test
-  and updater creation to `coreintnpu_metrics_gate` with
-  `@iree_core//tools:iree-run-module`. Setting `highmem = True` in
-  `build_tools/bazel/bytecode_module.bzl` prepends
+  to `"fpga"` at entry before checking `is_fpga`) is a thin single-device
+  wrapper exposing `highmem = False` and `stats_collect`. It compiles an `.mlir`
+  source once via `coreintnpu_bytecode_module(..., metrics_name =
+  "<name>.metrics.json", highmem = highmem)`, inheriting package visibility so
+  downstream tools can read `.metrics.json` cross-package (matching
+  `coreintnpu_example_test`). It emits an Apache-2.0 `:<name>_workload` target via
+  the public `coreintnpu_workload` rule (`CoreIntNPUWorkloadInfo`), which validates
+  `workload_name` eagerly, forwards `run_module_flags` verbatim (so direct
+  callers—including hybrid `local-sync` + `coreintnpu` builds—specify `--device=`
+  explicitly), and includes optional `affinity_profile` in `DefaultInfo.files`.
+  Finally, it delegates test and updater creation to `coreintnpu_metrics_gate`
+  with `@iree_core//tools:iree-run-module`, placing `--simulator={simulator}`
+  after `run_module_flags` and `inputs` to match `run.sh`'s last-flag-wins
+  precedence. Setting `highmem = True` in `bytecode_module.bzl` prepends
   `--coreintnpu-dtcm-size-kb=1024`,
   `--coreintnpu-linker-script-path=$(execpath //crt:coreintnpu_tcm_highmem_ld)`, and
-  `--iree-scheduling-optimize-bindings=false`. It also deduplicates both
-  `//crt:coreintnpu_tcm_highmem_ld` and `//crt:coreintnpu_tcm_highmem.ld` when
-  building `genrule.srcs`.
+  `--iree-scheduling-optimize-bindings=false` while deduplicating both linker
+  label spellings in `genrule.srcs`.
 - **Single-Mode Execution, Collectors & Outputs (`workload_report.py`)**: Up
   front (for fast `exit 2`), `workload_report.py` loads `--compiler-metrics` and
   optional `--baseline`, validates `--baseline-scope` (rejecting mismatched
@@ -990,38 +1041,37 @@ matmul_dispatch_0  mpact      0    0    640  512  81920  24576    0    0
   `--baseline` differs), prints `report.md` and `"Wrote ..."` to `stdout`, and
   prints baseline diffs and refresh hints to `stderr`.
 - **Self-Contained FPGA Lab Tarballs (`coreintnpu_fpga_lab_tar`,
-  `CoreIntNPUWorkloadInfo`)**: `coreintnpu_fpga_lab_tar(name, workloads, run_module
-  = "//tools:iree-run-module-static", tags = [])` expands to a private
-  analysis-phase staging rule (`_coreintnpu_fpga_lab_stage`) feeding `pkg_tar`.
-  Every emitted target is tagged `manual` (stripping `ci`, `local`, and
-  `exclusive`), so wildcard builds (such as `//metrics/tests/...`) never pull
-  LGPL-2.1 `@libftdi1`/`@libusb` or the static configuration transition into
-  `//tests:ci`, `refresh_compile_commands`, or release packages.
+  `coreintnpu_workload`, `CoreIntNPUWorkloadInfo`)**: `coreintnpu_fpga_lab_tar(name,
+  workloads, run_module = "//tools:iree-run-module-static", tags = [])` expands
+  to a private analysis-phase staging rule (`_coreintnpu_fpga_lab_stage`) feeding
+  `pkg_tar`. Every emitted target is tagged `manual` (stripping `ci`, `local`,
+  and `exclusive`), so wildcard builds (such as `//metrics/tests/...`) never
+  pull LGPL-2.1 `@libftdi1`/`@libusb` or the static configuration transition
+  into `//tests:ci`, `refresh_compile_commands`, or release packages.
   `_coreintnpu_fpga_lab_stage` validates that `workloads` is non-empty, workload
   names are unique, and each `info.name` is a safe single-segment name
   (`[A-Za-z0-9._-]`, rejecting `""`, `"."`, `".."`, `"/"`, whitespace, and
   leading `"-"`). It generates a pure-Bash `run.sh` (staged as
-  `<stage>_run.sh` so multiple tarballs coexist in one package) and returns two
-  providers to `pkg_tar`: `DefaultInfo(files = depset(...))` for sandboxed
-  action inputs, and `@rules_pkg//pkg:providers.bzl`'s `PackageFilegroupInfo`
-  containing `(PackageFilesInfo, ctx.label)` tuples with raw
-  `{"mode": "0755"|"0644"}` dicts (not `pkg_attributes()`). The archive
-  contains `bin/iree-run-module`, `run.sh`, and
-  `workloads/<w>/{<w>_module.vmfb, <w>.metrics.json}` (with `run.sh` forwarding
-  `inputs` and `run_module_flags`, including `--expected_output=`, so remote
-  FPGA runs also validate outputs). When canonicalized `"fpga"` is in
+  `<stage>_run.sh` so multiple tarballs coexist in one package) and returns
+  `DefaultInfo` and `PackageFilegroupInfo` (`0755`/`0644`) to `pkg_tar`. The
+  archive contains `bin/iree-run-module`, `run.sh`, and
+  `workloads/<w>/{<w>_module.vmfb, <w>.metrics.json}`, plus optional
+  `<w>.affinity.json` when `info.affinity_profile` is set. Because
+  `iree-run-module-static` links `local-sync` and IREE's embedded ELF loader
+  with zero `dlopen`, single-device and hybrid modules coexist in one tarball.
+  `run.sh` forwards `inputs` and `run_module_flags`, placing `--simulator`,
+  `--coreintnpu_staging_region`, and `--coreintnpu_stats_*` last so CLI flags win
+  under IREE's last-flag-wins parser. When canonicalized `"fpga"` is in
   `simulators`, `coreintnpu_workload_report` auto-emits a `manual` 1-workload
-  `<name>_lab_tar` wrapper pointing at `[:<name>_workload]` with stripped
-  compile tags. On the remote lab host, `./run.sh` runs all packaged workloads
-  (or named subsets) with `--simulator` (default `fpga`, also `mpact`),
-  `--collect` (default `stack,inst,mem`, matching `workload_report.py`; FPGA
-  silently ignores `inst,mem`), and `--output-dir` (default `./results`). Before
-  running workloads, `run.sh` clears ambient `COREINTNPU_SIMULATOR` and
-  `COREINTNPU_STATS_*` variables (preventing `flag_or_env` overrides on defaults),
-  and before each `bin/iree-run-module` call it removes stale
-  `stats_<sim>.jsonl` (avoiding `fopen("a")` duplication on reruns). It copies
-  `<w>.metrics.json` into `results/<w>/` and prints the local
-  `bazel run --config=dev //metrics/tools:report -- ...` command.
+  `<name>_lab_tar` wrapper. On the lab host, `./run.sh` runs all packaged
+  workloads (or named subsets) with `--simulator` (default `fpga`,
+  canonicalizing `hw -> fpga`, also `mpact`), `--staging-region` (`ddr` default
+  or `sram`, exiting `2` on invalid values), `--collect` (default
+  `stack,inst,mem`), and `--output-dir` (default `./results`). Before running,
+  `run.sh` clears ambient `COREINTNPU_SIMULATOR` and `COREINTNPU_STATS_*` vars,
+  removes stale `stats_<sim>_<region>.jsonl`, copies `<w>.metrics.json` (and
+  `<w>.affinity.json` when present) into `results/<w>/`, and prints local
+  `//metrics/tools:report` commands for each region-qualified trace.
 - **Shared Simulator Starlark Base (`//build_tools/bazel:simulator.bzl`)**:
   `canonical_simulator`, `canonical_simulators`, `simulator_libs`,
   `simulator_env(simulators, base_env = {})`, `simulator_compile_tags`, and
@@ -1045,8 +1095,11 @@ matmul_dispatch_0  mpact      0    0    640  512  81920  24576    0    0
   `report.py` also exits `2` on unreadable or inconsistent inputs. Verified by
   `//metrics/tests/tools:roofline_test`, `//metrics/tests/tools:report_test`,
   `//metrics/tests/tools:baseline_test`,
-  `//metrics/tests/tools:fpga_lab_tar_test` (Apache-2.0 mock runner),
-  `//metrics/tests/tools:fpga_lab_tar_analysis_tests` (Starlark analysis tests),
+  `//metrics/tests/tools:fpga_lab_tar_test` (Apache-2.0 mock runner, including
+  `--staging-region`, `hw -> fpga`, `.affinity.json`, and runner-flag
+  precedence), `//metrics/tests/tools:fpga_lab_tar_analysis_tests` (Starlark
+  analysis tests), `//metrics/tests/tools:hybrid_smoke_affinity_test`
+  (end-to-end hybrid affinity and metrics JSON capture),
   `//metrics/tests/tools:metrics_gate_py_runner_test` (multi-file `py_binary`
   runner and nested `PYTHONPATH` isolation),
   `//metrics/tests/tools:metrics_gate_updater_failure_test` (failing runner
@@ -1439,3 +1492,8 @@ simulators only, collapsing one-sided absence symmetrically into a single
   `metrics_runtime.md`, `metrics_compiler.md`, and `metrics_tools.md` docs and
   trim verbose sample report/JSON blocks in a standalone `[docs]` CL
   (`docs/design/metrics.md`, `docs/design/INDEX.md`).
+- [ ] Migrate host-versus-CoreIntNPU placement/offload counts into
+  `coreintnpu.metrics.v1` once placement passes settle and retire the separate
+  `.affinity.json` plumbing in `build_tools/bazel/bytecode_module.bzl` and
+  `metrics/tools/defs.bzl` (`metrics/compiler/`,
+  `build_tools/bazel/bytecode_module.bzl`, `metrics/tools/defs.bzl`).

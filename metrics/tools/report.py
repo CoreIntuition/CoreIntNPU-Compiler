@@ -112,6 +112,8 @@ _TELEMETRY_SCHEMAS = (
 
 def resolve_cli_path(path):
   """Resolves a relative CLI |path| against BUILD_WORKING_DIRECTORY under bazel run."""
+  if not path:
+    raise ValueError("path must not be empty")
   if os.path.isabs(path):
     return path
   working_dir = os.environ.get("BUILD_WORKING_DIRECTORY")
@@ -884,10 +886,10 @@ def _parse_args(argv):
 def main(argv=None):
   """Writes the report of the inputs; returns 2 if one can't be read."""
   args = _parse_args(argv)
-  compiler_paths = [resolve_cli_path(p) for p in args.compiler_metrics]
-  stats_paths = [resolve_cli_path(p) for p in args.runtime_stats]
-  output_path = resolve_cli_path(args.output) if args.output else None
   try:
+    compiler_paths = [resolve_cli_path(p) for p in args.compiler_metrics]
+    stats_paths = [resolve_cli_path(p) for p in args.runtime_stats]
+    output_path = resolve_cli_path(args.output) if args.output else None
     bundles = load_bundles(compiler_paths)
     records = read_stats(stats_paths)
     report = build_report(bundles, records)

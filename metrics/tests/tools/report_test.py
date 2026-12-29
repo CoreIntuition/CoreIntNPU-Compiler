@@ -1831,6 +1831,17 @@ class ReportTest(unittest.TestCase):
       self.assertEqual(doc["schema"], "coreintnpu.report.v1")
       self.assertEqual(doc["simulators"], ["mpact"])
 
+  def test_resolve_cli_path_rejects_empty_path(self):
+    """Tests empty CLI paths raise ValueError and exit 2 in report.main."""
+    with self.assertRaises(ValueError):
+      report.resolve_cli_path("")
+    for argv in (["--compiler-metrics="], ["--runtime-stats="]):
+      stderr = io.StringIO()
+      with contextlib.redirect_stderr(stderr):
+        rc = report.main(argv)
+      self.assertEqual(rc, 2)
+      self.assertIn("error:", stderr.getvalue())
+
 
 if __name__ == "__main__":
   unittest.main()
