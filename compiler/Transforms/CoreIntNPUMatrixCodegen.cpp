@@ -297,10 +297,11 @@ std::string emitRequantizedRows(int64_t tilesM, int64_t tilesN, StringRef ptr,
 // Drain accumulator tiles with fused per-channel TFLite/TOSA DOUBLE_ROUND Q31
 // requantization:
 //   sum    = acc + bias[c]                       (optional bias)
+// For shifts >= 31:
 //   y      = vsmul(sum, mul[c])                  (vxrm=0, ties up)
 //   y'     = (r[c] != 0 && y < 0) ? sat(y-1) : y (ties away from zero for r>0)
 //   scaled = vssra(y', r[c])                     (r[c] = tosa_shift[c] - 31)
-//   out    = clamp(sat_i32(scaled + zy), clampMin, clampMax) as i8
+//   out    = clamp(wrap_i32(scaled + zy), clampMin, clampMax) as i8
 // Loads per-channel vectors once per column tile (n) and drains two rows per
 // iteration (16 iterations per 32x32 tile). Preserves vcsr across the drain.
 std::string emitPerChannelRequantizedRows(
@@ -313,7 +314,7 @@ std::string emitPerChannelRequantizedRows(
   };
   for (int n = 0; n < tilesN; ++n) {
     // Load per-channel shift[n*32..n*32+31] into v12..v15 (e32, m4),
-    // subtract 31 to get right_shift r in [0, 31], and build non-zero mask v0.
+    // subtract 31 and remember which lanes require a full product.
     emit("li t3, 32\n\t");
     if (shiftIsI8) {
       code += "vsetvli zero, t3, e8, m1, ta, ma\n\t";
@@ -330,7 +331,7 @@ std::string emitPerChannelRequantizedRows(
         emit("addi t3, {0}, {1}\n\tvle32.v v12, (t3)\n\t", shiftPtr, n * 128);
       code += "li t3, 255\n\tvand.vx v12, v12, t3\n\t";
     }
-    code += "li t3, 31\n\tvsub.vx v12, v12, t3\n\tvmsne.vi v0, v12, 0\n\t";
+    code += "li t3, 31\n\tvsub.vx v12, v12, t3\n\tvmslt.vx v1, v12, zero\n\t";
     // Load per-channel Q31 multiplier into v8..v11.
     if (n == 0)
       emit("vle32.v v8, ({0})\n\t", mulPtr);
@@ -355,13 +356,29 @@ std::string emitPerChannelRequantizedRows(
           "vsetvli zero, zero, e32, m4, ta, mu\n\t";
       if (!biasPtr.empty())
         code += "vadd.vv v16, v16, v4\n\tvadd.vv v20, v20, v4\n\t";
+      // For s < 31, rounding to Q31 first would discard significant bits.
+      // Reconstruct the low 32 bits of round(product / 2^s) from the signed
+      // high and unsigned low words. RVV uses the bottom five shift bits:
+      // r-1 = s-32 and -(r-1) = 32-s. Add to propagate rounding carries.
+      code += "vcpop.m t3, v1\n\tbeqz t3, 3f\n\t"
+              "vmv1r.v v0, v1\n\tvadd.vi v12, v12, -1\n\t";
+      for (int row : {16, 20}) {
+        emit("vmulh.vv v24, v{0}, v8\n\tvmul.vv v28, v{0}, v8\n\t"
+             "vssrl.vv v28, v28, v12\n\tvrsub.vi v12, v12, 0\n\t"
+             "vsll.vv v24, v24, v12\n\tvrsub.vi v12, v12, 0\n\t"
+             "vadd.vv v{0}, v24, v28, v0.t\n\t", row);
+      }
       code +=
-          "vsmul.vv v16, v16, v8\n\tvsmul.vv v20, v20, v8\n\t"
+          "vadd.vi v12, v12, 1\n\t3:\n\t"
+          "vmnot.m v0, v1\n\t"
+          "vsmul.vv v16, v16, v8, v0.t\n\tvsmul.vv v20, v20, v8, v0.t\n\t"
+          "vmsgt.vi v0, v12, 0\n\t"
           "vsra.vi v24, v16, 31\n\tvsra.vi v28, v20, 31\n\t"
           "vsadd.vv v16, v16, v24, v0.t\n\tvsadd.vv v20, v20, v28, v0.t\n\t"
-          "vssra.vv v16, v16, v12\n\tvssra.vv v20, v20, v12\n\t";
+          "vmnot.m v0, v1\n\t"
+          "vssra.vv v16, v16, v12, v0.t\n\tvssra.vv v20, v20, v12, v0.t\n\t";
       if (outputZp != 0)
-        emit("li t3, {0}\n\tvsadd.vx v16, v16, t3\n\tvsadd.vx v20, v20, t3\n\t",
+        emit("li t3, {0}\n\tvadd.vx v16, v16, t3\n\tvadd.vx v20, v20, t3\n\t",
              outputZp);
       code +=
           "vsetvli zero, zero, e16, m2, ta, ma\n\t"
@@ -1441,7 +1458,9 @@ void tryEmitConsumerRowLoop(OpBuilder& b, Location loc, Operation* root,
     bool hasMatch = false;
     for (MatchedTileStore& ms : matched) {
       bool effectiveTr = ms.transposed ^ resIsTr;
-      if (op != root || effectiveTr) {
+      // toErase covers every match, including an ordinary root store
+      // paired with a transpose. Keep the single direct-store fast path.
+      if (op != root || effectiveTr || matched.size() > 1) {
         sinks.push_back({res, std::move(ms.addr), effectiveTr});
         hasMatch = true;
       }
@@ -1486,10 +1505,17 @@ void tryEmitConsumerRowLoop(OpBuilder& b, Location loc, Operation* root,
              [](Operation* a, Operation* b) { return a->isBeforeInBlock(b); });
 
   Operation* insertPt = storeOps.back();
-  for (Operation* it = firstAfterRoot; it != insertPt; it = it->getNextNode())
-    if (hasContraction(it) ||
-        (!llvm::is_contained(storeOps, it) && !onlyReads(*it)))
+  // Sinking a store past an intervening read can change its result even
+  // when the read uses a different (potentially aliasing) memref.
+  bool seenStore = false;
+  for (Operation* it = firstAfterRoot; it != insertPt; it = it->getNextNode()) {
+    if (hasContraction(it)) return;
+    if (llvm::is_contained(storeOps, it)) {
+      seenStore |= !isMemoryEffectFree(it);
+    } else if (seenStore ? !isMemoryEffectFree(it) : !onlyReads(*it)) {
       return;
+    }
+  }
 
   OpBuilder::InsertionGuard g(b);
   b.setInsertionPoint(insertPt);

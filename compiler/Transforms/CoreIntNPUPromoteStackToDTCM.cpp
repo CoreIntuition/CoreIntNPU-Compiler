@@ -164,22 +164,6 @@ struct CoreIntNPUPromoteStackToDTCMPass final
       (void)applyPatternsGreedily(funcOp, std::move(patterns), config);
     }
 
-    // Account for existing #iree_codegen.workgroup_local allocations in DTCM.
-    int64_t currentDtcmBytes = 0;
-    for (Operation &op : entryBlock) {
-      auto allocOp = dyn_cast<memref::AllocOp>(&op);
-      if (!allocOp || !isWorkgroupLocalMemRef(allocOp.getType())) continue;
-      auto rawBytes = computeStaticAllocationBytes(
-          allocOp.getType(), allocOp.getAlignment(),
-          /*roundToAlignment=*/false);
-      if (!rawBytes) return;
-      int64_t align = std::max<int64_t>(
-          static_cast<int64_t>(allocOp.getAlignment().value_or(0)),
-          kMinWorkgroupLocalAlignment);
-      int64_t aligned = llvm::alignTo(currentDtcmBytes, align);
-      if (llvm::AddOverflow(aligned, *rawBytes, currentDtcmBytes)) return;
-    }
-
     struct Candidate {
       memref::AllocaOp op;
       int64_t stackBytes;
@@ -220,14 +204,35 @@ struct CoreIntNPUPromoteStackToDTCMPass final
         iree_compiler::IREE::Codegen::WorkgroupLocalMemoryAttr::get(
             &getContext());
 
+    // The assignment pass lays out buffers in IR order. A promotion may
+    // increase the padding of an existing buffer later in the entry block.
+    auto fitsInDtcm = [&](const Candidate &cand) {
+      int64_t offset = 0;
+      for (Operation &op : entryBlock) {
+        int64_t size = cand.rawBytes;
+        int64_t alignment = cand.alignment;
+        if (&op != cand.op) {
+          auto alloc = dyn_cast<memref::AllocOp>(op);
+          if (!alloc || !isWorkgroupLocalMemRef(alloc.getType())) continue;
+          auto bytes = computeStaticAllocationBytes(
+              alloc.getType(), alloc.getAlignment(), /*roundToAlignment=*/false);
+          if (!bytes) return false;
+          size = *bytes;
+          alignment = std::max<int64_t>(alloc.getAlignment().value_or(0),
+                                        kMinWorkgroupLocalAlignment);
+        }
+        uint64_t aligned = llvm::alignTo(offset, alignment);
+        if (aligned > static_cast<uint64_t>(dtcmBudgetBytes) ||
+            size > dtcmBudgetBytes - static_cast<int64_t>(aligned))
+          return false;
+        offset = static_cast<int64_t>(aligned) + size;
+      }
+      return true;
+    };
+
     for (Candidate &cand : candidates) {
       if (totalStackBytes <= maxStackBytes) break;
-      int64_t alignedOffset = llvm::alignTo(currentDtcmBytes, cand.alignment);
-      int64_t newDtcmBytes = 0;
-      if (llvm::AddOverflow(alignedOffset, cand.rawBytes, newDtcmBytes) ||
-          newDtcmBytes > dtcmBudgetBytes) {
-        continue;
-      }
+      if (!fitsInDtcm(cand)) continue;
 
       MemRefType oldType = cand.op.getType();
       MemRefType newType =
@@ -240,7 +245,6 @@ struct CoreIntNPUPromoteStackToDTCMPass final
       cand.op.replaceAllUsesWith(allocOp.getMemref());
       cand.op.erase();
 
-      currentDtcmBytes = newDtcmBytes;
       totalStackBytes -= cand.stackBytes;
     }
   }

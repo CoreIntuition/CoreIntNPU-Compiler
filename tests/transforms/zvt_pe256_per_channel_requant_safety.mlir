@@ -545,6 +545,120 @@ module {
           }
           return
         }
+
+        // CHECK-LABEL: func.func @dual_stores(
+        // CHECK-SAME: %[[OUTdual:[a-zA-Z0-9_]+]]: memref<2x8xi32>, %[[TRdual:[a-zA-Z0-9_]+]]: memref<8x2xi32>
+        // CHECK: vector.store {{.*}}, %[[OUTdual]]
+        // CHECK: memref.extract_strided_metadata %[[TRdual]]
+        // CHECK: llvm.inline_asm has_side_effects
+        func.func @dual_stores(
+            %a: memref<2x64xi8>, %b: memref<64x8xi8>,
+            %bias: memref<32xi32>, %mul: memref<32xi32>, %shift: memref<32xi8>,
+            %out: memref<2x8xi32>, %tr: memref<8x2xi32>) {
+          %c0 = arith.constant 0 : index
+          %c1 = arith.constant 1 : index
+          %c64 = arith.constant 64 : index
+          %c0_i8 = arith.constant 0 : i8
+          %cst0 = arith.constant dense<0> : vector<2x8xi32>
+          %cmin = arith.constant dense<-128> : vector<2x8xi32>
+          %cmax = arith.constant dense<127> : vector<2x8xi32>
+          %acc = scf.for %k = %c0 to %c64 step %c1 iter_args(%it = %cst0) -> (vector<2x8xi32>) {
+            %av = vector.transfer_read %a[%c0, %k], %c0_i8 {in_bounds = [true, true]} : memref<2x64xi8>, vector<2x1xi8>
+            %bv = vector.transfer_read %b[%k, %c0], %c0_i8 {in_bounds = [true, true]} : memref<64x8xi8>, vector<1x8xi8>
+            %ae = arith.extsi %av : vector<2x1xi8> to vector<2x1xi32>
+            %be = arith.extsi %bv : vector<1x8xi8> to vector<1x8xi32>
+            %r = vector.contract {
+              indexing_maps = [affine_map<(m,n,k)->(m,k)>, affine_map<(m,n,k)->(k,n)>, affine_map<(m,n,k)->(m,n)>],
+              iterator_types = ["parallel", "parallel", "reduction"], kind = #vector.kind<add>
+            } %ae, %be, %it : vector<2x1xi32>, vector<1x8xi32> into vector<2x8xi32>
+            scf.yield %r : vector<2x8xi32>
+          }
+          %c2 = arith.constant 2 : index
+          %c3 = arith.constant 3 : index
+          %c4 = arith.constant 4 : index
+          %c5 = arith.constant 5 : index
+          %c6 = arith.constant 6 : index
+          %c7 = arith.constant 7 : index
+          %v0 = vector.extract %acc[0] : vector<8xi32> from vector<2x8xi32>
+          vector.store %v0, %out[%c0, %c0] : memref<2x8xi32>, vector<8xi32>
+          %v1 = vector.extract %acc[1] : vector<8xi32> from vector<2x8xi32>
+          vector.store %v1, %out[%c1, %c0] : memref<2x8xi32>, vector<8xi32>
+          %t0 = vector.shuffle %v0, %v1 [0,8] : vector<8xi32>, vector<8xi32>
+          vector.store %t0, %tr[%c0, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t1 = vector.shuffle %v0, %v1 [1,9] : vector<8xi32>, vector<8xi32>
+          vector.store %t1, %tr[%c1, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t2 = vector.shuffle %v0, %v1 [2,10] : vector<8xi32>, vector<8xi32>
+          vector.store %t2, %tr[%c2, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t3 = vector.shuffle %v0, %v1 [3,11] : vector<8xi32>, vector<8xi32>
+          vector.store %t3, %tr[%c3, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t4 = vector.shuffle %v0, %v1 [4,12] : vector<8xi32>, vector<8xi32>
+          vector.store %t4, %tr[%c4, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t5 = vector.shuffle %v0, %v1 [5,13] : vector<8xi32>, vector<8xi32>
+          vector.store %t5, %tr[%c5, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t6 = vector.shuffle %v0, %v1 [6,14] : vector<8xi32>, vector<8xi32>
+          vector.store %t6, %tr[%c6, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t7 = vector.shuffle %v0, %v1 [7,15] : vector<8xi32>, vector<8xi32>
+          vector.store %t7, %tr[%c7, %c0] : memref<8x2xi32>, vector<2xi32>
+          return
+        }
+
+        // CHECK-LABEL: func.func @read_stores(
+        // CHECK-SAME: %[[OUTread:[a-zA-Z0-9_]+]]: memref<2x8xi32>, %[[TRread:[a-zA-Z0-9_]+]]: memref<8x2xi32>
+        // CHECK: vector.store {{.*}}, %[[OUTread]]
+        // CHECK: memref.load %[[OUTread]]
+        // CHECK: {{(vector|memref).store .*}}, %[[TRread]]
+        func.func @read_stores(
+            %a: memref<2x64xi8>, %b: memref<64x8xi8>,
+            %bias: memref<32xi32>, %mul: memref<32xi32>, %shift: memref<32xi8>,
+            %out: memref<2x8xi32>, %tr: memref<8x2xi32>) -> i32 {
+          %c0 = arith.constant 0 : index
+          %c1 = arith.constant 1 : index
+          %c64 = arith.constant 64 : index
+          %c0_i8 = arith.constant 0 : i8
+          %cst0 = arith.constant dense<0> : vector<2x8xi32>
+          %cmin = arith.constant dense<-128> : vector<2x8xi32>
+          %cmax = arith.constant dense<127> : vector<2x8xi32>
+          %acc = scf.for %k = %c0 to %c64 step %c1 iter_args(%it = %cst0) -> (vector<2x8xi32>) {
+            %av = vector.transfer_read %a[%c0, %k], %c0_i8 {in_bounds = [true, true]} : memref<2x64xi8>, vector<2x1xi8>
+            %bv = vector.transfer_read %b[%k, %c0], %c0_i8 {in_bounds = [true, true]} : memref<64x8xi8>, vector<1x8xi8>
+            %ae = arith.extsi %av : vector<2x1xi8> to vector<2x1xi32>
+            %be = arith.extsi %bv : vector<1x8xi8> to vector<1x8xi32>
+            %r = vector.contract {
+              indexing_maps = [affine_map<(m,n,k)->(m,k)>, affine_map<(m,n,k)->(k,n)>, affine_map<(m,n,k)->(m,n)>],
+              iterator_types = ["parallel", "parallel", "reduction"], kind = #vector.kind<add>
+            } %ae, %be, %it : vector<2x1xi32>, vector<1x8xi32> into vector<2x8xi32>
+            scf.yield %r : vector<2x8xi32>
+          }
+          %c2 = arith.constant 2 : index
+          %c3 = arith.constant 3 : index
+          %c4 = arith.constant 4 : index
+          %c5 = arith.constant 5 : index
+          %c6 = arith.constant 6 : index
+          %c7 = arith.constant 7 : index
+          %acc2 = arith.addi %acc, %cmax : vector<2x8xi32>
+          %v0 = vector.extract %acc2[0] : vector<8xi32> from vector<2x8xi32>
+          vector.store %v0, %out[%c0, %c0] : memref<2x8xi32>, vector<8xi32>
+          %v1 = vector.extract %acc2[1] : vector<8xi32> from vector<2x8xi32>
+          vector.store %v1, %out[%c1, %c0] : memref<2x8xi32>, vector<8xi32>
+          %snap = memref.load %out[%c0, %c0] : memref<2x8xi32>
+          %t0 = vector.shuffle %v0, %v1 [0,8] : vector<8xi32>, vector<8xi32>
+          vector.store %t0, %tr[%c0, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t1 = vector.shuffle %v0, %v1 [1,9] : vector<8xi32>, vector<8xi32>
+          vector.store %t1, %tr[%c1, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t2 = vector.shuffle %v0, %v1 [2,10] : vector<8xi32>, vector<8xi32>
+          vector.store %t2, %tr[%c2, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t3 = vector.shuffle %v0, %v1 [3,11] : vector<8xi32>, vector<8xi32>
+          vector.store %t3, %tr[%c3, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t4 = vector.shuffle %v0, %v1 [4,12] : vector<8xi32>, vector<8xi32>
+          vector.store %t4, %tr[%c4, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t5 = vector.shuffle %v0, %v1 [5,13] : vector<8xi32>, vector<8xi32>
+          vector.store %t5, %tr[%c5, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t6 = vector.shuffle %v0, %v1 [6,14] : vector<8xi32>, vector<8xi32>
+          vector.store %t6, %tr[%c6, %c0] : memref<8x2xi32>, vector<2xi32>
+          %t7 = vector.shuffle %v0, %v1 [7,15] : vector<8xi32>, vector<8xi32>
+          vector.store %t7, %tr[%c7, %c0] : memref<8x2xi32>, vector<2xi32>
+          return %snap : i32
+        }
       }
     }
   }

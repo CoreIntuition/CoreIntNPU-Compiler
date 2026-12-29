@@ -119,3 +119,34 @@ hal.executable private @escaping_alloca {
     }
   }
 }
+
+// -----
+// Placing 4097 bytes before the existing buffer costs 4160 after alignment.
+// 4160 + 20464 exceeds the 24576-byte budget.
+hal.executable private @overflow_softmax {
+  hal.executable.variant public @embedded_elf_riscv_32 target(<"coreintnpu", "embedded-elf-riscv_32", {max_stack_allocation_size = 3072 : i64}>) {
+    hal.executable.export public @alignment_gap ordinal(0) layout(#hal.pipeline.layout<bindings = [#hal.pipeline.binding<storage_buffer>]>) count(%arg0: !hal.device) -> (index, index, index) {
+      %c1 = arith.constant 1 : index
+      hal.return %c1, %c1, %c1 : index, index, index
+    }
+    builtin.module {
+      // CHECK-LABEL: func.func @alignment_gap
+      // CHECK: memref.alloca() alignment = 16 : memref<4097xi8>
+      // CHECK: memref.alloc() alignment = 64 : memref<20464xi8, #iree_codegen.workgroup_local>
+      func.func @alignment_gap() -> i8 {
+        %c0 = arith.constant 0 : index
+        %alloca = memref.alloca() alignment = 16 : memref<4097xi8>
+        %old = memref.alloc() alignment = 64 : memref<20464xi8, #iree_codegen.workgroup_local>
+        %x = memref.load %alloca[%c0] : memref<4097xi8>
+        %y = memref.load %old[%c0] : memref<20464xi8, #iree_codegen.workgroup_local>
+        %r = arith.addi %x, %y : i8
+        return %r : i8
+      }
+      iree_codegen.dispatch_config @alignment_gap {
+      ^bb0(%arg0: !hal.device):
+        %c1 = arith.constant 1 : index
+        iree_codegen.yield %c1, %c1, %c1 : index, index, index
+      }
+    }
+  }
+}
