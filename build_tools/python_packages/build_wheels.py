@@ -174,7 +174,7 @@ def build_compiler_wheel(args) -> None:
         os.path.join(tc_bin_dir, "riscv32-unknown-elf-ld"),
         executable=True,
     )
-    for crt_file in ("coreintnpu_tcm.ld", "coreintnpu_tcm_highmem.ld", "libcoreintnpu_crt.a", "libcoreintnpu_iree.a"):
+    for crt_file in ("coreintnpu_tcm.ld", "coreintnpu_tcm_highmem.ld", "coreintnpu_tcm_highmem_8k_32k.ld", "libcoreintnpu_crt.a", "libcoreintnpu_iree.a"):
       p = os.path.join(args.crt_dir, crt_file)
       if os.path.exists(p):
         _copy_real(p, os.path.join(crt_dir, crt_file))
@@ -275,7 +275,7 @@ def build_dist_tar(args) -> None:
       ("toolchain_rv32/bin/riscv32-unknown-elf-ld",
        os.path.join(args.rv32_toolchain_root, "bin", "riscv32-unknown-elf-ld"), 0o755),
   ]
-  for crt_file in ("coreintnpu_tcm.ld", "coreintnpu_tcm_highmem.ld", "libcoreintnpu_crt.a", "libcoreintnpu_iree.a"):
+  for crt_file in ("coreintnpu_tcm.ld", "coreintnpu_tcm_highmem.ld", "coreintnpu_tcm_highmem_8k_32k.ld", "libcoreintnpu_crt.a", "libcoreintnpu_iree.a"):
     p = os.path.join(args.crt_dir, crt_file)
     if os.path.exists(p):
       entries.append((f"crt/{crt_file}", p, 0o644))

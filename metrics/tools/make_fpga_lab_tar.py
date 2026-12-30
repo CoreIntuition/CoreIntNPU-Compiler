@@ -67,6 +67,7 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
       'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
       'RUNNER="${SCRIPT_DIR}/bin/iree-run-module"',
       'SIMULATOR="fpga"',
+      'STAGING_REGION="ddr"',
       'COLLECT="stack,inst,mem"',
       'OUTPUT_DIR="./results"',
       "SELECTED=()",
@@ -80,11 +81,12 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
       "alongside each workload's compiler metrics bundle.",
       "",
       "Options:",
-      "  --simulator=SIM    Simulator backend (default: fpga; also mpact)",
-      "  --collect=FIELDS   Opt-in stats collectors (default: stack,inst,mem)",
-      "  --output-dir=DIR   Output directory (default: ./results)",
-      "  --list             List packaged workloads and exit",
-      "  -h, --help         Show this help message",
+      "  --simulator=SIM          Simulator backend (default: fpga; also mpact)",
+      "  --staging-region=REGION  Binding staging region: ddr or sram (default: ddr)",
+      "  --collect=FIELDS         Opt-in stats collectors (default: stack,inst,mem)",
+      "  --output-dir=DIR         Output directory (default: ./results)",
+      "  --list                   List packaged workloads and exit",
+      "  -h, --help               Show this help message",
       "",
       "Packaged workloads: ${ALL_WORKLOADS[*]}",
       "EOF",
@@ -92,42 +94,30 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
       "",
       'while [ "$#" -gt 0 ]; do',
       '  case "$1" in',
-      "    --simulator=*)",
-      '      SIMULATOR="${1#*=}"',
-      "      shift",
-      "      ;;",
-      "    --simulator)",
-      '      if [ "$#" -lt 2 ]; then',
-      '        echo "error: --simulator requires a value" >&2',
-      "        exit 2",
-      "      fi",
-      '      SIMULATOR="$2"',
-      "      shift 2",
-      "      ;;",
-      "    --collect=*)",
-      '      COLLECT="${1#*=}"',
-      "      shift",
-      "      ;;",
-      "    --collect)",
-      '      if [ "$#" -lt 2 ]; then',
-      '        echo "error: --collect requires a value" >&2',
-      "        exit 2",
-      "      fi",
-      '      COLLECT="$2"',
-      "      shift 2",
-      "      ;;",
-      "    --output-dir=*)",
-      '      OUTPUT_DIR="${1#*=}"',
-      "      shift",
-      "      ;;",
-      "    --output-dir)",
-      '      if [ "$#" -lt 2 ]; then',
-      '        echo "error: --output-dir requires a value" >&2',
-      "        exit 2",
-      "      fi",
-      '      OUTPUT_DIR="$2"',
-      "      shift 2",
-      "      ;;",
+  ]
+
+  for flag, var in (
+      ("--simulator", "SIMULATOR"),
+      ("--staging-region", "STAGING_REGION"),
+      ("--collect", "COLLECT"),
+      ("--output-dir", "OUTPUT_DIR"),
+  ):
+    lines.extend([
+        f"    {flag}=*)",
+        f'      {var}="${{1#*=}}"',
+        "      shift",
+        "      ;;",
+        f"    {flag})",
+        '      if [ "$#" -lt 2 ]; then',
+        f'        echo "error: {flag} requires a value" >&2',
+        "        exit 2",
+        "      fi",
+        f'      {var}="$2"',
+        "      shift 2",
+        "      ;;",
+    ])
+
+  lines.extend([
       "    --list)",
       "      printf '%s\\n' \"${ALL_WORKLOADS[@]}\"",
       "      exit 0",
@@ -159,6 +149,17 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
       '  echo "error: --simulator must not be empty" >&2',
       "  exit 2",
       "fi",
+      'if [ "$SIMULATOR" = "hw" ]; then',
+      '  SIMULATOR="fpga"',
+      "fi",
+      'case "$STAGING_REGION" in',
+      "  ddr|sram)",
+      "    ;;",
+      "  *)",
+      '    echo "error: invalid --staging-region: \'${STAGING_REGION}\' (expected ddr or sram)" >&2',
+      "    exit 2",
+      "    ;;",
+      "esac",
       'if [ -z "$OUTPUT_DIR" ]; then',
       '  echo "error: --output-dir must not be empty" >&2',
       "  exit 2",
@@ -194,7 +195,7 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
       '  local w="$1"',
       '  local stats_file="$2"',
       '  case "$w" in',
-  ]
+  ])
 
   for wl in workloads:
     name = wl["name"]
@@ -205,15 +206,21 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
         '"$RUNNER"',
         f'"--module=${{SCRIPT_DIR}}/workloads/{name}/{name}_module.vmfb"',
         shlex.quote(f"--function={fn}"),
-        '"--simulator=${SIMULATOR}"',
-        "--coreintnpu_stats_format=json",
-        '"--coreintnpu_stats_file=${stats_file}"',
-        '"--coreintnpu_stats_collect=${COLLECT}"',
     ]
     for flag in flags:
       cmd.append(shlex.quote(flag))
     for value in inputs:
       cmd.append(shlex.quote(f"--input={value}"))
+
+    # Place runner-owned flags last so CLI options win under IREE's
+    # last-flag-wins parser even if a workload embeds default flags.
+    cmd.extend([
+        '"--simulator=${SIMULATOR}"',
+        '"--coreintnpu_staging_region=${STAGING_REGION}"',
+        "--coreintnpu_stats_format=json",
+        '"--coreintnpu_stats_file=${stats_file}"',
+        '"--coreintnpu_stats_collect=${COLLECT}"',
+    ])
     lines.append(f"    {shlex.quote(name)})")
     lines.append("      " + " \\\n        ".join(cmd))
     lines.append("      ;;")
@@ -230,13 +237,16 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
       "failed=()",
       'for w in "${SELECTED[@]}"; do',
       '  out_dir="${OUTPUT_DIR}/${w}"',
-      '  stats_file="${out_dir}/stats_${SIMULATOR}.jsonl"',
+      '  stats_file="${out_dir}/stats_${SIMULATOR}_${STAGING_REGION}.jsonl"',
       '  mkdir -p "$out_dir"',
       '  rm -f "$stats_file"',
       '  cp -f "${SCRIPT_DIR}/workloads/${w}/${w}.metrics.json" "${out_dir}/${w}.metrics.json"',
-      '  echo "Running ${w} on ${SIMULATOR}..." >&2',
+      '  if [ -f "${SCRIPT_DIR}/workloads/${w}/${w}.affinity.json" ]; then',
+      '    cp -f "${SCRIPT_DIR}/workloads/${w}/${w}.affinity.json" "${out_dir}/${w}.affinity.json"',
+      "  fi",
+      '  echo "Running ${w} on ${SIMULATOR} (${STAGING_REGION})..." >&2',
       '  if ! run_workload "$w" "$stats_file"; then',
-      '    echo "error: workload ${w} failed on ${SIMULATOR}" >&2',
+      '    echo "error: workload ${w} failed on ${SIMULATOR} (${STAGING_REGION})" >&2',
       '    failed+=("$w")',
       "  fi",
       "done",
@@ -250,7 +260,7 @@ def render_fpga_lab_run_script(workloads: list[dict]) -> str:
       'echo "To render reports locally after copying ${OUTPUT_DIR}/ back:"',
       'for w in "${SELECTED[@]}"; do',
       "  printf '  bazel run --config=dev //metrics/tools:report -- --compiler-metrics %q --runtime-stats %q\\n' \\",
-      '    "${OUTPUT_DIR}/${w}/${w}.metrics.json" "${OUTPUT_DIR}/${w}/stats_${SIMULATOR}.jsonl"',
+      '    "${OUTPUT_DIR}/${w}/${w}.metrics.json" "${OUTPUT_DIR}/${w}/stats_${SIMULATOR}_${STAGING_REGION}.jsonl"',
       "done",
   ])
   return "\n".join(lines) + "\n"
@@ -281,6 +291,9 @@ def build_fpga_lab_tar(output_path: str, run_module_path: str, workloads: list[d
       name = wl["name"]
       _add_file(tf, f"workloads/{name}/{name}_module.vmfb", wl["module"], 0o644)
       _add_file(tf, f"workloads/{name}/{name}.metrics.json", wl["compiler_metrics"], 0o644)
+      affinity = wl.get("affinity_profile")
+      if affinity:
+        _add_file(tf, f"workloads/{name}/{name}.affinity.json", affinity, 0o644)
 
 
 def main() -> None:

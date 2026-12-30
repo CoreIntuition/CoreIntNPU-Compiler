@@ -162,6 +162,7 @@ ExternalProject_Add(
     "${CMAKE_BINARY_DIR}/crt/libcoreintnpu_iree.a"
     "${CMAKE_BINARY_DIR}/crt/coreintnpu_tcm.ld"
     "${CMAKE_BINARY_DIR}/crt/coreintnpu_tcm_highmem.ld"
+    "${CMAKE_BINARY_DIR}/crt/coreintnpu_tcm_highmem_8k_32k.ld"
   INSTALL_COMMAND ""
 )
 

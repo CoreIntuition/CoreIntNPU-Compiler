@@ -69,17 +69,20 @@ static iree_hal_coreintnpu_core_access_t iree_hal_coreintnpu_simulator_core_acce
   return core;
 }
 
-// Bump-allocates |size| bytes aligned to |alignment| below |limit|.
-static iree_status_t iree_hal_coreintnpu_allocate(uint32_t* cursor,
-                                                uint64_t limit,
-                                                uint32_t alignment, size_t size,
-                                                const char* region,
-                                                uint32_t* out_address) {
-  uint64_t aligned =
-      ((uint64_t)*cursor + alignment - 1u) & ~((uint64_t)alignment - 1u);
+// Bump-allocates |size| bytes aligned to |alignment| below |limit|. Appends
+// optional |hint| to the RESOURCE_EXHAUSTED message when non-empty.
+static iree_status_t iree_hal_coreintnpu_allocate(
+    uint32_t* cursor, uint64_t limit, uint32_t alignment, size_t size,
+    const char* region, const char* hint, uint32_t* out_address) {
+  uint64_t aligned = iree_align_uint64((uint64_t)*cursor, alignment);
   uint64_t allocation_end = aligned + size;
 
   if (allocation_end < aligned || allocation_end > limit) {
+    if (hint && *hint) {
+      return iree_make_status(IREE_STATUS_RESOURCE_EXHAUSTED,
+                              "dispatch data exceeds the %s (%s)", region,
+                              hint);
+    }
     return iree_make_status(IREE_STATUS_RESOURCE_EXHAUSTED,
                             "dispatch data exceeds the %s", region);
   }
@@ -96,8 +99,24 @@ static iree_status_t iree_hal_coreintnpu_allocate(uint32_t* cursor,
 #define IREE_HAL_COREINTNPU_DDR_END 0xC0000000u
 #define IREE_HAL_COREINTNPU_STAGING_RESERVE (128u * 1024 * 1024)
 
+// On-chip 4 MiB System SRAM window [0x20000000, 0x20400000) emulating fast
+// external DDR per dispatch (stateless bump allocation).
+#define IREE_HAL_COREINTNPU_SRAM_START 0x20000000u
+#define IREE_HAL_COREINTNPU_SRAM_END 0x20400000u
+#define IREE_HAL_COREINTNPU_SRAM_EXHAUSTED_HINT \
+  "4 MiB limit; try compiling with --iree-scheduling-optimize-bindings=false"
+
 // Nexus FPGA SPI/TL-UL data beat size; beat-aligned writes avoid RMW reads.
 #define IREE_HAL_COREINTNPU_BUS_BEAT_BYTES 16u
+// Required alignment for staged external bindings and DTCM workgroup memory.
+#define IREE_HAL_COREINTNPU_BINDING_ALIGN_BYTES 64u
+
+_Static_assert((IREE_HAL_COREINTNPU_SRAM_START &
+                (IREE_HAL_COREINTNPU_BINDING_ALIGN_BYTES - 1u)) == 0 &&
+                   (IREE_HAL_COREINTNPU_SRAM_END &
+                    (IREE_HAL_COREINTNPU_BINDING_ALIGN_BYTES - 1u)) == 0 &&
+                   IREE_HAL_COREINTNPU_SRAM_START < IREE_HAL_COREINTNPU_SRAM_END,
+               "SRAM window must be 64-byte aligned and non-empty");
 
 #if COREINTNPU_DMA_TRACE_CAPACITY > 0
 // Computed in 64-bit so large ADDR/CAPACITY values cannot wrap 32-bit before
@@ -224,13 +243,161 @@ static void iree_hal_coreintnpu_write_heap_metadata(
   coreintnpu_simulator_write_mem(sim, metadata_addr, metadata, write_size);
 }
 
-iree_status_t iree_hal_simulator_issue_dispatch_inline(
+// Returns the address of an earlier binding that shares |binding_ptr| and
+// covers |binding_length|, or 0 if no earlier slot covers it.
+static uint32_t iree_hal_coreintnpu_find_covering_binding(
+    const iree_hal_executable_dispatch_state_v0_t* dispatch_state,
+    const uint32_t* binding_addresses, uint32_t index, const void* binding_ptr,
+    size_t binding_length) {
+  for (uint32_t j = 0; j < index; ++j) {
+    if (dispatch_state->binding_ptrs[j] == binding_ptr &&
+        dispatch_state->binding_lengths[j] >= binding_length) {
+      return binding_addresses[j];
+    }
+  }
+  return 0;
+}
+
+// Plans stateless 64-byte-aligned addresses for all dispatch bindings inside
+// the 4 MiB on-chip System SRAM window before touching device memory.
+static iree_status_t iree_hal_coreintnpu_plan_sram_bindings(
+    const iree_hal_executable_dispatch_state_v0_t* dispatch_state,
+    uint32_t* binding_addresses, uint32_t* binding_sizes, bool* needs_write) {
+  uint32_t sram_cursor = IREE_HAL_COREINTNPU_SRAM_START;
+  for (uint32_t i = 0; i < dispatch_state->binding_count; ++i) {
+    void* binding_ptr = dispatch_state->binding_ptrs[i];
+    const size_t binding_length = dispatch_state->binding_lengths[i];
+
+    uint32_t binding_address = iree_hal_coreintnpu_find_covering_binding(
+        dispatch_state, binding_addresses, i, binding_ptr, binding_length);
+
+    if (binding_address == 0) {
+      IREE_RETURN_IF_ERROR(iree_hal_coreintnpu_allocate(
+          &sram_cursor, IREE_HAL_COREINTNPU_SRAM_END,
+          IREE_HAL_COREINTNPU_BINDING_ALIGN_BYTES, binding_length, "SRAM region",
+          IREE_HAL_COREINTNPU_SRAM_EXHAUSTED_HINT, &binding_address));
+      needs_write[i] = (binding_length != 0);
+    }
+
+    binding_addresses[i] = binding_address;
+    binding_sizes[i] = (uint32_t)binding_length;
+  }
+  return iree_ok_status();
+}
+
+// Stages dispatch bindings into the 1 GiB DDR window, reusing the process-wide
+// read-only binding cache across dispatches on |sim|.
+static iree_status_t iree_hal_coreintnpu_stage_ddr_bindings(
+    coreintnpu_simulator_t* sim,
+    const iree_hal_executable_dispatch_state_v0_t* dispatch_state,
+    const bool* binding_writeable, uint32_t* binding_addresses,
+    uint32_t* binding_sizes) {
+  // Guarded by |iree_hal_coreintnpu_simulator_mutex| in simulator_backend.c.
+  enum { kRoCacheCapacity = 2048 };
+  static struct {
+    const void* ptr;
+    size_t length;
+    uint32_t addr;
+    uint64_t hash;
+  } ro_cache[kRoCacheCapacity];
+  static uint32_t ro_count = 0;
+  // Lowest address held by the cache.
+  static uint32_t ro_floor = IREE_HAL_COREINTNPU_DDR_END;
+  if (sim != iree_hal_coreintnpu_ro_cache_sim) {
+    iree_hal_coreintnpu_ro_cache_sim = sim;
+    ro_count = 0;
+    ro_floor = IREE_HAL_COREINTNPU_DDR_END;
+  }
+
+  uint32_t ddr_cursor = IREE_HAL_COREINTNPU_DDR_START;
+  bool use_ro_cache = true;
+
+  for (uint32_t i = 0; i < dispatch_state->binding_count; ++i) {
+    void* binding_ptr = dispatch_state->binding_ptrs[i];
+    size_t binding_length = dispatch_state->binding_lengths[i];
+
+    uint32_t binding_address = iree_hal_coreintnpu_find_covering_binding(
+        dispatch_state, binding_addresses, i, binding_ptr, binding_length);
+
+    if (binding_address == 0 && use_ro_cache && !binding_writeable[i] &&
+        binding_length > 0) {
+      uint64_t h = iree_hal_coreintnpu_sample_hash(binding_ptr, binding_length);
+      for (uint32_t c = 0; c < ro_count; ++c) {
+        if (ro_cache[c].ptr == binding_ptr &&
+            ro_cache[c].length == binding_length) {
+          if (ro_cache[c].hash != h) {
+            coreintnpu_simulator_write_mem(sim, ro_cache[c].addr, binding_ptr,
+                                         binding_length);
+            ro_cache[c].hash = h;
+          }
+          binding_address = ro_cache[c].addr;
+          break;
+        }
+      }
+      // Guard binding_length <= ro_floor before subtracting to avoid unsigned
+      // wraparound on oversized bindings.
+      if (binding_address == 0 && ro_count < kRoCacheCapacity &&
+          binding_length <= ro_floor) {
+        uint64_t floor = ((uint64_t)ro_floor - binding_length) &
+                         ~((uint64_t)IREE_HAL_COREINTNPU_BINDING_ALIGN_BYTES - 1);
+        uint64_t staging_end = (uint64_t)IREE_HAL_COREINTNPU_DDR_START +
+                               IREE_HAL_COREINTNPU_STAGING_RESERVE;
+        if (ddr_cursor > staging_end) staging_end = ddr_cursor;
+        if (floor >= staging_end) {
+          ro_floor = binding_address = (uint32_t)floor;
+          coreintnpu_simulator_write_mem(sim, binding_address, binding_ptr,
+                                       binding_length);
+          ro_cache[ro_count].ptr = binding_ptr;
+          ro_cache[ro_count].length = binding_length;
+          ro_cache[ro_count].addr = binding_address;
+          ro_cache[ro_count].hash = h;
+          ++ro_count;
+        }
+      }
+    }
+
+    if (binding_address == 0) {
+      iree_status_t status = iree_hal_coreintnpu_allocate(
+          &ddr_cursor, ro_floor, IREE_HAL_COREINTNPU_BINDING_ALIGN_BYTES,
+          binding_length, "DDR region", /*hint=*/NULL, &binding_address);
+      if (!iree_status_is_ok(status) && ro_count != 0) {
+        // Cached bindings leave too little room for this dispatch: empty the
+        // cache and restage the dispatch in the whole window without it.
+        iree_status_ignore(status);
+        ro_count = 0;
+        ro_floor = IREE_HAL_COREINTNPU_DDR_END;
+        use_ro_cache = false;
+        ddr_cursor = IREE_HAL_COREINTNPU_DDR_START;
+        i = UINT32_MAX;  // Restart from binding 0.
+        continue;
+      }
+      IREE_RETURN_IF_ERROR(status);
+      if (binding_length != 0) {
+        coreintnpu_simulator_write_mem(sim, binding_address, binding_ptr,
+                                     binding_length);
+      }
+    }
+
+    binding_addresses[i] = binding_address;
+    binding_sizes[i] = (uint32_t)binding_length;
+  }
+  return iree_ok_status();
+}
+
+iree_status_t iree_hal_simulator_issue_dispatch_inline_in_region(
     coreintnpu_simulator_t* sim, iree_const_byte_span_t dispatch_image,
     const iree_hal_executable_dispatch_state_v0_t* dispatch_state,
     const bool* binding_writeable, iree_host_size_t ordinal,
     iree_host_size_t local_memory_size,
+    iree_hal_coreintnpu_staging_region_t staging_region,
     const iree_hal_coreintnpu_run_hooks_t* hooks) {
   IREE_ASSERT_ARGUMENT(dispatch_state);
+  if (staging_region != IREE_HAL_COREINTNPU_STAGING_REGION_DDR &&
+      staging_region != IREE_HAL_COREINTNPU_STAGING_REGION_SRAM) {
+    return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                            "unknown CoreIntNPU staging region %d",
+                            (int)staging_region);
+  }
   if (dispatch_state->constant_count > IREE_HAL_EXECUTABLE_MAX_CONSTANT_COUNT) {
     return iree_make_status(
         IREE_STATUS_INVALID_ARGUMENT,
@@ -242,6 +409,18 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
         IREE_STATUS_INVALID_ARGUMENT,
         "dispatch uses %" PRIu8 " bindings but only %d are supported",
         dispatch_state->binding_count, IREE_HAL_EXECUTABLE_MAX_BINDING_COUNT);
+  }
+
+  const bool use_sram =
+      (staging_region == IREE_HAL_COREINTNPU_STAGING_REGION_SRAM);
+  uint32_t binding_addresses[IREE_HAL_EXECUTABLE_MAX_BINDING_COUNT] = {0};
+  uint32_t binding_sizes[IREE_HAL_EXECUTABLE_MAX_BINDING_COUNT] = {0};
+  bool sram_needs_write[IREE_HAL_EXECUTABLE_MAX_BINDING_COUNT] = {false};
+  if (use_sram) {
+    // Plan SRAM layout before loading the ELF so > 4 MiB dispatches fail closed
+    // with zero device writes.
+    IREE_RETURN_IF_ERROR(iree_hal_coreintnpu_plan_sram_bindings(
+        dispatch_state, binding_addresses, binding_sizes, sram_needs_write));
   }
 
   iree_hal_coreintnpu_simulator_elf_layout_t elf_layout;
@@ -285,8 +464,8 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
   uint32_t metadata_addr = 0;
   if (metadata_size != 0) {
     IREE_RETURN_IF_ERROR(iree_hal_coreintnpu_allocate(
-        &heap_cursor, elf_layout.heap_end_addr, 4, metadata_size,
-        "firmware heap", &metadata_addr));
+        &heap_cursor, elf_layout.heap_end_addr, /*alignment=*/4, metadata_size,
+        "firmware heap", /*hint=*/NULL, &metadata_addr));
     uint32_t offset = 0;
     if (constants_size != 0) {
       request.push_constants_addr = metadata_addr + offset;
@@ -302,8 +481,9 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
   // Without local memory, the address and the size in the request stay 0.
   if (local_memory_size != 0) {
     IREE_RETURN_IF_ERROR(iree_hal_coreintnpu_allocate(
-        &heap_cursor, elf_layout.heap_end_addr, 64, local_memory_size,
-        "firmware heap", &request.local_memory_addr));
+        &heap_cursor, elf_layout.heap_end_addr,
+        IREE_HAL_COREINTNPU_BINDING_ALIGN_BYTES, local_memory_size,
+        "firmware heap", /*hint=*/NULL, &request.local_memory_addr));
     // The local memory fits in the firmware heap, so its size fits in 32 bits.
     request.local_memory_size = (uint32_t)local_memory_size;
 
@@ -312,105 +492,27 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
   }
 
 #if COREINTNPU_DMA_TRACE_CAPACITY > 0
-  // DDR outlives the dispatch, so reset the trace count (zeroing one full
-  // 16-byte beat avoids an RMW SPI read on FPGA).
-  iree_hal_coreintnpu_simulator_zero_mem(sim, COREINTNPU_DMA_TRACE_ADDR,
-                                       IREE_HAL_COREINTNPU_BUS_BEAT_BYTES);
+  if (!use_sram) {
+    // DDR outlives the dispatch, so reset the trace count (zeroing one full
+    // 16-byte beat avoids an RMW SPI read on FPGA); SRAM staging skips this
+    // write so SRAM runs never touch DDR4.
+    iree_hal_coreintnpu_simulator_zero_mem(sim, COREINTNPU_DMA_TRACE_ADDR,
+                                         IREE_HAL_COREINTNPU_BUS_BEAT_BYTES);
+  }
 #endif  // COREINTNPU_DMA_TRACE_CAPACITY > 0
 
-  // Cache read-only bindings in simulated DDR across dispatches on |sim|.
-  // Guarded by |iree_hal_coreintnpu_simulator_mutex| in simulator_backend.c.
-  enum { kRoCacheCapacity = 2048 };
-  static struct {
-    const void* ptr;
-    size_t length;
-    uint32_t addr;
-    uint64_t hash;
-  } ro_cache[kRoCacheCapacity];
-  static uint32_t ro_count = 0;
-  // Lowest address held by the cache.
-  static uint32_t ro_floor = IREE_HAL_COREINTNPU_DDR_END;
-  if (sim != iree_hal_coreintnpu_ro_cache_sim) {
-    iree_hal_coreintnpu_ro_cache_sim = sim;
-    ro_count = 0;
-    ro_floor = IREE_HAL_COREINTNPU_DDR_END;
-  }
-
-  uint32_t ddr_cursor = IREE_HAL_COREINTNPU_DDR_START;
-  uint32_t binding_addresses[IREE_HAL_EXECUTABLE_MAX_BINDING_COUNT] = {0};
-  uint32_t binding_sizes[IREE_HAL_EXECUTABLE_MAX_BINDING_COUNT] = {0};
-  bool use_ro_cache = true;
-
-  for (uint32_t i = 0; i < dispatch_state->binding_count; ++i) {
-    void* binding_ptr = dispatch_state->binding_ptrs[i];
-    size_t binding_length = dispatch_state->binding_lengths[i];
-
-    uint32_t binding_address = 0;
-    for (uint32_t j = 0; j < i; ++j) {
-      // Reuse a slot only if it covers this binding.
-      if (dispatch_state->binding_ptrs[j] == binding_ptr &&
-          dispatch_state->binding_lengths[j] >= binding_length) {
-        binding_address = binding_addresses[j];
-        break;
+  if (use_sram) {
+    for (uint32_t i = 0; i < dispatch_state->binding_count; ++i) {
+      if (sram_needs_write[i]) {
+        coreintnpu_simulator_write_mem(sim, binding_addresses[i],
+                                     dispatch_state->binding_ptrs[i],
+                                     binding_sizes[i]);
       }
     }
-
-    if (binding_address == 0 && use_ro_cache && !binding_writeable[i] &&
-        binding_length > 0) {
-      uint64_t h = iree_hal_coreintnpu_sample_hash(binding_ptr, binding_length);
-      for (uint32_t c = 0; c < ro_count; ++c) {
-        if (ro_cache[c].ptr == binding_ptr &&
-            ro_cache[c].length == binding_length) {
-          if (ro_cache[c].hash != h) {
-            coreintnpu_simulator_write_mem(sim, ro_cache[c].addr, binding_ptr,
-                                         binding_length);
-            ro_cache[c].hash = h;
-          }
-          binding_address = ro_cache[c].addr;
-          break;
-        }
-      }
-      uint64_t floor = ((uint64_t)ro_floor - binding_length) & ~63ull;
-      uint64_t staging_end = (uint64_t)IREE_HAL_COREINTNPU_DDR_START +
-                             IREE_HAL_COREINTNPU_STAGING_RESERVE;
-      if (ddr_cursor > staging_end) staging_end = ddr_cursor;
-      if (binding_address == 0 && ro_count < kRoCacheCapacity &&
-          binding_length < ro_floor && floor >= staging_end) {
-        ro_floor = binding_address = (uint32_t)floor;
-        coreintnpu_simulator_write_mem(sim, binding_address, binding_ptr,
-                                     binding_length);
-        ro_cache[ro_count].ptr = binding_ptr;
-        ro_cache[ro_count].length = binding_length;
-        ro_cache[ro_count].addr = binding_address;
-        ro_cache[ro_count].hash = h;
-        ++ro_count;
-      }
-    }
-
-    if (binding_address == 0) {
-      iree_status_t status =
-          iree_hal_coreintnpu_allocate(&ddr_cursor, ro_floor, 64, binding_length,
-                                     "DDR region", &binding_address);
-      if (!iree_status_is_ok(status) && ro_count != 0) {
-        // Cached bindings leave too little room for this dispatch: empty the
-        // cache and restage the dispatch in the whole window without it.
-        iree_status_ignore(status);
-        ro_count = 0;
-        ro_floor = IREE_HAL_COREINTNPU_DDR_END;
-        use_ro_cache = false;
-        ddr_cursor = IREE_HAL_COREINTNPU_DDR_START;
-        i = UINT32_MAX;  // Restart from binding 0.
-        continue;
-      }
-      IREE_RETURN_IF_ERROR(status);
-      if (binding_length != 0) {
-        coreintnpu_simulator_write_mem(sim, binding_address, binding_ptr,
-                                     binding_length);
-      }
-    }
-
-    binding_addresses[i] = binding_address;
-    binding_sizes[i] = (uint32_t)binding_length;
+  } else {
+    IREE_RETURN_IF_ERROR(iree_hal_coreintnpu_stage_ddr_bindings(
+        sim, dispatch_state, binding_writeable, binding_addresses,
+        binding_sizes));
   }
 
   iree_hal_coreintnpu_write_heap_metadata(
@@ -420,11 +522,15 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
   coreintnpu_simulator_write_mem(sim, elf_layout.dispatch_request_addr, &request,
                                sizeof(request));
 
+  const uint32_t window_start =
+      use_sram ? IREE_HAL_COREINTNPU_SRAM_START : IREE_HAL_COREINTNPU_DDR_START;
+  const uint32_t window_end =
+      use_sram ? IREE_HAL_COREINTNPU_SRAM_END : IREE_HAL_COREINTNPU_DDR_END;
   iree_hal_coreintnpu_run_t run = {
       .core = iree_hal_coreintnpu_simulator_core_access(sim),
       .heap_cursor = heap_cursor,
-      .ddr_start = IREE_HAL_COREINTNPU_DDR_START,
-      .ddr_size = IREE_HAL_COREINTNPU_DDR_END - IREE_HAL_COREINTNPU_DDR_START,
+      .ddr_start = window_start,
+      .ddr_size = window_end - window_start,
   };
   if (hooks && hooks->before_run) hooks->before_run(hooks->self, &run);
   // Sample host cycles strictly around coreintnpu_simulator_run (after before_run
@@ -497,4 +603,15 @@ iree_status_t iree_hal_simulator_issue_dispatch_inline(
   }
 
   return iree_ok_status();
+}
+
+iree_status_t iree_hal_simulator_issue_dispatch_inline(
+    coreintnpu_simulator_t* sim, iree_const_byte_span_t dispatch_image,
+    const iree_hal_executable_dispatch_state_v0_t* dispatch_state,
+    const bool* binding_writeable, iree_host_size_t ordinal,
+    iree_host_size_t local_memory_size,
+    const iree_hal_coreintnpu_run_hooks_t* hooks) {
+  return iree_hal_simulator_issue_dispatch_inline_in_region(
+      sim, dispatch_image, dispatch_state, binding_writeable, ordinal,
+      local_memory_size, IREE_HAL_COREINTNPU_STAGING_REGION_DDR, hooks);
 }

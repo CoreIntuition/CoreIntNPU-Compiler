@@ -52,11 +52,13 @@ fi
 
 module=""
 sim=""
+staging_region=""
 stats_file=""
 for arg in "$@"; do
   case "$arg" in
     --module=*) module="${arg#*=}" ;;
     --simulator=*) sim="${arg#*=}" ;;
+    --coreintnpu_staging_region=*) staging_region="${arg#*=}" ;;
     --coreintnpu_stats_file=*) stats_file="${arg#*=}" ;;
   esac
 done
@@ -77,8 +79,8 @@ fi
 
 if [ -n "$stats_file" ]; then
   # Append (matching stats_writer.c fopen("a")) so rerun cleanup is verified.
-  printf '{"schema":"coreintnpu.stats.v1","backend":{"simulator":"%s"},"module":"%s"}\n' \
-    "$sim" "$(basename "$module")" >> "$stats_file"
+  printf '{"schema":"coreintnpu.stats.v1","backend":{"simulator":"%s"},"staging_region":"%s","module":"%s"}\n' \
+    "$sim" "$staging_region" "$(basename "$module")" >> "$stats_file"
 fi
 ]=])
 file(CHMOD "${_MOCK_RUNNER}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
@@ -90,8 +92,10 @@ file(WRITE "${_ALPHA_METRICS}" "{\"schema\":\"coreintnpu.metrics.v1\",\"executab
 
 set(_BETA_VMFB "${_MOCK_DIR}/beta_module.vmfb")
 set(_BETA_METRICS "${_MOCK_DIR}/beta.metrics.json")
+set(_BETA_AFFINITY "${_MOCK_DIR}/beta.affinity.json")
 file(WRITE "${_BETA_VMFB}" "FAKE_VMFB:beta\n")
 file(WRITE "${_BETA_METRICS}" "{\"schema\":\"coreintnpu.metrics.v1\",\"executable\":\"beta\"}\n")
+file(WRITE "${_BETA_AFFINITY}" "{\"affinities\":{\"local\":{\"dispatch-count\":1},\"coreintnpu\":{\"dispatch-count\":1}}}\n")
 
 set(_WORKLOADS_JSON "${_MOCK_DIR}/workloads.json")
 file(WRITE "${_WORKLOADS_JSON}" "[
@@ -107,9 +111,10 @@ file(WRITE "${_WORKLOADS_JSON}" "[
     \"name\": \"beta\",
     \"module\": \"${_BETA_VMFB}\",
     \"compiler_metrics\": \"${_BETA_METRICS}\",
+    \"affinity_profile\": \"${_BETA_AFFINITY}\",
     \"function\": \"infer\",
     \"inputs\": [\"2x2xi8=3\"],
-    \"run_module_flags\": [\"--device=coreintnpu\", \"--flag-extra=1\"]
+    \"run_module_flags\": [\"--device=local-sync\", \"--device=coreintnpu\", \"--coreintnpu_staging_region=sram\", \"--flag-extra=1\"]
   }
 ]
 ")
@@ -130,6 +135,7 @@ add_custom_command(
     "${_ALPHA_METRICS}"
     "${_BETA_VMFB}"
     "${_BETA_METRICS}"
+    "${_BETA_AFFINITY}"
   COMMENT "Building mock FPGA lab tarball"
   VERBATIM
 )
