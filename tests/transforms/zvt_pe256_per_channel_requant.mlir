@@ -11,11 +11,13 @@
 // QUAD: vtmms.tvv mt12
 // QUAD: csrrw t2, vcsr, zero
 // QUAD: vzext.vf4 v12, v28
-// QUAD: vmsne.vi v0, v12, 0
+// QUAD: vmslt.vx v1, v12, zero
+// QUAD: vmulh.vv
+// QUAD: vssrl.vv
 // QUAD: vsmul.vv v16, v16, v8
 // QUAD: vsadd.vv v16, v16, v24, v0.t
 // QUAD: vssra.vv v16, v16, v12
-// QUAD: vsadd.vx v16, v16, t3
+// QUAD: vadd.vx v16, v16, t3
 // QUAD: vnclip.wi v24, v16, 0
 // QUAD: vnclip.wi v28, v24, 0
 // QUAD-NOT: vmax.vx
@@ -29,12 +31,14 @@
 // PAIR: vle32.v v12
 // PAIR: li t3, 255
 // PAIR: vand.vx v12, v12, t3
-// PAIR: vmsne.vi v0, v12, 0
+// PAIR: vmslt.vx v1, v12, zero
+// PAIR: vmulh.vv
+// PAIR: vssrl.vv
 // PAIR: vsmul.vv v16, v16, v8
 // PAIR: vsadd.vv v16, v16, v24, v0.t
 // PAIR: vssra.vv v16, v16, v12
 // PAIR: li t3, -26
-// PAIR: vsadd.vx v16, v16, t3
+// PAIR: vadd.vx v16, v16, t3
 // PAIR: vnclip.wi v24, v16, 0
 // PAIR: vnclip.wi v28, v24, 0
 // PAIR: li t3, -26

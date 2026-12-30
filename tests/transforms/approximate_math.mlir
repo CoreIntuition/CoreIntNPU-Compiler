@@ -51,7 +51,7 @@ func.func @fast_erf(%x: vector<16xf32>) -> vector<16xf32> {
 
 // StableHLO's expansion of chlo.erfc(x),
 //   select(|x| < 1, 1 - x * T(x^2), select(x < 0, 2 - E, E)),
-// with T(0) = 2/sqrt(pi) (here with T(x^2) * x) is replaced with 1 - erf(x),
+// only the small-argument branch may use 1 - erf(x). Keep the tail E,
 // while the same selects with T(0) != 2/sqrt(pi) are left untouched.
 // CHECK-LABEL: func.func @fast_erfc_expansion
 // CHECK: %[[INNER:.*]] = arith.select
@@ -59,7 +59,8 @@ func.func @fast_erf(%x: vector<16xf32>) -> vector<16xf32> {
 // CHECK: %[[ABS:.*]] = math.absf %arg0 : vector<16xf32>
 // CHECK: arith.minnumf %[[ABS]]
 // CHECK: %[[ERF:.*]] = math.copysign %{{.*}}, %arg0 : vector<16xf32>
-// CHECK: %[[RES:.*]] = arith.subf %{{.*}}, %[[ERF]] : vector<16xf32>
+// CHECK: %[[SMALL:.*]] = arith.subf %{{.*}}, %[[ERF]]
+// CHECK: %[[RES:.*]] = arith.select %{{.*}}, %[[SMALL]], %[[INNER]]
 // CHECK: %[[KEEP:.*]] = arith.select %{{.*}}, %{{.*}}, %[[INNER]]
 // CHECK-NOT: arith.select
 // CHECK: return %[[RES]], %[[KEEP]] : vector<16xf32>, vector<16xf32>

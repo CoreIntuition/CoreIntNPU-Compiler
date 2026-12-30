@@ -185,8 +185,8 @@ struct FastApproxPattern : OpRewritePattern<OpTy> {
 /// ChloLegalizeToStablehlo (jax.nn.gelu(approximate=False) uses erfc),
 ///   select(|x| < 1, 1 - x * T(x^2), select(x < 0, 2 - E, E)),
 /// where the constant term of the polynomial T is 2/sqrt(pi) and E
-/// approximates erfc(|x|) for |x| >= 1, and replaces it with 1 - erf(x)
-/// computed as in createFastErf.
+/// approximates erfc(|x|) for |x| >= 1. Only approximate the inner region:
+/// 1 - erf(x) loses the positive tail to cancellation, including for GELU.
 struct FastApproxErfcExpansionPattern : OpRewritePattern<arith::SelectOp> {
   using Base::Base;
 
@@ -232,7 +232,8 @@ struct FastApproxErfcExpansionPattern : OpRewritePattern<arith::SelectOp> {
     F32ApproximationBuilder b(rewriter, op.getLoc(), op.getType());
     Value res = arith::SubFOp::create(rewriter, b.loc, b.cst(1.0f),
                                       createFastErf(b, b.widen(x)));
-    rewriter.replaceOp(op, b.narrow(res));
+    rewriter.replaceOpWithNewOp<arith::SelectOp>(
+        op, op.getCondition(), b.narrow(res), op.getFalseValue());
     return success();
   }
 };
