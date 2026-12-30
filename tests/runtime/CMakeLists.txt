@@ -26,11 +26,21 @@ coreintnpu_add_rv32_elf(
   OUT_PATH_VAR _LOCAL_MEM_ELF
 )
 
+coreintnpu_add_rv32_elf(
+  NAME tests_runtime_local_memory_size_firmware_highmem_8k_32k_elf
+  SRC local_memory_size_firmware.c
+  OUT local_memory_size_firmware_highmem_8k_32k.elf
+  DISPATCH
+  LINKER_SCRIPT "${CMAKE_BINARY_DIR}/crt/coreintnpu_tcm_highmem_8k_32k.ld"
+  OUT_PATH_VAR _LOCAL_MEM_HIGHMEM_8K_32K_ELF
+)
+
 set(_SIM_LD_PATH
   "${CMAKE_BINARY_DIR}/runtime/sim:${CMAKE_BINARY_DIR}/third_party/iree/runtime/plugins/coreintnpu_runtime/sim"
 )
 
 function(_add_runtime_ctest name src labels)
+  cmake_parse_arguments(_TEST "" "" "EXTRA_ARGS;EXTRA_DEPS" ${ARGN})
   set(_TARGET "tests_runtime_${name}")
   add_executable("${_TARGET}" "${src}" test_utils.h)
   set_target_properties("${_TARGET}" PROPERTIES
@@ -55,6 +65,7 @@ function(_add_runtime_ctest name src labels)
   add_dependencies("${_TARGET}"
     coreintnpu_simulator_mpact_staged
     tests_runtime_local_memory_size_firmware_elf
+    ${_TEST_EXTRA_DEPS}
   )
   if(TARGET iree-test-deps)
     add_dependencies(iree-test-deps "${_TARGET}")
@@ -63,7 +74,7 @@ function(_add_runtime_ctest name src labels)
   set(_TEST_NAME "tests/runtime/${name}")
   add_test(
     NAME "${_TEST_NAME}"
-    COMMAND $<TARGET_FILE:${_TARGET}> "${_LOCAL_MEM_ELF}"
+    COMMAND $<TARGET_FILE:${_TARGET}> "${_LOCAL_MEM_ELF}" ${_TEST_EXTRA_ARGS}
   )
   set_tests_properties("${_TEST_NAME}" PROPERTIES
     LABELS "${labels};tests/runtime"
@@ -75,7 +86,9 @@ endfunction()
 _add_runtime_ctest(local_memory_size_test local_memory_size_test.cc
   "ci;driver=coreintnpu;simulator=mpact;target=coreintnpu")
 _add_runtime_ctest(simulator_inline_test simulator_inline_test.cc
-  "ci")
+  "ci"
+  EXTRA_ARGS "${_LOCAL_MEM_HIGHMEM_8K_32K_ELF}"
+  EXTRA_DEPS tests_runtime_local_memory_size_firmware_highmem_8k_32k_elf)
 _add_runtime_ctest(dispatch_counters_test dispatch_counters_test.cc
   "ci;driver=coreintnpu;simulator=mpact;target=coreintnpu")
 _add_runtime_ctest(simulator_trace_reuse_test simulator_trace_reuse_test.cc

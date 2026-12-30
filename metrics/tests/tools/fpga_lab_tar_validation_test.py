@@ -24,14 +24,14 @@ from metrics.tools import make_fpga_lab_tar
 
 class FpgaLabTarValidationTest(unittest.TestCase):
 
-  def _make_fake_wl(self, tmpdir, name):
+  def _make_fake_wl(self, tmpdir, name, with_affinity=False):
     vmfb = os.path.join(tmpdir, f"{name}_module.vmfb")
     metrics = os.path.join(tmpdir, f"{name}.metrics.json")
     with open(vmfb, "w") as f:
       f.write(f"FAKE_VMFB:{name}\n")
     with open(metrics, "w") as f:
       f.write(f'{{"schema":"coreintnpu.metrics.v1","executable":"{name}"}}\n')
-    return {
+    wl = {
         "name": name,
         "module": vmfb,
         "compiler_metrics": metrics,
@@ -39,6 +39,15 @@ class FpgaLabTarValidationTest(unittest.TestCase):
         "inputs": [],
         "run_module_flags": ["--device=coreintnpu"],
     }
+    if with_affinity:
+      affinity = os.path.join(tmpdir, f"{name}.affinity.json")
+      with open(affinity, "w") as f:
+        f.write(
+            '{"affinities":{"local":{"dispatch-count":1},'
+            '"coreintnpu":{"dispatch-count":1}}}\n'
+        )
+      wl["affinity_profile"] = affinity
+    return wl
 
   def test_valid_stage_layout_and_modes(self):
     with tempfile.TemporaryDirectory() as tmp:
@@ -46,7 +55,10 @@ class FpgaLabTarValidationTest(unittest.TestCase):
       with open(runner, "w") as f:
         f.write("#!/usr/bin/env bash\n")
       out = os.path.join(tmp, "lab.tar.gz")
-      wls = [self._make_fake_wl(tmp, "alpha"), self._make_fake_wl(tmp, "beta")]
+      wls = [
+          self._make_fake_wl(tmp, "alpha"),
+          self._make_fake_wl(tmp, "beta", with_affinity=True),
+      ]
       make_fpga_lab_tar.build_fpga_lab_tar(out, runner, wls)
       with tarfile.open(out, "r:gz") as tf:
         members = {m.name: m.mode for m in tf.getmembers()}
@@ -57,6 +69,7 @@ class FpgaLabTarValidationTest(unittest.TestCase):
               "run.sh",
               "workloads/alpha/alpha.metrics.json",
               "workloads/alpha/alpha_module.vmfb",
+              "workloads/beta/beta.affinity.json",
               "workloads/beta/beta.metrics.json",
               "workloads/beta/beta_module.vmfb",
           ],
@@ -65,6 +78,7 @@ class FpgaLabTarValidationTest(unittest.TestCase):
       self.assertEqual(members["run.sh"], 0o755)
       self.assertEqual(members["workloads/alpha/alpha_module.vmfb"], 0o644)
       self.assertEqual(members["workloads/alpha/alpha.metrics.json"], 0o644)
+      self.assertEqual(members["workloads/beta/beta.affinity.json"], 0o644)
 
   def test_empty_workloads(self):
     with self.assertRaisesRegex(ValueError, "requires a non-empty workloads list"):
